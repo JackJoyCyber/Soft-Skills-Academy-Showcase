@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env.local
+.env*.local
+.vercel/
+test-results/
+*.log
+.neon
+public/art/

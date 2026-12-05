@@ -1,0 +1,10 @@
+// Plain constants shared by the schema, the server and the browser. Kept free of zod so the
+// browser bundle never loads it (zod probes `new Function`, which the Content Security Policy blocks).
+export const TRAITS = ['judgment', 'empathy', 'adaptability', 'composure', 'communication', 'prioritization', 'initiative'] as const;
+export const RATINGS = ['strongest', 'almost', 'partly', 'backfires'] as const;
+export const REACTIONS = ['neutral', 'thinking', 'pleased', 'concerned'] as const;
+export const CHOICE_KEYS = ['A', 'B', 'C', 'D'] as const;
+/** Active teams the app can hold at once (removed teams with history are archived, not counted). */
+export const MAX_ACTIVE_TEAMS = 10;
+/** Archived teams keep their id, so ids run up to this. */
+export const MAX_TEAM_ID = 99;

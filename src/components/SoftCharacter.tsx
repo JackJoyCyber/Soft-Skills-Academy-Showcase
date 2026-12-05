@@ -1,0 +1,1420 @@
+// The team characters (ten looks), drawn in SVG as finished "soft 3D" illustrations (art bible, Revision 2
+// §6–7): rounded volumes, key light from the upper left, soft fill, a faint cool rim light from
+// behind on the right, ambient shadow under the jaw, nose, hair and clothing folds, no outlines.
+//
+// One shared base: every character has the same body, face, proportions, expressions and stage
+// outfits; only skin tone and hair (style, colour, facial hair) vary (LOOKS below).
+// Stage 1 (New Hire): knit cardigan over a tee, sneakers, spiral notebook clutched to the chest,
+// visitor badge, a nervous resting face. Stage 2 (Developing): overshirt jacket with accent piping,
+// team lanyard, smartwatch, notebook under one arm, a relaxed face. Stage 3 (Capable): navy blazer
+// with lapels over a pale blue collared shirt, brown leather shoes, a tablet, a headset round the
+// neck and a pen in the pocket, a sure smile and a cool glow. Stage 4 (Leader): charcoal suit, white
+// shirt and accent tie, polished black shoes, leather portfolio, star pin and pocket square, chin up,
+// a warm golden glow. Cheeks get rosier with each stage.
+//
+// Behind the point path (`mess`, shared/progression.ts messFor): 1 one step behind (loose strands,
+// shirt tail out, crooked badge or tie, slightly tired eyes, colour draining); 2 further behind (the
+// whole tangle of hair, stubble on the looks that shave, heavy lids and dark circles, a flat mouth,
+// coffee on the shirt, misbuttoned cardigan or a jacket hanging crooked, a popped collar, papers
+// spilling out, an untied lace, wrinkled trousers, a slump); 3 right after a miss (also a cowlick,
+// sweat, a worried face, ketchup and mustard on the shirt, a spill on the trousers and a frazzled
+// scribble over the head). No glow while behind.
+//
+// Built-in motion (CSS in styles.css, all switched off under prefers-reduced-motion): blinking,
+// breathing and a slow idle sway; one-shot cues: a nod when a choice is locked in, and at the
+// reveal a small hop (strongest move) or a thoughtful head tilt (any other move).
+//
+// Frame: 300 x 560, feet on y = 540, centre line x = 150 (shared with processed art).
+import { useId, type CSSProperties, type ReactNode } from 'react';
+import { limb, type P } from './svgShapes';
+
+export type Expression = 'neutral' | 'thinking' | 'pleased' | 'concerned';
+export type CueKind = 'nod' | 'cheer' | 'ponder';
+export interface Cue {
+  kind: CueKind;
+  /** Changes for every new cue, so the same kind can play again. */
+  id: string;
+}
+
+type HairStyle = 'puff' | 'wavy' | 'asym' | 'curls' | 'lowbun' | 'long' | 'locs' | 'headscarf' | 'crop' | 'sidepart';
+
+export interface SoftLook {
+  skin: string;
+  hair: string;
+  hairLight: string;
+  hairStyle: HairStyle;
+  /** A lock of a second colour at the front (Elena's silver streak). */
+  streak?: string;
+  facialHair?: 'beard' | 'stubble';
+  beard?: string;
+  /** Small cuffs on the locs. */
+  cuffs?: string;
+  freckles?: boolean;
+  /** Shows stubble in the rough look (mess 2 and 3). */
+  shaves?: boolean;
+}
+
+/** Skin and hair per character; everything else is shared. */
+export const LOOKS: Record<string, SoftLook> = {
+  avery: { skin: '#8a5536', hair: '#1f1612', hairLight: '#4a3a30', hairStyle: 'puff' },
+  theo: { skin: '#f0c8a4', hair: '#d4ab55', hairLight: '#f4dc98', hairStyle: 'wavy', facialHair: 'beard', beard: '#b4843e', shaves: true },
+  sam: { skin: '#e9c6a2', hair: '#1d1c25', hairLight: '#4a4858', hairStyle: 'asym' },
+  elena: { skin: '#c98d61', hair: '#2e1c14', hairLight: '#5a3e2e', hairStyle: 'curls', streak: '#a6a9b0' },
+  kai: { skin: '#9c6440', hair: '#19130f', hairLight: '#43342a', hairStyle: 'lowbun', facialHair: 'stubble', shaves: true },
+  // Extra looks for teams 6-10.
+  maya: { skin: '#f2d0b0', hair: '#17141c', hairLight: '#4c4858', hairStyle: 'long' },
+  jordan: { skin: '#5e3a26', hair: '#1b1310', hairLight: '#4e3628', hairStyle: 'locs', cuffs: '#d9b45a' },
+  // For the headscarf, hair and hairLight are the scarf's colours.
+  noor: { skin: '#d9a47c', hair: '#6d4c63', hairLight: '#987590', hairStyle: 'headscarf' },
+  leo: { skin: '#f4d5c0', hair: '#b4532a', hairLight: '#e48a55', hairStyle: 'crop', freckles: true, shaves: true },
+  ravi: { skin: '#a86e47', hair: '#15100d', hairLight: '#43372f', hairStyle: 'sidepart', facialHair: 'beard', beard: '#1a1410', shaves: true },
+};
+
+export function hasSoftLook(characterId: string): boolean {
+  return characterId in LOOKS;
+}
+
+// ---------- colour ----------
+function rgb(c: string): [number, number, number] {
+  const n = parseInt(c.replace('#', '').slice(0, 6), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function mix(a: string, b: string, t: number): string {
+  const x = rgb(a);
+  const y = rgb(b);
+  return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('')}`;
+}
+/** Highlights lean warm (key light), shadows lean cool violet (sky fill), as in soft 3D renders. */
+const lit = (c: string, t: number) => mix(c, '#fff4e4', t);
+const dim = (c: string, t: number) => mix(c, '#1c1633', t);
+const RIM = '#bfe0ff';
+
+// ---------- shared outfit colours ----------
+const TEE = '#f1ede6';
+const KNIT = '#c9bca6';
+const TROUSERS = '#2b3450';
+const SNEAKER = '#f3f4f7';
+const SOLE = '#c7ccd8';
+const JACKET = '#34485c';
+
+/** Collects gradients and clip paths while the figure is built, then renders them once. */
+class Defs {
+  items = new Map<string, ReactNode>();
+  constructor(readonly uid: string) {}
+  private add(id: string, node: () => ReactNode) {
+    if (!this.items.has(id)) this.items.set(id, node());
+    return `url(#${id})`;
+  }
+  /** Rounded volume lit from the upper left. */
+  soft(c: string, strength = 1) {
+    const id = `${this.uid}s${c.slice(1)}${Math.round(strength * 10)}`;
+    return this.add(id, () => (
+      <radialGradient key={id} id={id} cx="0.4" cy="0.32" r="0.82" fx="0.3" fy="0.2">
+        <stop offset="0" stopColor={lit(c, 0.26 * strength)} />
+        <stop offset="0.5" stopColor={c} />
+        <stop offset="1" stopColor={dim(c, 0.34 * strength)} />
+      </radialGradient>
+    ));
+  }
+  /** Long, cylindrical volume (limbs, trouser legs) lit from the left. */
+  tube(c: string) {
+    const id = `${this.uid}t${c.slice(1)}`;
+    return this.add(id, () => (
+      <linearGradient key={id} id={id} x1="0" y1="0.2" x2="1" y2="0.35">
+        <stop offset="0" stopColor={lit(c, 0.2)} />
+        <stop offset="0.38" stopColor={c} />
+        <stop offset="1" stopColor={dim(c, 0.38)} />
+      </linearGradient>
+    ));
+  }
+  /** Cool rim light on the right-hand edge (used as a stroke clipped to the shape). */
+  rim() {
+    const id = `${this.uid}rim`;
+    return this.add(id, () => (
+      <linearGradient key={id} id={id} x1="0" y1="0" x2="1" y2="0.15">
+        <stop offset="0.7" stopColor={RIM} stopOpacity="0" />
+        <stop offset="1" stopColor={RIM} stopOpacity="0.75" />
+      </linearGradient>
+    ));
+  }
+  /** Soft ambient shadow / glow blob. */
+  blob(c: string) {
+    const id = `${this.uid}b${c.slice(1)}`;
+    return this.add(id, () => (
+      <radialGradient key={id} id={id}>
+        <stop offset="0" stopColor={c} stopOpacity="1" />
+        <stop offset="0.55" stopColor={c} stopOpacity="0.45" />
+        <stop offset="1" stopColor={c} stopOpacity="0" />
+      </radialGradient>
+    ));
+  }
+  clip(name: string, d: string, evenodd = false) {
+    const id = `${this.uid}c${name}`;
+    this.add(id, () => (
+      <clipPath key={id} id={id}>
+        <path d={d} clipRule={evenodd ? 'evenodd' : undefined} />
+      </clipPath>
+    ));
+    return `url(#${id})`;
+  }
+}
+
+const SHADOW = '#140e2a';
+
+/** A shaded shape: volume gradient, optional inner shading, and the cool rim light on its right edge. */
+function vol(D: Defs, name: string, d: string, fill: string, opts: { rim?: number; inner?: ReactNode; tube?: boolean; strength?: number; evenodd?: boolean } = {}) {
+  const needsClip = opts.inner || opts.rim !== 0;
+  const clip = needsClip ? D.clip(name, d, opts.evenodd) : undefined;
+  return (
+    <g key={name}>
+      <path d={d} fill={opts.tube ? D.tube(fill) : D.soft(fill, opts.strength)} fillRule={opts.evenodd ? 'evenodd' : undefined} />
+      {needsClip && (
+        <g clipPath={clip}>
+          {opts.inner}
+          {opts.rim !== 0 && <path d={d} fill="none" stroke={D.rim()} strokeWidth={(opts.rim ?? 1) * 4} opacity="0.6" />}
+        </g>
+      )}
+    </g>
+  );
+}
+
+/** Ambient occlusion or glow ellipse. */
+function blob(D: Defs, cx: number, cy: number, rx: number, ry: number, opacity: number, color = SHADOW, rotate = 0) {
+  return (
+    <ellipse
+      key={`${cx}-${cy}-${rx}-${color}`}
+      cx={cx}
+      cy={cy}
+      rx={rx}
+      ry={ry}
+      fill={D.blob(color)}
+      opacity={opacity}
+      transform={rotate ? `rotate(${rotate} ${cx} ${cy})` : undefined}
+    />
+  );
+}
+
+/** A bumpy closed outline around an ellipse (curls, coils, puffs). */
+function cloud(cx: number, cy: number, rx: number, ry: number, n: number, bump: number, phase = 0): string {
+  const pt = (a: number, k: number): P => [cx + (rx + k) * Math.cos(a), cy + (ry + k) * Math.sin(a)];
+  let d = '';
+  for (let i = 0; i <= n; i++) {
+    const a = phase + (i / n) * Math.PI * 2;
+    const p = pt(a, 0);
+    if (i === 0) d = `M${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+    else {
+      const am = phase + ((i - 0.5) / n) * Math.PI * 2;
+      const c = pt(am, bump * 2.2);
+      d += ` Q${c[0].toFixed(1)} ${c[1].toFixed(1)} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+    }
+  }
+  return `${d}Z`;
+}
+
+/** Deterministic scatter for hair texture. */
+function scatter(seed: number, n: number, inside: (x: number, y: number) => boolean, box: [number, number, number, number]): P[] {
+  const out: P[] = [];
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; out.length < n && i < n * 20; i++) {
+    const x = box[0] + rnd() * (box[2] - box[0]);
+    const y = box[1] + rnd() * (box[3] - box[1]);
+    if (inside(x, y)) out.push([x, y]);
+  }
+  return out;
+}
+
+// ---------- head geometry ----------
+const HEAD = 'M150 54 C177 54 195 73 195 101 C195 123 187 139 173 149 C165 155 158 158 150 158 C142 158 135 155 127 149 C113 139 105 123 105 101 C105 73 123 54 150 54Z';
+const EYE_Y = 111;
+const EYES: [number, number] = [131, 169];
+
+interface Face {
+  tilt: number;
+  drop: number;
+  gaze: P;
+  lid: number;
+  smileEyes: boolean;
+  wide: number;
+  brows: [P[], P[]];
+  mouth: 'soft' | 'open' | 'pressed' | 'worried' | 'smile' | 'small' | 'flat';
+  blush: number;
+}
+
+function faceFor(expression: Expression): Face {
+  const mirror = (pts: P[]): P[] => pts.map(([x, y]) => [300 - x, y]);
+  switch (expression) {
+    case 'thinking': {
+      const left: P[] = [[140, 96], [130, 94.5], [119.5, 96.5]];
+      const right: P[] = [[160, 91.5], [170, 85], [181, 88.5]];
+      return { tilt: 4, drop: 0, gaze: [3.4, -4.2], lid: 2.6, smileEyes: false, wide: 0, brows: [left, right], mouth: 'pressed', blush: 0.1 };
+    }
+    case 'pleased': {
+      const left: P[] = [[140, 92.5], [130, 87.5], [119.5, 90.5]];
+      return { tilt: -3, drop: 0, gaze: [0.4, 0.4], lid: 1.5, smileEyes: true, wide: 0, brows: [left, mirror(left)], mouth: 'open', blush: 0.34 };
+    }
+    case 'concerned': {
+      const left: P[] = [[141, 89.5], [131, 90.5], [120.5, 95]];
+      return { tilt: -2.5, drop: 2, gaze: [-0.6, 0.8], lid: 0, smileEyes: false, wide: 0.8, brows: [left, mirror(left)], mouth: 'worried', blush: 0.08 };
+    }
+    default: {
+      const left: P[] = [[140, 94], [130, 90.5], [119.5, 93.5]];
+      return { tilt: 0, drop: 0, gaze: [0.6, 0.2], lid: 1.6, smileEyes: false, wide: 0, brows: [left, mirror(left)], mouth: 'soft', blush: 0.14 };
+    }
+  }
+}
+
+/**
+ * The face as the character grows or falls behind. On pace, the resting face gains confidence by
+ * stage (a nervous New Hire, a relaxed Developing, a sure smile and a higher chin from Capable up)
+ * and the cheeks get rosier. Behind, the colour drains, the lids get heavy and, right after a miss,
+ * the resting face turns worried whatever it was.
+ */
+function adjustFace(base: Face, expression: Expression, tier: number, mess: number): Face {
+  const mirror = (pts: P[]): P[] => pts.map(([x, y]) => [300 - x, y]);
+  let f: Face = { ...base };
+  const resting = expression === 'neutral' || expression === 'thinking';
+  if (mess >= 3 && resting) f = { ...faceFor('concerned') };
+  if (mess === 0 && expression === 'neutral') {
+    if (tier >= 3) {
+      const left: P[] = [[140, 92.5], [130, 88.5], [119.5, 91.5]];
+      f = { ...f, mouth: 'smile', drop: tier >= 4 ? -2.5 : -1.5, tilt: -1, brows: [left, mirror(left)], gaze: [0.4, -0.4] };
+    } else if (tier === 1) {
+      const left: P[] = [[140, 91], [130, 90], [119.5, 94.5]];
+      f = { ...f, mouth: 'small', drop: 1, brows: [left, mirror(left)], gaze: [-1.2, 1.2] };
+    }
+  }
+  if (mess === 2 && expression === 'neutral') f = { ...f, mouth: 'flat', drop: f.drop + 1.5 };
+  f.blush = mess ? f.blush * 0.3 : f.blush + (tier - 1) * 0.07;
+  if (!f.smileEyes) f.lid += mess >= 2 ? 3.4 : mess === 1 ? 1.4 : 0;
+  return f;
+}
+
+function eye(D: Defs, cx: number, f: Face, side: 'l' | 'r', look: SoftLook, blink: boolean): ReactNode {
+  const rx = 9.6 + f.wide * 0.4;
+  const ry = 10.6 + f.wide;
+  const cy = EYE_Y;
+  const sclera = `M${cx - rx} ${cy} A${rx} ${ry} 0 0 1 ${cx + rx} ${cy} A${rx} ${ry} 0 0 1 ${cx - rx} ${cy}Z`;
+  const clip = D.clip(`eye${side}${f.wide}`, sclera);
+  const ix = cx + f.gaze[0];
+  const iy = cy + f.gaze[1];
+  // Upper lid edge: a curve whose apex sits `lid` px below the top of the eye.
+  const e = cy + f.lid;
+  const lidEdge = `M${cx - rx - 1} ${e + 1} Q${cx} ${e - 2 * ry + 0.5} ${cx + rx + 1} ${e + 1}`;
+  const outer = side === 'l' ? -1 : 1;
+  const lash = dim(look.hair, 0.4);
+  const skinLid = dim(look.skin, 0.06);
+  if (f.smileEyes) {
+    // Smiling eyes: closed, arched upward, with a soft crease below.
+    return (
+      <g key={`eye${side}`}>
+        {blob(D, cx, cy - 2, rx + 5, ry, 0.18)}
+        <path d={`M${cx - rx} ${cy + 3} Q${cx} ${cy - 12} ${cx + rx} ${cy + 3}`} fill="none" stroke={lash} strokeWidth="3.4" strokeLinecap="round" />
+        <path d={`M${cx + outer * (rx - 0.5)} ${cy + 2.5} q${outer * 3.2} -0.6 ${outer * 5} -3.6`} fill="none" stroke={lash} strokeWidth="2.2" strokeLinecap="round" />
+        <path d={`M${cx - rx + 2} ${cy + 8} Q${cx} ${cy + 3} ${cx + rx - 2} ${cy + 8}`} fill="none" stroke={dim(look.skin, 0.3)} strokeWidth="1.5" strokeLinecap="round" opacity="0.55" />
+      </g>
+    );
+  }
+  return (
+    <g key={`eye${side}`}>
+      {blob(D, cx, cy - 4, rx + 6, ry + 3, 0.22)}
+      <path d={sclera} fill="#fbfaf7" />
+      <g clipPath={clip}>
+        <ellipse cx={cx} cy={cy - ry * 0.55} rx={rx * 1.2} ry={ry * 0.7} fill={SHADOW} opacity="0.16" />
+        <circle cx={ix} cy={iy} r={7.2} fill={D.soft('#5a3622', 1.4)} />
+        <circle cx={ix} cy={iy} r={7.2} fill="none" stroke="#24140c" strokeWidth="1.2" opacity="0.7" />
+        <circle cx={ix} cy={iy} r={3.6} fill="#120a06" />
+        <circle cx={ix - 2.6} cy={iy - 2.8} r={2.3} fill="#ffffff" />
+        <circle cx={ix + 2.4} cy={iy + 2.4} r={1.05} fill="#ffffff" opacity="0.75" />
+        <path d={`${lidEdge} L${cx + rx + 2} ${cy - ry - 3} L${cx - rx - 2} ${cy - ry - 3}Z`} fill={skinLid} />
+      </g>
+      {/* lash line with a small flick at the outer corner */}
+      <path d={lidEdge} fill="none" stroke={lash} strokeWidth="2.8" strokeLinecap="round" />
+      <path
+        d={`M${cx + outer * (rx + 0.5)} ${e + 0.5} q${outer * 3.2} -1.6 ${outer * 4.6} -4.2`}
+        fill="none"
+        stroke={lash}
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      {/* blink: a lid that closes over the whole eye */}
+      {blink && (
+      <g className="char-blink">
+        <path d={`M${cx - rx - 1.5} ${cy - ry - 2} L${cx + rx + 1.5} ${cy - ry - 2} L${cx + rx + 1.5} ${cy + 1} Q${cx} ${cy + 7} ${cx - rx - 1.5} ${cy + 1}Z`} fill={skinLid} />
+        <path d={`M${cx - rx - 1} ${cy + 1.5} Q${cx} ${cy + 7} ${cx + rx + 1} ${cy + 1.5}`} fill="none" stroke={lash} strokeWidth="2.6" strokeLinecap="round" />
+      </g>
+      )}
+    </g>
+  );
+}
+
+function mouth(D: Defs, f: Face, look: SoftLook): ReactNode {
+  const line = mix(dim(look.skin, 0.55), '#4a1418', 0.35);
+  const lip = mix(dim(look.skin, 0.14), '#b8505a', 0.28);
+  switch (f.mouth) {
+    case 'open': {
+      const d = 'M134.5 136.5 C141 138 159 137 166.5 133.5 C164 146.5 157 152.5 149.5 152.5 C141 152.5 135.5 146 134.5 136.5Z';
+      const clip = D.clip('mouth', d);
+      return (
+        <g key="mouth">
+          <path d={d} fill="#4b1a1e" />
+          <g clipPath={clip}>
+            <path d="M133 134 L168 131 L168 141.5 C158 143.5 142 143.5 133 141.5Z" fill="#fbf7f2" />
+            <ellipse cx="151" cy="153" rx="11" ry="5.5" fill="#cf6a66" />
+          </g>
+          <path d="M141 154.5 C146 156.5 154 156.5 159 154" fill="none" stroke={lip} strokeWidth="2.4" strokeLinecap="round" opacity="0.7" />
+          <path d="M133.5 136 c-1.6 -1 -2.6 -2.4 -2.8 -4 M167.5 133 c1.4 -1.2 2 -2.8 2 -4.2" fill="none" stroke={line} strokeWidth="1.6" strokeLinecap="round" opacity="0.55" />
+        </g>
+      );
+    }
+    case 'pressed':
+      return (
+        <g key="mouth">
+          <path d="M144 143.5 C150 145.6 156.5 144.6 161 142.5" fill="none" stroke={lip} strokeWidth="3.2" strokeLinecap="round" opacity="0.55" />
+          <path d="M142 141 C148.5 141.8 155.5 140.6 161.5 138" fill="none" stroke={line} strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M161.5 138 c1.8 -0.4 2.8 0.8 2.4 2.6" fill="none" stroke={line} strokeWidth="1.8" strokeLinecap="round" opacity="0.7" />
+        </g>
+      );
+    case 'worried':
+      return (
+        <g key="mouth">
+          <path d="M143 146.5 C147 148 153 148 157 146.5" fill="none" stroke={lip} strokeWidth="3.2" strokeLinecap="round" opacity="0.55" />
+          <path d="M140.5 144 C144.5 139.8 155.5 139.8 159.5 144" fill="none" stroke={line} strokeWidth="2.6" strokeLinecap="round" />
+        </g>
+      );
+    case 'smile':
+      // A sure, closed smile with small dimples (Capable and Leader at rest).
+      return (
+        <g key="mouth">
+          <path d="M142 146.4 C147 149 153 149 158 146.4" fill="none" stroke={lip} strokeWidth="3.4" strokeLinecap="round" opacity="0.65" />
+          <path d="M134.5 136.5 C141 146.5 159 146.5 165.5 136" fill="none" stroke={line} strokeWidth="2.8" strokeLinecap="round" />
+          <path d="M133.6 135.2 c-1.4 -0.8 -2.2 -2 -2.4 -3.4 M166.4 134.8 c1.4 -0.8 2.2 -2 2.4 -3.4" fill="none" stroke={line} strokeWidth="1.6" strokeLinecap="round" opacity="0.6" />
+        </g>
+      );
+    case 'small':
+      // A small, unsure mouth (the New Hire at rest).
+      return (
+        <g key="mouth">
+          <path d="M145 145 C148 146.3 152 146.3 155 145" fill="none" stroke={lip} strokeWidth="3" strokeLinecap="round" opacity="0.55" />
+          <path d="M142.5 141.2 C146.5 143.4 153.5 143.4 157.5 141.2" fill="none" stroke={line} strokeWidth="2.4" strokeLinecap="round" />
+        </g>
+      );
+    case 'flat':
+      // Tired and flat, the corners turned down a little.
+      return (
+        <g key="mouth">
+          <path d="M144 146 C148 147 152 147 156 146" fill="none" stroke={lip} strokeWidth="3" strokeLinecap="round" opacity="0.5" />
+          <path d="M140.5 143 C145 141.4 155 141.4 159.5 143" fill="none" stroke={line} strokeWidth="2.5" strokeLinecap="round" />
+        </g>
+      );
+    default:
+      return (
+        <g key="mouth">
+          <path d="M143 144.6 C147.5 147 152.5 147 157 144.6" fill="none" stroke={lip} strokeWidth="3.4" strokeLinecap="round" opacity="0.6" />
+          <path d="M138 138.5 C143.5 143.6 156.5 143.6 162 138" fill="none" stroke={line} strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M137.2 137.6 c-1 -0.6 -1.6 -1.4 -1.8 -2.4 M162.8 137.2 c1 -0.6 1.6 -1.4 1.8 -2.4" fill="none" stroke={line} strokeWidth="1.5" strokeLinecap="round" opacity="0.5" />
+        </g>
+      );
+  }
+}
+
+// ---------- hair ----------
+interface HairParts {
+  back: ReactNode;
+  front: ReactNode;
+  ears: boolean;
+}
+
+function hair(D: Defs, look: SoftLook): HairParts {
+  const H = look.hair;
+  const L = look.hairLight;
+  switch (look.hairStyle) {
+    case 'puff': {
+      // High coily puff, hair pulled up smooth at the hairline.
+      const puff = cloud(150, 52, 60, 43, 17, 3.6, 0.2);
+      const coils = scatter(7, 70, (x, y) => ((x - 150) / 58) ** 2 + ((y - 52) / 41) ** 2 < 0.92, [90, 8, 210, 96]);
+      const cap = 'M106.5 101 C103 72 123 51 150 51 C177 51 197 72 193.5 101 C190 90 184 82 176 77.5 C166 72 134 72 124 77.5 C116 82 110 90 106.5 101Z';
+      return {
+        ears: true,
+        back: (
+          <g key="hairback">
+            {vol(D, 'puff', puff, H, {
+              strength: 1.4,
+              inner: (
+                <>
+                  {coils.map(([x, y], i) => {
+                    const light = (150 - x) * 0.6 + (60 - y) > -10;
+                    return (
+                      <path
+                        key={i}
+                        d={`M${(x - 3.2).toFixed(1)} ${y.toFixed(1)} a3.4 3 0 1 1 ${6.4} 0.6`}
+                        fill="none"
+                        stroke={light ? L : dim(H, 0.2)}
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        opacity={light ? 0.75 : 0.5}
+                      />
+                    );
+                  })}
+                  {blob(D, 150, 96, 54, 20, 0.6)}
+                </>
+              ),
+            })}
+          </g>
+        ),
+        front: (
+          <g key="hairfront">
+            {vol(D, 'cap', cap, H, {
+              strength: 1.2,
+              rim: 0,
+              inner: <path d="M120 70 C130 61 142 58 154 58.5" fill="none" stroke={L} strokeWidth="4" strokeLinecap="round" opacity="0.55" />,
+            })}
+            <path d="M112 86 C118 79 126 76 134 75 M188 86 C182 79 174 76 166 75" fill="none" stroke={L} strokeWidth="1.4" strokeLinecap="round" opacity="0.35" />
+          </g>
+        ),
+      };
+    }
+    case 'wavy': {
+      const back = 'M102 112 C96 70 118 44 152 43 C186 42 206 70 198 112 C194 96 104 96 102 112Z';
+      const front =
+        'M103.5 108 C99 70 121 45 153 43.5 C186 42 204 68 196.5 108 C194 96 190 88 184 82 C181 92 172 96 163 89 C156 97 142 99 134 90 C126 97 115 96 110 88 C107 94 105 101 103.5 108Z';
+      return {
+        ears: true,
+        back: <g key="hairback">{vol(D, 'wback', back, dim(H, 0.15), { rim: 0 })}</g>,
+        front: (
+          <g key="hairfront">
+            {vol(D, 'wfront', front, H, {
+              strength: 1.2,
+              inner: (
+                <g fill="none" stroke={L} strokeLinecap="round">
+                  <path d="M114 74 C124 60 140 53 158 54" strokeWidth="3.4" opacity="0.8" />
+                  <path d="M126 82 C134 70 148 64 164 64 C174 64 182 68 188 76" strokeWidth="2.2" opacity="0.55" />
+                  <path d="M160 50 C172 51 184 58 190 68" strokeWidth="2.4" opacity="0.6" />
+                  <path d="M140 86 C146 78 156 74 166 76" strokeWidth="1.6" stroke={dim(H, 0.35)} opacity="0.6" />
+                  <path d="M112 84 C118 76 128 72 136 72" strokeWidth="1.6" stroke={dim(H, 0.35)} opacity="0.55" />
+                </g>
+              ),
+            })}
+            <path d="M104.5 104 C105 110 106 116 108 120 L111 118 C109.5 112 109 106 109.5 100Z" fill={dim(H, 0.1)} />
+            <path d="M195.5 104 C195 110 194 116 192 120 L189 118 C190.5 112 191 106 190.5 100Z" fill={dim(H, 0.25)} />
+          </g>
+        ),
+      };
+    }
+    case 'asym': {
+      // Short undercut on one side, a long top swept across to the other.
+      const cap = 'M105 104 C102 70 122 47 152 45.5 C183 44 201 66 197 100 C196 104 195 108 194 111 C192 99 188 90 181 85 C171 80 159 80 150 78 Z';
+      const sweep =
+        'M188 64 C176 46 144 42 124 52 C108 60 101 78 104 104 C106 112 108 118 110 122 C110 108 113 98 121 92 C130 87 140 86 149 84 C162 81 175 76 188 64Z';
+      return {
+        ears: true,
+        back: <g key="hairback">{vol(D, 'aback', 'M104 110 C98 72 120 46 152 45 C184 44 204 70 196 110 C190 96 110 96 104 110Z', dim(H, 0.1), { rim: 0 })}</g>,
+        front: (
+          <g key="hairfront">
+            {vol(D, 'acap', cap, mix(H, '#6a6878', 0.18), { strength: 1, rim: 0.8 })}
+            <path d="M184 86 C190 92 193 100 194 110" fill="none" stroke={mix(H, '#8a8898', 0.3)} strokeWidth="3" opacity="0.5" strokeLinecap="round" />
+            {vol(D, 'asweep', sweep, H, {
+              strength: 1.3,
+              inner: (
+                <g fill="none" strokeLinecap="round">
+                  <path d="M120 66 C134 54 154 50 176 56" stroke={L} strokeWidth="3.6" opacity="0.7" />
+                  <path d="M112 88 C118 74 132 66 150 64" stroke={L} strokeWidth="2.2" opacity="0.5" />
+                  <path d="M118 96 C124 88 136 84 152 80" stroke={dim(H, 0.5)} strokeWidth="1.6" opacity="0.7" />
+                </g>
+              ),
+            })}
+          </g>
+        ),
+      };
+    }
+    case 'curls': {
+      // Shoulder-length curls with a silver streak at the front.
+      const mass = cloud(150, 122, 72, 84, 20, 4.4, 0.1);
+      const fringe = 'M103 112 C98 72 120 47 150 47 C180 47 202 72 197 112 C192 92 184 84 174 81 C162 78 150 84 138 80 C126 78 112 88 103 112Z';
+      const tex = scatter(19, 60, (x, y) => ((x - 150) / 70) ** 2 + ((y - 122) / 82) ** 2 < 0.9 && !(Math.abs(x - 150) < 46 && y > 60), [78, 40, 222, 206]);
+      const sideL = cloud(103, 134, 8, 30, 7, 2.4, 0.4);
+      const sideR = cloud(197, 134, 8, 30, 7, 2.4, 0.9);
+      return {
+        ears: false,
+        back: (
+          <g key="hairback">
+            {vol(D, 'cmass', mass, H, {
+              strength: 1.3,
+              inner: (
+                <>
+                  {tex.map(([x, y], i) => (
+                    <path key={i} d={`M${(x - 4).toFixed(1)} ${y.toFixed(1)} a4 4.4 0 1 1 7 2`} fill="none" stroke={x < 150 ? L : dim(H, 0.25)} strokeWidth="1.8" strokeLinecap="round" opacity="0.6" />
+                  ))}
+                  {blob(D, 150, 120, 48, 60, 0.7)}
+                </>
+              ),
+            })}
+          </g>
+        ),
+        front: (
+          <g key="hairfront">
+            {vol(D, 'cfringe', fringe, H, {
+              strength: 1.2,
+              inner: (
+                <g fill="none" strokeLinecap="round">
+                  <path d="M118 70 a7 6 0 1 1 12 -6 M138 60 a7 6 0 1 1 13 -2 M160 60 a7 6 0 1 1 12 4 M178 70 a6 6 0 1 1 9 8" stroke={L} strokeWidth="2.2" opacity="0.7" />
+                </g>
+              ),
+            })}
+            {/* silver streak: one curly lock at the front */}
+            {look.streak && (
+              <g key="streak">
+                {vol(D, 'streak', 'M131 50 C119 55 110 68 108.5 88 C111 84 114 82.5 117.5 82 C116 76 119 72 121.5 70 C121 64 124 57 131 50Z', look.streak, { strength: 0.9, rim: 0 })}
+                <path d="M126 55 a4 4 0 1 0 -3 6 M119 66 a4 4 0 1 0 -2 6 M113 77 a3.5 3.5 0 1 0 -2 5" fill="none" stroke={dim(look.streak, 0.35)} strokeWidth="1.5" strokeLinecap="round" opacity="0.7" />
+              </g>
+            )}
+            {vol(D, 'cside-l', sideL, H, { rim: 0, inner: <path d="M99 114 a4 4 0 1 1 6 3 M98 134 a4 4 0 1 1 6 3 M99 152 a4 4 0 1 1 6 3" fill="none" stroke={L} strokeWidth="1.8" opacity="0.6" /> })}
+            {vol(D, 'cside-r', sideR, dim(H, 0.08), { rim: 1 })}
+          </g>
+        ),
+      };
+    }
+    case 'long': {
+      // Long, straight hair with a centre part, falling behind the shoulders and over them in front.
+      const back = 'M101 108 C93 66 119 44 150 44 C181 44 207 66 199 108 C203 150 206 196 210 236 C192 246 168 246 150 242 C132 246 108 246 90 236 C94 196 97 150 101 108Z';
+      const left = 'M150 47 C125 47 104 64 102 98 C100 128 101 168 104 214 C108 216 113 216 117 213 C114 180 112 150 113 126 C114 104 120 86 133 74 C141 67 147 59 150 50Z';
+      const right = 'M150 47 C175 47 196 64 198 98 C200 128 199 168 196 214 C192 216 187 216 183 213 C186 180 188 150 187 126 C186 104 180 86 167 74 C159 67 153 59 150 50Z';
+      return {
+        ears: false,
+        back: (
+          <g key="hairback">
+            {vol(D, 'lback', back, dim(H, 0.12), {
+              rim: 0.6,
+              inner: (
+                <g fill="none" strokeLinecap="round">
+                  <path d="M104 150 C104 180 100 210 96 236 M196 150 C196 180 200 210 204 236" stroke={L} strokeWidth="2" opacity="0.35" />
+                  {blob(D, 150, 190, 46, 60, 0.75)}
+                </g>
+              ),
+            })}
+          </g>
+        ),
+        front: (
+          <g key="hairfront">
+            {vol(D, 'lleft', left, H, {
+              strength: 1.3,
+              inner: (
+                <g fill="none" strokeLinecap="round">
+                  <path d="M146 54 C128 58 112 72 108 98 C106 120 107 160 109 206" stroke={L} strokeWidth="3.6" opacity="0.6" />
+                  <path d="M138 64 C124 76 116 96 115 124" stroke={L} strokeWidth="1.8" opacity="0.45" />
+                </g>
+              ),
+            })}
+            {vol(D, 'lright', right, dim(H, 0.06), {
+              strength: 1.2,
+              inner: <path d="M160 60 C176 68 188 84 191 108 C193 140 192 176 190 206" fill="none" stroke={L} strokeWidth="2" opacity="0.4" strokeLinecap="round" />,
+            })}
+            <path d="M150 47 L150 56" stroke={dim(H, 0.5)} strokeWidth="1.6" strokeLinecap="round" />
+          </g>
+        ),
+      };
+    }
+    case 'locs': {
+      // Shoulder-length locs from a neat crown, a few falling in front, with small cuffs.
+      const cap = 'M105.5 104 C102 71 123 49 150 49 C177 49 198 71 194.5 104 C191 90 184 81 174 76.5 C162 71.5 138 71.5 126 76.5 C116 81 109 90 105.5 104Z';
+      const backLocs: P[][] = [];
+      for (let i = 0; i < 13; i++) {
+        const t = i / 12;
+        const x0 = 104 + t * 92;
+        const sway = (t - 0.5) * 26;
+        backLocs.push([[x0, 70 + Math.abs(t - 0.5) * 30], [x0 + sway * 0.6, 130], [x0 + sway, 200 + Math.sin(i * 1.7) * 8]]);
+      }
+      const frontLocs: P[][] = [
+        [[114, 72], [104, 110], [102, 150], [104, 178]],
+        [[124, 66], [112, 104], [110, 140], [112, 164]],
+        [[186, 72], [196, 110], [198, 150], [196, 178]],
+        [[176, 66], [188, 104], [190, 140], [188, 164]],
+      ];
+      const loc = (pts: P[], i: number, color: string, w: number) => (
+        <g key={`loc${i}`}>
+          {vol(D, `loc${color.slice(1)}${i}`, limb(pts, pts.map((_, j) => w - j * 0.4)), color, {
+            tube: true,
+            rim: 0,
+            inner: (
+              <path
+                d={pts.slice(1).map(([x, y], j) => `M${x - w} ${y - 6 - j} q${w} 3 ${w * 2} 0`).join(' ')}
+                fill="none"
+                stroke={dim(color, 0.4)}
+                strokeWidth="1.2"
+                opacity="0.6"
+              />
+            ),
+          })}
+          {look.cuffs && (i === 20 || i === 22) && (
+            <rect x={pts[2][0] - w - 0.5} y={pts[2][1] - 4} width={w * 2 + 1} height="5" rx="2" fill={D.soft(look.cuffs)} />
+          )}
+        </g>
+      );
+      return {
+        ears: false,
+        back: <g key="hairback">{backLocs.map((pts, i) => loc(pts, i, dim(H, 0.1 + (i % 2) * 0.08), 6.2))}</g>,
+        front: (
+          <g key="hairfront">
+            {vol(D, 'lcap', cap, H, {
+              strength: 1.3,
+              inner: (
+                <g fill="none" strokeLinecap="round" stroke={L} opacity="0.55">
+                  <path d="M120 74 C124 64 132 58 140 56 M134 74 C138 64 146 58 154 56 M150 74 C154 64 162 60 170 60 M166 76 C170 68 178 64 184 66" strokeWidth="2.6" />
+                </g>
+              ),
+            })}
+            {frontLocs.map((pts, i) => loc(pts, i + 20, i % 2 ? dim(H, 0.05) : H, 6))}
+          </g>
+        ),
+      };
+    }
+    case 'headscarf': {
+      // A softly draped headscarf framing the face, over the shoulders and upper chest.
+      const outer = 'M150 40 C186 40 207 66 206 104 C205 138 200 162 194 180 C210 188 220 198 224 214 C202 226 176 230 150 230 C124 230 98 226 76 214 C80 198 90 188 106 180 C100 162 95 138 94 104 C93 66 114 40 150 40Z';
+      const face = 'M150 69 C175 69 189 85 189.5 106 C190 128 183 146 171 156 C164 161.5 157 164 150 164 C143 164 136 161.5 129 156 C117 146 110 128 110.5 106 C111 85 125 69 150 69Z';
+      const scarf = `${outer} ${face}`;
+      return {
+        ears: false,
+        back: null,
+        front: (
+          <g key="hairfront">
+            {vol(D, 'scarf', scarf, H, {
+              strength: 1.2,
+              evenodd: true,
+              inner: (
+                <g fill="none" strokeLinecap="round">
+                  {/* soft folds: around the face, under the chin and across the drape */}
+                  <path d={face} stroke={dim(H, 0.35)} strokeWidth="5" opacity="0.45" />
+                  <path d="M124 52 C138 46 162 46 178 54" stroke={L} strokeWidth="4" opacity="0.5" />
+                  <path d="M102 120 C104 148 112 168 128 182 M198 120 C196 148 188 168 172 182" stroke={dim(H, 0.3)} strokeWidth="2.4" opacity="0.5" />
+                  <path d="M116 176 C130 192 170 192 184 176" stroke={dim(H, 0.35)} strokeWidth="3" opacity="0.55" />
+                  <path d="M96 200 C116 212 136 216 150 216 M204 200 C184 212 164 216 150 216" stroke={L} strokeWidth="2.2" opacity="0.4" />
+                  <path d="M112 190 C124 204 140 210 152 212" stroke={dim(H, 0.3)} strokeWidth="2" opacity="0.45" />
+                  {blob(D, 182, 140, 14, 40, 0.3)}
+                </g>
+              ),
+            })}
+            {/* inner cap edge along the forehead */}
+            <path d="M118 84 C128 72 140 69 150 69 C160 69 172 72 182 84" fill="none" stroke={lit(H, 0.25)} strokeWidth="3" strokeLinecap="round" opacity="0.7" />
+          </g>
+        ),
+      };
+    }
+    case 'crop': {
+      // Short textured crop, a little longer on top, tapered at the sides.
+      const cap = 'M106 101 C104 76 116 56 136 50.5 C142 47 150 46.5 158 48 C180 51.5 197 70 194 101 C191 89 185 81 176 76.5 C164 71.5 136 71.5 124 76.5 C115 81 109 89 106 101Z';
+      const tex = scatter(31, 46, (x, y) => y < 78 - Math.abs(x - 150) * 0.12 && ((x - 150) / 44) ** 2 + ((y - 76) / 28) ** 2 < 1, [106, 46, 194, 80]);
+      return {
+        ears: true,
+        back: null,
+        front: (
+          <g key="hairfront">
+            {vol(D, 'crop', cap, H, {
+              strength: 1.3,
+              inner: (
+                <g fill="none" strokeLinecap="round">
+                  {tex.map(([x, y], i) => (
+                    <path key={i} d={`M${x.toFixed(1)} ${y.toFixed(1)} l${x < 150 ? -2.6 : 2.6} -3.2`} stroke={x < 160 ? L : dim(H, 0.3)} strokeWidth="1.8" opacity="0.65" />
+                  ))}
+                </g>
+              ),
+            })}
+            <path d="M107 99 C107 104 107.5 108 108.5 112 M193 99 C193 104 192.5 108 191.5 112" stroke={dim(H, 0.15)} strokeWidth="3" strokeLinecap="round" opacity="0.6" />
+          </g>
+        ),
+      };
+    }
+    case 'sidepart': {
+      // Short hair with a side part, swept across the top.
+      const cap = 'M105.5 104 C102 72 122 49 150 48.5 C178 48 198 70 194.5 104 C191 91 185 82 176 77.5 C164 72 136 72 124 77.5 C115 82 109 91 105.5 104Z';
+      const sweep = 'M126 56 C142 44 170 44 186 56 C196 64 198 80 195 98 C190 86 182 78 170 74 C156 70 140 72 128 66 C124 63 124 59 126 56Z';
+      return {
+        ears: true,
+        back: null,
+        front: (
+          <g key="hairfront">
+            {vol(D, 'spcap', cap, dim(H, 0.04), { strength: 1.1, rim: 0.5 })}
+            {vol(D, 'spsweep', sweep, H, {
+              strength: 1.4,
+              inner: (
+                <g fill="none" strokeLinecap="round">
+                  <path d="M132 58 C146 50 166 49 182 58" stroke={L} strokeWidth="3.6" opacity="0.7" />
+                  <path d="M136 66 C150 62 170 64 186 74" stroke={L} strokeWidth="1.8" opacity="0.45" />
+                </g>
+              ),
+            })}
+            {/* the part */}
+            <path d="M127 57 C121 62 116 70 113 80" fill="none" stroke={lit(H, 0.3)} strokeWidth="1.6" strokeLinecap="round" opacity="0.6" />
+          </g>
+        ),
+      };
+    }
+    case 'lowbun':
+    default: {
+      // Dark hair pulled back smoothly into a low bun.
+      const cap = 'M106 103 C102.5 71 123.5 50 150 50 C176.5 50 197.5 71 194 103 C190 89 182 79 170 74.5 C158 70 142 70 130 74.5 C118 79 110 89 106 103Z';
+      return {
+        ears: true,
+        back: (
+          <g key="hairback">
+            {vol(D, 'bun', cloud(195, 128, 11, 11, 9, 1.2), dim(H, 0.05), { strength: 1.2, inner: <path d="M190 122 C196 118 203 120 206 126 M191 131 C197 128 203 130 205 134" fill="none" stroke={L} strokeWidth="1.6" opacity="0.6" /> })}
+          </g>
+        ),
+        front: (
+          <g key="hairfront">
+            {vol(D, 'lcap', cap, H, {
+              strength: 1.3,
+              inner: (
+                <g fill="none" strokeLinecap="round">
+                  <path d="M118 74 C128 62 142 57 156 57" stroke={L} strokeWidth="3.6" opacity="0.7" />
+                  <path d="M126 76 C138 66 156 62 176 68" stroke={L} strokeWidth="1.6" opacity="0.5" />
+                  <path d="M136 72 C150 64 170 64 186 76" stroke={L} strokeWidth="1.4" opacity="0.4" />
+                </g>
+              ),
+            })}
+            <path d="M111 90 C106 100 108 112 105.5 120" fill="none" stroke={H} strokeWidth="2.2" strokeLinecap="round" />
+          </g>
+        ),
+      };
+    }
+  }
+}
+
+function facialHair(D: Defs, look: SoftLook): ReactNode {
+  if (!look.facialHair) return null;
+  const jaw =
+    'M107 118 C109 138 124 160 150 162.5 C176 160 191 138 193 118 C190 128 185 136 176 140 C169 148.5 160 152 150 152 C140 152 131 148.5 124 140 C115 136 110 128 107 118Z';
+  if (look.facialHair === 'stubble') {
+    return (
+      <g key="beard">
+        <path d={jaw} fill={look.hair} opacity="0.2" />
+        <path d="M139 135.5 C144 132.5 156 132.5 161 135.5 C156 136.8 144 136.8 139 135.5Z" fill={look.hair} opacity="0.2" />
+      </g>
+    );
+  }
+  const c = look.beard ?? look.hair;
+  return (
+    <g key="beard">
+      {vol(D, 'beard', jaw, c, { strength: 1, rim: 0.7, inner: <path d="M134 152 C142 157 158 157 166 152" fill="none" stroke={lit(c, 0.4)} strokeWidth="2" opacity="0.5" /> })}
+      <path d="M138.5 136 C143.5 131.6 156.5 131.6 161.5 136 C157 137.6 153 136.2 150 137.4 C147 136.2 143 137.6 138.5 136Z" fill={D.soft(c)} />
+    </g>
+  );
+}
+
+// ---------- the rough look ----------
+/** Flyaway strands over the hair (a loose fold for the headscarf). */
+function roughHair(look: SoftLook, mess: number): ReactNode {
+  const puff = look.hairStyle === 'puff';
+  const top = puff ? 11 : look.hairStyle === 'headscarf' ? 40 : 47;
+  const c = look.hairStyle === 'headscarf' ? look.hairLight : look.hair;
+  const w = look.hairStyle === 'headscarf' ? 3.6 : 2.6;
+  const side = puff ? 18 : 0; // the puff is wider: strands start further out
+  const strands = [
+    `M138 ${top + 6} C133 ${top - 6} 125 ${top - 12} 116 ${top - 10}`,
+    `M150 ${top + 4} C152 ${top - 9} 159 ${top - 16} 169 ${top - 15}`,
+    `M161 ${top + 7} C168 ${top - 2} 177 ${top - 3} 182 ${top + 3}`,
+    `M${107 - side} 84 C${97 - side} 79 ${91 - side} 84 ${88 - side} 93`,
+    `M${110 - side} 72 C${99 - side} 62 ${91 - side} 64 ${86 - side} 71`,
+    `M${193 + side} 82 C${203 + side} 75 ${210 + side} 79 ${213 + side} 88`,
+    `M${190 + side} 68 C${198 + side} 57 ${207 + side} 58 ${211 + side} 64`,
+  ];
+  // Right after a miss: a cowlick and strands sticking out everywhere.
+  if (mess >= 3)
+    strands.push(
+      `M148 ${top + 2} C140 ${top - 18} 152 ${top - 26} 160 ${top - 20} C164 ${top - 16} 158 ${top - 10} 154 ${top - 14}`,
+      `M126 ${top + 12} C116 ${top + 2} 106 ${top + 2} 100 ${top + 10}`,
+      `M174 ${top + 12} C184 ${top + 2} 196 ${top + 3} 201 ${top + 12}`,
+      `M${104 - side} 98 C${94 - side} 97 ${88 - side} 103 ${87 - side} 111`,
+      `M${196 + side} 97 C${206 + side} 96 ${212 + side} 101 ${214 + side} 109`,
+    );
+  // One step behind: a few loose strands; further behind or just missed: the whole tangle.
+  const shown = mess >= 2 ? strands : [strands[1], strands[4], strands[6]];
+  return (
+    <g key="roughHair" data-part="rough-hair">
+      {shown.map((d, i) => (
+        <path key={i} d={d} fill="none" stroke={c} strokeWidth={w} strokeLinecap="round" opacity="0.9" />
+      ))}
+      {mess >= 2 && look.hairStyle !== 'headscarf' && <path d={`M144 ${top + 5} C141 ${top - 2} 145 ${top - 6} 149 ${top - 9}`} fill="none" stroke={look.hairLight} strokeWidth="1.4" strokeLinecap="round" opacity="0.8" />}
+    </g>
+  );
+}
+
+/** Tired eyes and, on the looks that shave, stubble; right after a miss also a worried crease and a bead of sweat. */
+function roughFace(D: Defs, look: SoftLook, mess: number): ReactNode {
+  const shade = dim(look.skin, 0.35);
+  const dots: [number, number][] = [];
+  if (look.shaves) {
+    // A fixed scatter along the jaw and upper lip (no randomness: the same on every render).
+    for (let i = 0; i < 70; i++) {
+      const t = (i * 0.618) % 1;
+      const r = ((i * 7) % 11) / 11;
+      dots.push([112 + t * 76, 128 + Math.sin(t * Math.PI) * 26 + r * 9]);
+    }
+  }
+  const stubble = look.facialHair === 'beard' ? dim(look.beard ?? look.hair, 0.1) : look.hair;
+  return (
+    <g key="roughFace" data-part="rough-face">
+      {/* the colour drains from the face */}
+      {blob(D, 150, 112, 48, 52, 0.1 + mess * 0.07, '#7d9a8a')}
+      {EYES.map((cx) => (
+        <g key={cx}>
+          {blob(D, cx, EYE_Y + 13, 11, 4.5, 0.15 + mess * 0.1, dim(look.skin, 0.5))}
+          <path d={`M${cx - 9} ${EYE_Y + 11} C${cx - 4} ${EYE_Y + 15.5} ${cx + 4} ${EYE_Y + 15.5} ${cx + 9} ${EYE_Y + 11}`} fill="none" stroke={shade} strokeWidth="2.2" strokeLinecap="round" opacity={0.3 + mess * 0.15} />
+          {mess >= 3 && <path d={`M${cx - 7} ${EYE_Y + 16.5} C${cx - 3} ${EYE_Y + 19.5} ${cx + 3} ${EYE_Y + 19.5} ${cx + 7} ${EYE_Y + 16.5}`} fill="none" stroke={shade} strokeWidth="1.5" strokeLinecap="round" opacity="0.45" />}
+        </g>
+      ))}
+      {mess >= 3 && (
+        <g data-part="stress">
+          <path d="M141 79 C146 77 154 77 159 79 M143 84 C147 82.5 153 82.5 157 84" fill="none" stroke={shade} strokeWidth="1.3" strokeLinecap="round" opacity="0.5" />
+          <path d="M190 88 C186 95 185 99 189 101 C193 102.5 195 98 190 88Z" fill={D.soft('#bfe6ff', 0.4)} opacity="0.9" />
+          <ellipse cx="188.6" cy="97" rx="1" ry="1.6" fill="#ffffff" opacity="0.8" />
+          <path d="M111 96 C108 101.5 107.5 104.5 110.5 106 C113.5 107 115 103.5 111 96Z" fill={D.soft('#bfe6ff', 0.4)} opacity="0.85" />
+          <path d="M193 110 C190.5 114.5 190 117 192.5 118.2 C195 119 196.2 116.2 193 110Z" fill={D.soft('#bfe6ff', 0.4)} opacity="0.8" />
+        </g>
+      )}
+      {mess >= 2 && dots.map(([x, y], i) => (
+        <circle key={i} cx={x.toFixed(1)} cy={y.toFixed(1)} r="0.85" fill={stubble} opacity="0.45" />
+      ))}
+      {mess >= 2 && look.shaves && <path d="M139 135.5 C144 132.8 156 132.8 161 135.5" fill="none" stroke={stubble} strokeWidth="2.4" strokeDasharray="0.8 1.6" opacity="0.5" />}
+    </g>
+  );
+}
+
+// ---------- the figure ----------
+interface Props {
+  characterId: string;
+  accent: string;
+  stage?: number;
+  expression?: Expression;
+  className?: string;
+  title?: string;
+  /** Draw a flat silhouette in this colour instead of the full figure (no motion). */
+  silhouette?: string;
+  /** One-shot movement: nod (choice locked in), cheer or ponder (the reveal). */
+  cue?: Cue | null;
+  /** Turn off the idle motion (blink, breathing, sway), e.g. for still review sheets. */
+  still?: boolean;
+  /**
+   * How far the character is from where it should be (shared/progression.ts, `messFor`):
+   * 0 on pace; 1 one step behind (loose strands, shirt tail out, crooked badge); 2 further behind
+   * (all the hair, stubble, tired eyes, creases); 3 right after a miss (also sweat, a worried crease,
+   * a coffee stain and a slump).
+   */
+  mess?: number;
+}
+
+export function SoftCharacter({ characterId, accent, stage = 1, expression = 'neutral', className, title, silhouette, cue, still, mess = 0 }: Props) {
+  const uid = `sc${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const look = LOOKS[characterId] ?? LOOKS.avery;
+  const D = new Defs(uid);
+  const tier = Math.max(1, Math.min(4, Math.round(stage)));
+  const level0 = silhouette ? 0 : Math.max(0, Math.min(3, Math.round(mess)));
+  const f = adjustFace(faceFor(expression), expression, tier, level0);
+  const developing = stage >= 2;
+  const capable = stage >= 3;
+  const leader = stage >= 4;
+  const level = level0;
+  const messy = level > 0;
+  const skin = look.skin;
+  const motion = !silhouette && !still;
+  // Each stage dresses up: Developing an overshirt jacket over a tee; Capable a navy blazer over a pale
+  // blue collared shirt, leather shoes and a tablet; Leader a charcoal suit, white shirt and an accent
+  // tie, polished shoes and a leather portfolio.
+  const blazer = tier >= 3;
+  const SHIRT = tier >= 4 ? '#f7f8fb' : tier === 3 ? '#d3e1f2' : TEE;
+  const J = tier >= 4 ? '#272b37' : tier === 3 ? '#1f3657' : JACKET;
+  const TR = tier >= 4 ? '#2a2e3a' : TROUSERS;
+  const leather = tier >= 4 ? '#1c1e26' : tier === 3 ? '#5a3823' : null;
+  // Desynchronise blinking and sway between characters on the ring.
+  const seed = [...characterId].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+  const style = { '--char-delay': `${-(seed % 7) * 0.73}s` } as CSSProperties;
+
+  // ---- legs and shoes ----
+  const trousers = 'M103.5 330 L196.5 330 C198.5 362 196.5 402 191.5 442 L186 517 L155.5 517 L152.5 390 C151.5 381 148.5 381 147.5 390 L144.5 517 L114 517 L108.5 442 C103.5 402 101.5 362 103.5 330Z';
+  const shoe = (x: number, dir: 1 | -1, key: string) => {
+    const d = `M${x - 14 * dir} 514 C${x - 15 * dir} 506 ${x + 13 * dir} 505 ${x + 15 * dir} 513 L${x + 19 * dir} 527 C${x + 25 * dir} 530 ${x + 26 * dir} 540 ${x + 16 * dir} 540 L${x - 15 * dir} 540 C${x - 20 * dir} 540 ${x - 20 * dir} 532 ${x - 17 * dir} 527Z`;
+    if (leather)
+      return (
+        <g key={key}>
+          {vol(D, key, d, leather, { strength: 1.2, rim: 0.6, inner: blob(D, x, 512, 15, 6, 0.4) })}
+          <path d={`M${x - 18.5 * dir} 537 L${x + 22 * dir} 537`} stroke="#121318" strokeWidth="3.5" strokeLinecap="round" />
+          <ellipse cx={x + 8 * dir} cy="526" rx="6" ry="2.2" fill="#ffffff" opacity={level >= 2 ? 0.08 : 0.35} transform={`rotate(${12 * dir} ${x + 8 * dir} 526)`} />
+          <path d={`M${x - 5 * dir} 512 l${8 * dir} 2.5`} stroke={lit(leather, 0.25)} strokeWidth="1.4" strokeLinecap="round" />
+        </g>
+      );
+    return (
+      <g key={key}>
+        {vol(D, key, d, SNEAKER, { strength: 0.8, rim: 0.6, inner: blob(D, x, 512, 15, 6, 0.45) })}
+        <path d={`M${x - 18.5 * dir} 535 L${x + 22 * dir} 535`} stroke={SOLE} strokeWidth="5" strokeLinecap="round" />
+        <path d={`M${x - 6 * dir} 513 l${9 * dir} 3 M${x - 7 * dir} 518 l${10 * dir} 3`} stroke={dim(SNEAKER, 0.3)} strokeWidth="1.6" strokeLinecap="round" />
+        <path d={`M${x + 9 * dir} 528 c${4 * dir} 0 ${8 * dir} 1 ${10 * dir} 3`} stroke={accent} strokeWidth="2.2" strokeLinecap="round" opacity="0.85" />
+      </g>
+    );
+  };
+  const legs = (
+    <g key="legs">
+      {vol(D, 'trousers', trousers, TR, {
+        tube: true,
+        inner: (
+          <>
+            {blob(D, 150, 400, 10, 40, 0.75)}
+            {blob(D, 150, 334, 60, 12, 0.7)}
+            <path d="M128 360 C126 410 127 460 129 514" fill="none" stroke={lit(TR, 0.25)} strokeWidth="2" opacity="0.5" />
+            <path d="M172 360 C174 410 173 460 171 514" fill="none" stroke={dim(TR, 0.4)} strokeWidth="2" opacity="0.6" />
+            {blob(D, 129, 512, 18, 7, 0.55)}
+            {blob(D, 171, 512, 18, 7, 0.55)}
+          </>
+        ),
+      })}
+      {level >= 3 && (
+        <g data-part="spill">
+          <path d="M160 418 C166 412 176 414 178 421 C180 428 172 433 166 431 C162 436 156 431 160 426 C155 424 156 419 160 418Z" fill="#6b4226" opacity="0.6" />
+          <circle cx="170" cy="440" r="2.2" fill="#6b4226" opacity="0.5" />
+        </g>
+      )}
+      {level >= 2 && (
+        // wrinkled trouser legs
+        <path d="M120 470 l10 -4 M118 486 l12 -2 M170 462 l10 4 M168 480 l12 2" stroke={dim(TR, 0.45)} strokeWidth="1.6" strokeLinecap="round" opacity="0.8" />
+      )}
+      {shoe(129, -1, 'shoeL')}
+      {shoe(171, 1, 'shoeR')}
+      {level >= 2 && (
+        // an untied lace trailing on the floor
+        <path data-part="lace" d="M176 515 C184 520 181 530 189 535 C195 539 204 537 210 540" fill="none" stroke={leather ? '#c9b89c' : '#e3e6ee'} strokeWidth="2" strokeLinecap="round" />
+      )}
+    </g>
+  );
+
+  // ---- neck ----
+  const neck = 'M133 138 L133.5 171 C133.5 179 128 184 121 186 L179 186 C172 184 166.5 179 166.5 171 L167 138Z';
+  const neckEl = vol(D, 'neck', neck, dim(skin, 0.08), { rim: 0.5, inner: <>{blob(D, 150, 150, 26, 16, 0.75)}{blob(D, 164, 170, 6, 18, 0.35)}</> });
+
+  // ---- torso and outfit ----
+  const torso = developing
+    ? 'M127 179 C113 181 97 183 91 194 C87 204 89 220 91 238 C93 262 97 300 99 352 L201 352 C203 300 207 262 209 238 C211 220 213 204 209 194 C203 183 187 181 173 179 C165 188 135 188 127 179Z'
+    : 'M128 181 C116 183 101 186 95 196 C91 205 92 221 94 237 C96 259 100 291 102 336 L198 336 C200 291 204 259 206 237 C208 221 209 205 205 196 C199 186 184 183 172 181 C164 189 136 189 128 181Z';
+  const tee = vol(D, 'tee', 'M126 184 C134 194 166 194 174 184 L178 350 L122 350Z', SHIRT, {
+    rim: 0,
+    inner: (
+      <>
+        {blob(D, 150, 192, 26, 10, 0.4)}
+        <path d="M128 185 C136 195 164 195 172 185" fill="none" stroke={dim(SHIRT, 0.18)} strokeWidth="4.5" />
+        {blob(D, 150, 330, 30, 10, 0.25)}
+      </>
+    ),
+  });
+
+  // Collared shirt from Capable up; the Leader's tie (loosened and swung aside when behind).
+  const tieTurn = level >= 2 ? 16 : level === 1 ? 8 : 0;
+  const shirtFront = blazer ? (
+    <g key="shirtFront" data-part="shirt-collar">
+      {tier >= 4 && (
+        <g key="tie" data-part="tie" transform={tieTurn ? `translate(0 ${level >= 2 ? 8 : 3}) rotate(${tieTurn} 150 200)` : undefined}>
+          <path d="M146 203 L154 203 L159.5 270 L150 282 L140.5 270Z" fill={D.soft(accent, 1.1)} />
+          <path d="M147.5 214 l8 -5 M146.8 232 l9.5 -6 M146 250 l11 -7 M145.5 266 l10 -6" stroke={dim(accent, 0.3)} strokeWidth="2" opacity="0.5" />
+          <path d="M144 193 L156 193 L154.5 204 L145.5 204Z" fill={D.soft(dim(accent, 0.1), 1)} />
+        </g>
+      )}
+      <path d={level >= 2 ? 'M127 183 L141 197 L133 207 L119 192Z' : 'M127 183 L146 198 L139 207 L123 191Z'} fill={D.soft(SHIRT, 0.6)} />
+      <path d="M173 183 L154 198 L161 207 L177 191Z" fill={D.soft(dim(SHIRT, 0.05), 0.6)} />
+      {level >= 2 && <path d="M128 184 C124 176 117 167 108 162 C109 170 112 180 115 186 C117 190 121 192 124 192Z" fill={D.soft(SHIRT, 0.7)} data-part="popped-collar" />}
+    </g>
+  ) : null;
+
+  let outfit: ReactNode;
+  if (!developing) {
+    const panelL = 'M128 181 C116 183 101 186 95 196 C91 205 92 221 94 237 C96 259 100 291 102 336 L103 347 L141 347 C139 322 137.5 282 136 244 C135 220 133.5 199 128 181Z';
+    const panelR = 'M172 181 C184 183 199 186 205 196 C209 205 208 221 206 237 C204 259 200 291 198 336 L197 347 L159 347 C161 322 162.5 282 164 244 C165 220 166.5 199 172 181Z';
+    const ribs = (x0: number, x1: number) =>
+      Array.from({ length: Math.floor((x1 - x0) / 4.5) }, (_, i) => `M${(x0 + 2 + i * 4.5).toFixed(1)} 337 L${(x0 + 2 + i * 4.5).toFixed(1)} 346`).join(' ');
+    outfit = (
+      <g key="outfit">
+        {tee}
+        {vol(D, 'panelL', panelL, KNIT, {
+          inner: (
+            <>
+              {blob(D, 132, 220, 8, 60, 0.35)}
+              {blob(D, 110, 300, 16, 40, 0.25)}
+              <path d={ribs(102, 141)} stroke={dim(KNIT, 0.2)} strokeWidth="1.3" />
+              <path d="M102 336 L141 336" stroke={dim(KNIT, 0.25)} strokeWidth="1.6" />
+            </>
+          ),
+        })}
+        <g transform={level >= 2 ? 'translate(0 8)' : undefined}>
+        {vol(D, 'panelR', panelR, dim(KNIT, 0.05), {
+          inner: (
+            <>
+              {blob(D, 196, 260, 18, 70, 0.35)}
+              <path d={ribs(159, 198)} stroke={dim(KNIT, 0.25)} strokeWidth="1.3" />
+              <path d="M159 336 L198 336" stroke={dim(KNIT, 0.3)} strokeWidth="1.6" />
+            </>
+          ),
+        })}
+        </g>
+        {/* button bands */}
+        <path d="M129 183 C134.5 201 136 222 137 246 C138.5 284 140 322 141.5 346" fill="none" stroke={lit(KNIT, 0.2)} strokeWidth="4.5" />
+        <path d="M171 183 C165.5 201 164 222 163 246 C161.5 284 160 322 158.5 346" fill="none" stroke={KNIT} strokeWidth="4.5" />
+        {[268, 296, 324].map((y) => (
+          <circle key={y} cx={160.5 + (y - 268) * -0.02} cy={y} r="2.1" fill={dim(KNIT, 0.4)} />
+        ))}
+        {/* visitor badge clipped at the hip */}
+        <g key="badge" transform={level >= 2 ? 'rotate(28 180 300)' : messy ? 'rotate(16 180 306)' : 'rotate(4 180 318)'}>
+          <rect x="171" y="300" width="20" height="27" rx="3" fill={D.soft('#ffffff', 0.6)} />
+          <rect x="171" y="300" width="20" height="8" rx="3" fill={accent} />
+          <rect x="171" y="305" width="20" height="3" fill={accent} />
+          <path d="M175 313 h12 M175 318 h8" stroke="#aab3c4" strokeWidth="1.8" strokeLinecap="round" />
+          <rect x="177.5" y="295" width="7" height="7" rx="1.5" fill="#b8bfcc" />
+        </g>
+      </g>
+    );
+  } else {
+    const jacketL = 'M127 179 C113 181 97 183 91 194 C87 204 89 220 91 238 C93 262 97 300 99 352 L143 352 C141 320 139.5 280 138 242 C137 222 136 200 127 179Z';
+    const jacketR = 'M173 179 C187 181 203 183 209 194 C213 204 211 220 209 238 C207 262 203 300 201 352 L157 352 C159 320 160.5 280 162 242 C163 222 164 200 173 179Z';
+    outfit = (
+      <g key="outfit">
+        {tee}
+        {shirtFront}
+        {vol(D, 'jacketL', jacketL, J, {
+          inner: (
+            <>
+              {blob(D, 134, 230, 8, 60, 0.4)}
+              {blob(D, 112, 300, 16, 40, 0.3)}
+              <path d="M108 344 L143 344" stroke={dim(J, 0.3)} strokeWidth="1.5" />
+            </>
+          ),
+        })}
+        <g transform={level >= 2 ? 'translate(2 7) rotate(3 173 180)' : undefined}>
+        {vol(D, 'jacketR', jacketR, dim(J, 0.04), {
+          inner: (
+            <>
+              {blob(D, 198, 260, 18, 70, 0.4)}
+              <path d="M157 344 L192 344" stroke={dim(J, 0.35)} strokeWidth="1.5" />
+            </>
+          ),
+        })}
+        </g>
+        {/* accent piping down the front edges */}
+        {!blazer && <path d="M127.5 181 C136 201 137.5 222 138.5 244 C140 282 141.5 320 143 351" fill="none" stroke={accent} strokeWidth="2.6" />}
+        {!blazer && <path d="M172.5 181 C164 201 162.5 222 161.5 244 C160 282 158.5 320 157 351" fill="none" stroke={accent} strokeWidth="2.6" />}
+        {/* chest pocket with an accent flap edge */}
+        {!blazer && (
+          <>
+            <rect x="108" y="236" width="24" height="26" rx="3" fill={dim(J, 0.12)} />
+            <path d="M107 236 h26 v7 h-26z" fill={lit(J, 0.08)} />
+            <path d="M107 243 h26" stroke={accent} strokeWidth="1.8" />
+          </>
+        )}
+        {blazer && <path d="M108 300 h24 M168 300 h24" stroke={dim(J, 0.35)} strokeWidth="1.8" strokeLinecap="round" />}
+        {/* collar */}
+        {!blazer && vol(D, 'collarL', 'M127 179 C133 191 139 199 146 205 L136.5 214 C130 204 124 194 119 184Z', lit(J, 0.08), { rim: 0 })}
+        {!blazer && vol(D, 'collarR', 'M173 179 C167 191 161 199 154 205 L163.5 214 C170 204 176 194 181 184Z', J, { rim: 0.6 })}
+        {/* blazer lapels with a notch; the right one sits crooked when behind */}
+        {blazer && vol(D, 'lapelL', 'M127 180 C131 198 136 222 141 252 L133 241 L125 219 L130 214 L119 188Z', lit(J, 0.1), { rim: 0 })}
+        {blazer && (
+          <g transform={level >= 2 ? 'translate(2 7) rotate(3 173 180)' : undefined}>
+            {vol(D, 'lapelR', 'M173 180 C169 198 164 222 159 252 L167 241 L175 219 L170 214 L181 188Z', J, { rim: 0.6 })}
+          </g>
+        )}
+        {blazer && <circle cx="158" cy="300" r="2.6" fill={dim(J, 0.45)} />}
+        {/* team lanyard and badge */}
+        {tier <= 3 && (
+        <g key="lanyard">
+        <path d="M134 186 C139 214 144 240 148 262 M166 186 C161 214 156 240 152 262" fill="none" stroke={accent} strokeWidth="4.2" strokeLinecap="round" />
+        <path d="M134 186 C139 214 144 240 148 262" fill="none" stroke="#ffffff" strokeWidth="1" opacity="0.35" />
+        <rect x="146" y="258" width="8" height="8" rx="2" fill="#b8bfcc" />
+        <g transform={level >= 2 ? 'rotate(-24 150 262)' : messy ? 'rotate(-14 150 268)' : 'rotate(-2 150 280)'}>
+          <rect x="139" y="264" width="22" height="30" rx="3.5" fill={D.soft('#ffffff', 0.6)} />
+          <rect x="139" y="264" width="22" height="9" rx="3.5" fill={accent} />
+          <rect x="139" y="270" width="22" height="3" fill={accent} />
+          <circle cx="150" cy="281" r="4" fill="#c9d0dc" />
+          <path d="M144 289 h12" stroke="#aab3c4" strokeWidth="1.8" strokeLinecap="round" />
+        </g>
+        </g>
+        )}
+      </g>
+    );
+  }
+
+  // ---- growth: Capable and Leader ----
+  const growth = capable ? (
+    <g key="growth">
+      <g key="headset" data-part="headset">
+        <path d="M124 183 C128 196 172 196 176 183" fill="none" stroke="#1d2230" strokeWidth="4.5" strokeLinecap="round" />
+        <circle cx="123" cy="181" r="8.5" fill="#262c3b" />
+        <circle cx="123" cy="181" r="5" fill={accent} opacity="0.85" />
+        <circle cx="177" cy="181" r="8.5" fill="#2a3142" />
+        <circle cx="177" cy="181" r="5" fill={accent} opacity="0.7" />
+        <path d="M171 187 C166 197 160 202 153 204" fill="none" stroke="#1d2230" strokeWidth="2.4" strokeLinecap="round" />
+        <circle cx="152" cy="204.5" r="2.6" fill="#1d2230" />
+      </g>
+      {!leader && <path d="M176 245 h18" stroke={dim(J, 0.35)} strokeWidth="1.6" />}
+      {!leader && (
+        <g key="pen" data-part="pen">
+          <rect x="182" y="228" width="3.6" height="17" rx="1.6" fill={accent} />
+          <rect x="182" y="228" width="3.6" height="4" rx="1.6" fill="#e8ecf3" />
+        </g>
+      )}
+      {leader && (
+        <g key="leader" data-part="leader-pin">
+          <path d="M175 238 L180 229 L185 236 L190 228 L194 238Z" fill={lit(accent, 0.2)} />
+          <path d="M174 238 h21" stroke={dim(J, 0.3)} strokeWidth="1.6" />
+          <path d={starPath(169, 214, 6.5, 2.8)} fill="#e8c35a" />
+          <path d={starPath(169, 214, 3.2, 1.4)} fill="#fff1c2" opacity="0.7" />
+        </g>
+      )}
+    </g>
+  ) : null;
+  const hem = developing ? 350 : 345;
+  const roughClothes = messy ? (
+    <g key="roughClothes" data-part="rough-clothes">
+      {/* shirt tail hanging out under the hem */}
+      <path d={`M140 ${hem - 4} L170 ${hem - 4} C171 ${hem + 10} 163 ${hem + 17} 152 ${hem + 14} C146 ${hem + 13} 139 ${hem + 12} 140 ${hem - 4}Z`} fill={dim(SHIRT, 0.04)} />
+      <path d={`M144 ${hem + 3} C150 ${hem + 8} 158 ${hem + 8} 166 ${hem + 3}`} fill="none" stroke={dim(SHIRT, 0.2)} strokeWidth="1.2" />
+      {/* creases and a coffee stain on the shirt; right after a miss, lunch on it too */}
+      {level >= 2 && <path d="M144 302 l9 5 M145 336 l9 -4 M152 228 l6 4" stroke={dim(SHIRT, 0.3)} strokeWidth="1.3" strokeLinecap="round" />}
+      {level >= 2 && (
+        <g data-part="coffee">
+          <ellipse cx="150" cy="318" rx="6" ry="4.8" fill="#8a5a35" opacity="0.55" />
+          <circle cx="154.5" cy="327" r="1.8" fill="#8a5a35" opacity="0.5" />
+        </g>
+      )}
+      {level >= 3 && (
+        <g data-part="stain">
+          <path d="M146 226 C151 220 159 223 158 229 C162 233 157 239 152 236 C150 241 144 238 146 233 C141 231 142 226 146 226Z" fill="#c2412d" opacity="0.8" />
+          <path d="M152 236 C152.5 241 153.5 245 152.5 248" stroke="#c2412d" strokeWidth="2.2" strokeLinecap="round" opacity="0.7" />
+          <ellipse cx="147" cy="282" rx="4.5" ry="3.4" fill="#d9a520" opacity="0.85" />
+          <path d="M147 285 C147.5 289 146.5 292 147 295" stroke="#d9a520" strokeWidth="2" strokeLinecap="round" opacity="0.75" />
+        </g>
+      )}
+    </g>
+  ) : null;
+
+  // ---- arms, hands and the notebook ----
+  const sleeve = developing ? JACKET : KNIT;
+  const hand = (key: string, x: number, y: number, angle: number, flip: 1 | -1) => (
+    <g key={key} transform={`translate(${x} ${y}) rotate(${angle}) scale(${flip} 1)`}>
+      {vol(D, `${key}palm`, 'M-8.5 -2 C-9.5 8 -7 17 0 18.5 C7 17 9.5 8 8.5 -2 C5 -4.5 -5 -4.5 -8.5 -2Z', skin, { rim: 0.5, inner: blob(D, 0, -1, 10, 5, 0.45) })}
+      <path d="M-8 3 C-12 7 -11.5 13 -8 15" fill="none" stroke={dim(skin, 0.22)} strokeWidth="5.2" strokeLinecap="round" />
+      <path d="M-2 12 v5 M2.5 12 v5" stroke={dim(skin, 0.3)} strokeWidth="1" strokeLinecap="round" opacity="0.6" />
+    </g>
+  );
+  const cuff = (key: string, x: number, y: number, angle: number) => (
+    <rect key={key} x={x - 10.5} y={y - 4} width="21" height="8" rx="4" fill={developing ? dim(JACKET, 0.15) : dim(KNIT, 0.12)} transform={`rotate(${angle} ${x} ${y})`} />
+  );
+  const notebook = (key: string, cx: number, cy: number, angle: number, w: number, h: number, rings: 'top' | 'side') => (
+    <g key={key} transform={`rotate(${angle} ${cx} ${cy})`}>
+      <rect x={cx - w / 2 + 2} y={cy - h / 2 + 3} width={w} height={h} rx="4" fill={SHADOW} opacity="0.25" />
+      <rect x={cx - w / 2} y={cy - h / 2} width={w} height={h} rx="4" fill="#e9e4da" />
+      <rect x={cx - w / 2 - 1.5} y={cy - h / 2 - 1.5} width={w} height={h} rx="4" fill={D.soft(accent, 1.1)} />
+      <rect x={cx - w / 2 + 8} y={cy - h / 2 + 18} width={w - 22} height="12" rx="2" fill="#ffffff" opacity="0.85" />
+      {rings === 'top'
+        ? Array.from({ length: Math.floor(w / 8) }, (_, i) => (
+            <path key={i} d={`M${cx - w / 2 + 6 + i * 8} ${cy - h / 2 + 3} a3 4 0 0 1 0 -7`} fill="none" stroke="#c9ced8" strokeWidth="2" strokeLinecap="round" />
+          ))
+        : null}
+    </g>
+  );
+
+  // Loose papers and a sticky note poking out of whatever the character carries (behind).
+  const papers = (key: string, cx: number, top: number, angle: number) =>
+    level >= 2 ? (
+      <g key={key} data-part="papers" transform={`rotate(${angle} ${cx} ${top})`}>
+        <rect x={cx - 15} y={top - 14} width="20" height="24" rx="1.5" fill="#fbfaf6" transform={`rotate(-14 ${cx - 5} ${top})`} />
+        <path d={`M${cx - 12} ${top - 8} h12 M${cx - 12} ${top - 4} h10`} stroke="#b8bfcc" strokeWidth="1.2" transform={`rotate(-14 ${cx - 5} ${top})`} />
+        <rect x={cx - 2} y={top - 12} width="18" height="22" rx="1.5" fill="#f1efe8" transform={`rotate(18 ${cx + 7} ${top})`} />
+        <rect x={cx + 4} y={top - 6} width="13" height="13" rx="1" fill="#ffe27a" transform={`rotate(34 ${cx + 10} ${top})`} />
+      </g>
+    ) : null;
+  // What the character carries under the arm: notebook (Developing), tablet (Capable), leather
+  // portfolio (Leader).
+  const carried = (cx: number, cy: number, angle: number) => {
+    if (tier >= 4)
+      return (
+        <g key="portfolio" data-part="portfolio" transform={`rotate(${angle} ${cx} ${cy})`}>
+          <rect x={cx - 16} y={cy - 42} width="36" height="88" rx="5" fill={SHADOW} opacity="0.25" />
+          <rect x={cx - 18} y={cy - 44} width="36" height="88" rx="5" fill={D.soft('#5e3b25', 1.1)} />
+          <rect x={cx - 15} y={cy - 41} width="30" height="82" rx="3.5" fill="none" stroke="#c99a6a" strokeWidth="1.1" strokeDasharray="2.5 2" opacity="0.8" />
+          <rect x={cx + 12} y={cy - 6} width="7" height="12" rx="2" fill="#e8c35a" />
+        </g>
+      );
+    if (tier === 3)
+      return (
+        <g key="tablet" data-part="tablet" transform={`rotate(${angle} ${cx} ${cy})`}>
+          <rect x={cx - 16} y={cy - 42} width="36" height="88" rx="6" fill={SHADOW} opacity="0.25" />
+          <rect x={cx - 18} y={cy - 44} width="36" height="88" rx="6" fill={D.soft('#2a2f3c', 1)} />
+          <rect x={cx - 14.5} y={cy - 39} width="29" height="76" rx="3" fill={D.soft(accent, 0.8)} opacity="0.55" />
+          <path d={`M${cx - 10} ${cy - 30} h18 M${cx - 10} ${cy - 23} h12 M${cx - 10} ${cy - 16} h15`} stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity="0.55" />
+        </g>
+      );
+    return notebook('notebook', cx, cy, angle, 36, 88, 'side');
+  };
+
+  let arms: ReactNode;
+  if (!developing) {
+    // Viewer-left arm holds the notebook to the chest; the other arm hangs relaxed.
+    const upperL: P[] = [[107, 200], [97, 236], [100, 268]];
+    const foreL: P[] = [[100, 268], [128, 268], [158, 257]];
+    const armR: P[] = [[194, 201], [205, 238], [208, 272], [209, 302], [207, 324]];
+    arms = (
+      <>
+        {papers('papersN', 150, 206, -7)}
+        {notebook('notebook', 148, 244, -7, 62, 80, 'top')}
+        {vol(D, 'upperL', limb(upperL, [14, 12.8, 11.8]), sleeve, { tube: true, inner: blob(D, 108, 210, 10, 16, 0.3) })}
+        <circle cx="100" cy="268" r="11.8" fill={D.tube(sleeve)} />
+        {vol(D, 'foreL', limb(foreL, [11.8, 10.8, 9.4]), sleeve, { tube: true, inner: blob(D, 104, 268, 12, 10, 0.35) })}
+        {cuff('cuffL', 158, 257, -20 + 90)}
+        {hand('handL', 167, 253, -105, 1)}
+        {vol(D, 'armR', limb(armR, [14, 12.8, 11.8, 10.6, 9.4]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.35) })}
+        {cuff('cuffR', 207, 324, 0)}
+        {hand('handR', 207, 328, 4, -1)}
+      </>
+    );
+  } else {
+    // Notebook tucked under the viewer-left arm, smartwatch on the other wrist, shoulders back.
+    const armL: P[] = [[106, 199], [95, 236], [92, 270], [95, 300], [101, 323]];
+    const armR: P[] = [[194, 199], [206, 236], [209, 270], [210, 300], [208, 323]];
+    arms = (
+      <>
+        {papers('papersN', 112, 242, 7)}
+        {carried(112, 284, 7)}
+        {vol(D, 'armL', limb(armL, [14.5, 13, 12, 10.8, 9.6]), sleeve, { tube: true, inner: blob(D, 106, 210, 10, 16, 0.3) })}
+        {cuff('cuffL', 101, 323, -12)}
+        {hand('handL', 102, 327, -10, 1)}
+        {vol(D, 'armR', limb(armR, [14.5, 13, 12, 10.8, 9.6]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.4) })}
+        {cuff('cuffR', 208, 323, 0)}
+        {hand('handR', 208, 327, 4, -1)}
+        {/* smartwatch */}
+        <g key="watch" transform="rotate(4 208 316)">
+          <rect x="198" y="312" width="20" height="8" rx="3" fill="#1d2230" />
+          <rect x="201.5" y="309" width="13" height="14" rx="4" fill="#2a3142" />
+          <rect x="203.5" y="311" width="9" height="10" rx="2.5" fill={accent} opacity="0.9" />
+          <rect x="204.5" y="312" width="4" height="3" rx="1.5" fill="#ffffff" opacity="0.6" />
+        </g>
+      </>
+    );
+  }
+
+  // ---- head ----
+  const hp = hair(D, look);
+  const ears = hp.ears ? (
+    <g key="ears">
+      {vol(D, 'earL', 'M106 104 C97 102 95 112 97 120 C99 128 104 130 108 127Z', dim(skin, 0.04), { rim: 0, inner: blob(D, 103, 116, 4, 8, 0.6) })}
+      {vol(D, 'earR', 'M194 104 C203 102 205 112 203 120 C201 128 196 130 192 127Z', dim(skin, 0.08), { inner: blob(D, 197, 116, 4, 8, 0.6) })}
+    </g>
+  ) : null;
+  const head = (
+    <g key="head">
+      {ears}
+      {vol(D, 'head', HEAD, skin, {
+        inner: (
+          <>
+            {/* hairline and brow-ridge shadow, cheek glow, jaw turning away */}
+            {blob(D, 150, 72, 50, 16, 0.5)}
+            {blob(D, 124, 126, 13, 9, 0.22, '#fff1e0')}
+            {blob(D, 176, 128, 12, 9, 0.12, '#fff1e0')}
+            {blob(D, 186, 132, 12, 26, 0.28)}
+            {blob(D, 124, 128, 11, 6.5, f.blush, '#ff6f6f')}
+            {blob(D, 176, 128, 11, 6.5, f.blush * 0.85, '#ff6f6f')}
+            {blob(D, 150, 160, 30, 9, 0.35)}
+          </>
+        ),
+      })}
+      {facialHair(D, look)}
+      {look.freckles &&
+        [[121, 124], [127, 128], [117, 130], [124, 133], [131, 123], [179, 124], [173, 128], [183, 130], [176, 133], [169, 123], [146, 121], [154, 121]].map(([x, y], i) => (
+          <circle key={`fr${i}`} cx={x} cy={y} r={1.1} fill={dim(look.skin, 0.35)} opacity="0.55" />
+        ))}
+      {/* nose: ambient shadow below, soft wing line, highlights on bridge and tip */}
+      {blob(D, 151, 131.5, 10, 4.2, 0.45)}
+      <path d="M143.5 127.5 C145.5 131.8 154.5 131.8 156.5 127.5" fill="none" stroke={dim(skin, 0.3)} strokeWidth="1.8" strokeLinecap="round" opacity="0.7" />
+      <path d="M152.5 112 C154.5 118 155.5 122 155 126" fill="none" stroke={dim(skin, 0.18)} strokeWidth="2" strokeLinecap="round" opacity="0.45" />
+      <ellipse cx="148" cy="118" rx="2.2" ry="5" fill="#ffffff" opacity="0.18" />
+      <ellipse cx="148.5" cy="125.5" rx="3" ry="2.2" fill="#ffffff" opacity="0.26" />
+      {eye(D, EYES[0], f, 'l', look, motion)}
+      {eye(D, EYES[1], f, 'r', look, motion)}
+      {f.brows.map((pts, i) => (
+        <path key={`brow${i}`} d={limb(pts, [2.9, 2.6, 1.6])} fill={dim(look.hair, 0.15)} />
+      ))}
+      {messy && roughFace(D, look, level)}
+      {mouth(D, f, look)}
+      {hp.front}
+      {messy && roughHair(look, level)}
+    </g>
+  );
+  const back = hp.back;
+
+  // ---- assembly ----
+  // Head held higher with each stage; it sinks and tips when behind, and the whole body slumps.
+  const posture = level >= 3 ? 5 : level === 2 ? 3.5 : messy ? 2 : leader ? -3 : capable ? -2 : developing ? -1 : 1;
+  const tilt = `rotate(${f.tilt + (developing ? 0 : 0.8) + (level >= 3 ? 3.5 : level === 2 ? 2 : level === 1 ? 1 : 0)} 150 166) translate(0 ${f.drop + posture})`;
+  const lean = level >= 3 ? 'rotate(2.2 150 540) translate(0 3)' : level === 2 ? 'rotate(1.2 150 540) translate(0 2)' : undefined;
+  const headCue = motion && cue?.kind === 'nod' ? 'char-nod' : motion && cue?.kind === 'ponder' ? 'char-ponder' : '';
+  const bodyCue = motion && cue?.kind === 'cheer' ? 'char-cheer' : '';
+  const cueKey = cue?.id ?? 'none';
+  const headGroup = (content: ReactNode, key: string) => (
+    <g key={key} transform={tilt}>
+      <g key={cueKey} className={headCue}>
+        {content}
+      </g>
+    </g>
+  );
+
+  const body = (
+    <>
+      {legs}
+      <g transform={lean}>
+      <g className={motion ? 'char-breathe' : undefined}>
+        {headGroup(back, 'back')}
+        <g data-part="body">
+          {neckEl}
+          {vol(D, 'torso', torso, developing ? JACKET : KNIT, { rim: 0 })}
+          {outfit}
+          {roughClothes}
+          {growth}
+          {arms}
+        </g>
+        {headGroup(head, 'head')}
+      </g>
+      </g>
+    </>
+  );
+
+  return (
+    <svg viewBox="0 0 300 560" className={className} role={title ? 'img' : undefined} aria-label={title} aria-hidden={title ? undefined : true} data-figure="soft" data-expression={expression} data-stage={stage} data-rough={messy || undefined} data-mess={level || undefined} style={style}>
+      {title && <title>{title}</title>}
+      <defs>
+        {silhouette && (
+          <filter id={`${uid}sil`} x="-10%" y="-10%" width="120%" height="120%">
+            <feFlood floodColor={silhouette} />
+            <feComposite in2="SourceAlpha" operator="in" />
+          </filter>
+        )}
+        {/* filled in below once the figure has been built */}
+      </defs>
+      {!silhouette && !messy && tier >= 3 && (
+        // a warm glow behind a Capable / Leader character on pace
+        <ellipse data-part="glow" cx="150" cy="250" rx={tier >= 4 ? 140 : 120} ry={tier >= 4 ? 240 : 215} fill={D.blob(tier >= 4 ? '#ffd98a' : '#a8dcff')} opacity={tier >= 4 ? 0.3 : 0.18} />
+      )}
+      {!silhouette && <ellipse cx="150" cy="541" rx="80" ry="12" fill={D.blob('#000000')} opacity="0.5" />}
+      {level >= 3 && (
+        // a frazzled scribble over the head
+        <path data-part="frazzle" transform="translate(222 46) scale(1.6) translate(-226 -40)" d="M226 40 c-4 -9 8 -14 12 -7 c4 7 -8 12 -10 4 c-2 -9 12 -12 15 -4 c3 8 -9 11 -10 3 c-1 -8 13 -9 14 -1 c1 6 -6 9 -9 5" fill="none" stroke="#9aa3b8" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
+      )}
+      <g className={motion ? 'char-sway' : undefined}>
+        <g key={`body-${cueKey}`} className={bodyCue} filter={silhouette ? `url(#${uid}sil)` : undefined}>
+          {body}
+        </g>
+      </g>
+      <defs>{[...D.items.values()]}</defs>
+    </svg>
+  );
+}
+
+function starPath(cx: number, cy: number, outer: number, inner: number): string {
+  const pts = Array.from({ length: 10 }, (_, i) => {
+    const r = i % 2 ? inner : outer;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    return `${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`;
+  });
+  return `M${pts.join(' L')}Z`;
+}

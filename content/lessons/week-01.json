@@ -1,0 +1,336 @@
+{
+  "week": 1,
+  "skill": "Time Management",
+  "title": "The Saturday Scramble",
+  "ability": "Timekeeper",
+  "status": "published",
+  "minutes": 20,
+  "focusTraits": [
+    "prioritization",
+    "composure",
+    "communication"
+  ],
+  "objectives": [
+    "Sort the work by deadline and impact before diving in, and let the team see who has what.",
+    "Treat a rush request with one good question: find out what depends on it, then offer a plan you can actually deliver.",
+    "Warn a client about a delay as soon as you spot it, bring choices, and settle on regular check-ins."
+  ],
+  "timing": [
+    {
+      "segment": "Opening scene and objectives",
+      "minutes": 2
+    },
+    {
+      "segment": "Decision 1",
+      "minutes": 5
+    },
+    {
+      "segment": "Decision 2",
+      "minutes": 5
+    },
+    {
+      "segment": "Decision 3",
+      "minutes": 5
+    },
+    {
+      "segment": "Reflection and takeaway",
+      "minutes": 3
+    }
+  ],
+  "opening": {
+    "text": "Monday, 8:52 a.m. [Name] unlocks the studio at Lantern Lane Events, a fictional events company made up for this demo, three weeks into the job. Overnight: nine client emails (a venue question, a menu swap, a query about an invoice) and a 7:40 voicemail from the caterer booked for Saturday's wedding, who can no longer do it. The team huddle is at 10:00. Marcus has messaged: \"Phones are wild today, ping me if you're stuck.\"",
+    "cast": []
+  },
+  "teachingNotes": "This is a demo lesson for a made-up events team; it shows the format, not a real course. A quick sort beats a quick start: deadline (when does it bite?) and impact (how much harm if it slips?) put the work in order in a few minutes. Ask four things of each item: does it need me now, can it wait, does someone else need to know or decide, can I just do it? Then make the work visible on the shared board or in one chat line, so colleagues can help rather than double up. Name the habits the lesson builds: sort, then say what you've taken; find out what a rush deadline hangs on; tell clients about delays while they can still choose.",
+  "decisions": [
+    {
+      "key": "d1",
+      "title": "The first ten minutes",
+      "cast": [],
+      "scenario": "The caterer's voicemail sits among nine new emails, three flagged urgent, and the phone has started ringing. It is 8:55. Where does [Name] start?",
+      "variants": [],
+      "discussion": "Walk through your first ten minutes. What goes first, and what waits?",
+      "facilitatorPrompts": [
+        "Which item does the most damage if it is still open at lunchtime?",
+        "If [Name] takes the caterer problem, how will Marcus and Priya find out?",
+        "Which emails can safely sit until after the huddle?"
+      ],
+      "choices": [
+        {
+          "key": "A",
+          "text": "Clear the short emails one by one so the unread count drops quickly, and get to the caterer and the bigger jobs once the inbox is tidy.",
+          "rating": "partly",
+          "reaction": "neutral",
+          "reactionLine": "Inbox looks great! Wait, the caterer…",
+          "consequence": "By 9:45 the unread count is zero and [Name] feels on top of things. Then the two backup caterers Priya likes turn out to be booked for Saturday already.",
+          "getsRight": "Quick wins give a sense of progress and shrink the clutter.",
+          "overlooks": "The single item with a hard deadline and the biggest consequences was left until last.",
+          "whyAnother": "Option B spends ten minutes sorting first, so the caterer is tackled while there are still caterers free.",
+          "improve": "Do the sort first; use the gaps between big jobs for the quick replies.",
+          "rationale": "Feels efficient, and many people work this way; ask the room why a tidy inbox is so tempting.",
+          "workplaceExample": "Someone answers twenty small emails before lunch, while a supplier problem that needed a call at nine quietly gets worse.",
+          "traits": [
+            "initiative",
+            "communication"
+          ]
+        },
+        {
+          "key": "B",
+          "text": "Spend ten minutes ranking everything by deadline and impact, start on finding a new caterer, and post in team chat what you have taken.",
+          "rating": "strongest",
+          "reaction": "pleased",
+          "reactionLine": "Ranked, started, and the team knows.",
+          "consequence": "Marcus spots the post: \"I've got a caterer friend, ringing them now.\" A replacement is confirmed by 11:00, the weekend emails are done by lunch, and nobody duplicates anyone.",
+          "getsRight": "Ranks the work by deadline and impact, starts with the biggest risk, and lets the team see it.",
+          "improve": "In the same post, say what you have parked, so a colleague with a free hour can grab it.",
+          "rationale": "Ten minutes of sorting puts the caterer first because it bites soonest and hurts most; the post turns Marcus from a duplicate into a helper.",
+          "workplaceExample": "A coordinator posts a short plan, and a colleague replies with the one contact who fixes the morning's worst problem.",
+          "traits": [
+            "prioritization",
+            "composure",
+            "communication"
+          ]
+        },
+        {
+          "key": "C",
+          "text": "Grab the phone and ring every caterer you can find yourself, without a word to anyone, since the wedding plainly matters more than anything else today.",
+          "rating": "backfires",
+          "reaction": "concerned",
+          "reactionLine": "Hang on. Marcus rang them as well?",
+          "consequence": "Marcus heard the voicemail too and is working through the same list. Two caterers get called twice and lose patience, and the weekend emails sit untouched until mid-afternoon.",
+          "getsRight": "Puts the couple first and moves fast.",
+          "overlooks": "Nobody knows [Name] is on it, so effort is wasted twice over and every other task stalls.",
+          "whyAnother": "Option B gets the caterer sorted and tells the team who is doing it.",
+          "improve": "One chat line before you dive in: \"Taking Saturday's caterer.\"",
+          "rationale": "Looks like heroism; in a team, unseen work causes duplicated work. Use it to talk about visibility.",
+          "workplaceExample": "Two people each rebook the same room, and the client receives two different confirmations.",
+          "traits": [
+            "communication"
+          ]
+        },
+        {
+          "key": "D",
+          "text": "Rank everything carefully by deadline and impact, then work on the caterer on your own, keeping quiet in team chat until it is fixed.",
+          "rating": "almost",
+          "reaction": "thinking",
+          "reactionLine": "Good order. Should I have said something?",
+          "consequence": "[Name] lands a caterer by 11:30, but Marcus lost an hour making the same calls. At the huddle Priya says: \"Great result. Next time, shout that you're on it.\"",
+          "getsRight": "Sound priorities: the caterer first, the small emails afterwards.",
+          "overlooks": "The one chat line that lets the team see who is on the problem.",
+          "whyAnother": "Option B has the same order and also makes the work visible.",
+          "improve": "Keep the ranking and add a line to the team: \"I've got the caterer.\"",
+          "rationale": "Priorities right, visibility missing; the near-miss most teams recognize.",
+          "workplaceExample": "A problem is solved by two people at once because neither said they had it.",
+          "traits": [
+            "prioritization",
+            "initiative"
+          ]
+        }
+      ],
+      "debrief": "What made the strongest option strong: the ranking, or the post to the team?",
+      "debriefGuidance": "Both. Ranking by deadline and impact picks the right first job; one visible line lets colleagues join in instead of duplicating. Ask how the team shows who has what at the moment."
+    },
+    {
+      "key": "d2",
+      "title": "\"By Friday noon\"",
+      "cast": [
+        {
+          "coworker": "marcus",
+          "pose": "conversation"
+        }
+      ],
+      "scenario": "9:40. Marcus hands over a call: the client throwing Saturday's birthday party wants a photo booth added \"by Friday noon. The guests have already heard about it.\"",
+      "variants": [
+        {
+          "after": "d1",
+          "choices": [
+            "A",
+            "C"
+          ],
+          "text": "Meanwhile two weekend clients have emailed again, wondering whether anyone read their first message."
+        }
+      ],
+      "discussion": "How does [Name] help with the booth without letting everything else slide?",
+      "facilitatorPrompts": [
+        "What actually happens at Friday noon?",
+        "Which parts can [Name] decide, and which need Marcus's knowledge of the venue?",
+        "How do you tell a realistic plan from a hopeful one?"
+      ],
+      "choices": [
+        {
+          "key": "A",
+          "text": "Say kindly: \"I'm on an urgent job for the next hour. Could I ring you at 11:30, and we'll sort out the booth properly then?\"",
+          "rating": "almost",
+          "reaction": "thinking",
+          "reactionLine": "Was Friday really the deadline, though?",
+          "consequence": "The client is happy to wait and never mentions that the party invitations, booth included, go to the printer at 2:00 today. At 11:30 [Name] discovers the clock has been ticking all morning.",
+          "getsRight": "Protects the urgent job, sounds friendly and gives a firm time.",
+          "overlooks": "What the date depends on. \"Friday noon\" was a guess; the printer's time was the real one.",
+          "whyAnother": "Option D asks one question that reveals the true deadline.",
+          "improve": "Ask what hangs on a deadline before you offer a slot.",
+          "rationale": "A sensible boundary built on missing facts; the real deadline sat behind the one the client said.",
+          "workplaceExample": "A callback is booked for the afternoon, and only then does it emerge that the client's mailing went out at midday.",
+          "traits": [
+            "prioritization",
+            "communication"
+          ]
+        },
+        {
+          "key": "B",
+          "text": "Say cheerfully: \"Absolutely, consider it done!\" Then put your plan aside and start calling photo booth companies at once, before checking with anyone.",
+          "rating": "backfires",
+          "reaction": "concerned",
+          "reactionLine": "Done. I said done.",
+          "consequence": "Everything else stops and two clients chase replies. The venue bans booths in the main hall, which Marcus could have said in a second, so \"done\" turns into an embarrassing call on Thursday.",
+          "getsRight": "Keen, generous and wants the client to be happy.",
+          "overlooks": "Makes a promise without knowing the venue's rules, and abandons the plan without a word.",
+          "whyAnother": "Option D is just as eager to help and only promises what will happen.",
+          "improve": "Check the facts first; \"confirmed by 1:30\" beats a \"yes\" you have to take back.",
+          "rationale": "Very human and very common; be gentle. Goodwill lasts longer on a plan that holds than on a fast yes.",
+          "workplaceExample": "An extra is promised on the spot, then withdrawn when the venue refuses it.",
+          "traits": [
+            "empathy"
+          ]
+        },
+        {
+          "key": "C",
+          "text": "Say: \"Sorry, it's a mad week here. Send the details by email and one of us will get round to it.\" Then hang up and carry on.",
+          "rating": "partly",
+          "reaction": "neutral",
+          "reactionLine": "Hmm. Not my warmest moment.",
+          "consequence": "The morning's plan survives, but the client is left wondering whether anything will happen, and rings back before lunch asking to speak to Priya.",
+          "getsRight": "Holds on to the plan for the morning.",
+          "overlooks": "Offers no time and no owner; \"one of us will get round to it\" promises nothing.",
+          "whyAnother": "Options A and D also say \"not right now\", but each gives the client a time to rely on.",
+          "improve": "Whenever you say \"not yet\", add when.",
+          "rationale": "A boundary that holds and a relationship that suffers.",
+          "workplaceExample": "A client told to \"send an email\" with no date is often the one who complains to a manager the next morning.",
+          "traits": [
+            "prioritization",
+            "composure"
+          ]
+        },
+        {
+          "key": "D",
+          "text": "Ask: \"When do the guests need to hear about it?\" Note that time, check with Marcus whether the venue allows a booth, and confirm by email.",
+          "rating": "strongest",
+          "reaction": "pleased",
+          "reactionLine": "One question, sorted.",
+          "consequence": "The invitations print at 2:00. Marcus says booths must go on the terrace; [Name] confirms that by 1:15, the client updates the invitation, and a thank-you email arrives.",
+          "getsRight": "One question finds the real urgency, the right colleague is consulted, and the client gets a plan that holds and a good feeling.",
+          "improve": "When a client says \"urgent\", ask what happens if it isn't done.",
+          "rationale": "Find the real deadline, check the facts with the person who knows them, then commit to something you can deliver.",
+          "workplaceExample": "A coordinator asks what depends on a rush job and learns that only one line of a flyer is waiting on it.",
+          "traits": [
+            "prioritization",
+            "communication",
+            "judgment"
+          ]
+        }
+      ],
+      "debrief": "When is an instant yes the right call?",
+      "debriefGuidance": "When you already know what the request involves and when it is truly due. Otherwise the skill is one question first. Ask the team what they say today when a client writes \"ASAP\"."
+    },
+    {
+      "key": "d3",
+      "title": "Wednesday's reality check",
+      "cast": [
+        {
+          "coworker": "priya",
+          "pose": "conversation"
+        }
+      ],
+      "scenario": "Wednesday, 3 p.m. The lost Monday has caught up with [Name]: the printed seating plan and signs for Friday's conference dinner will only be half done. Priya, the team lead, leaves it to [Name] to decide how to tell the client.",
+      "variants": [],
+      "discussion": "What does [Name] do next?",
+      "facilitatorPrompts": [
+        "What would the client need to know to make a decision?",
+        "How does hearing it today differ from hearing it on Friday?",
+        "Is this a phone call, an email, or one of each?"
+      ],
+      "choices": [
+        {
+          "key": "A",
+          "text": "Write to the client straight away: \"Quick warning: the signs are running late after a hectic Monday. Shall we discuss what to do?\"",
+          "rating": "almost",
+          "reaction": "thinking",
+          "reactionLine": "Early, yes. But what are they meant to do now?",
+          "consequence": "The client is grateful for the warning but has no idea what the choices are. After three rounds of email they still don't know what will be ready, and ask for a call.",
+          "getsRight": "Prompt and truthful.",
+          "overlooks": "It brings the problem without the facts, the choices or a suggestion, so each gap costs another email.",
+          "whyAnother": "Option C gives the client enough to decide in a single reply.",
+          "improve": "Build the message as: where things stand, the choices, what you would pick.",
+          "rationale": "Good timing, thin content.",
+          "workplaceExample": "A delay email that leads to a week of questions, compared with one that ends \"Which would you like?\"",
+          "traits": [
+            "communication",
+            "judgment"
+          ]
+        },
+        {
+          "key": "B",
+          "text": "Carry on at the usual speed and see what gets finished, then write to the client on Friday morning to explain that some signs won't be ready.",
+          "rating": "partly",
+          "reaction": "neutral",
+          "reactionLine": "Hmm, that news arrived rather late.",
+          "consequence": "The email is read on Friday at noon, six hours before the dinner. The client phones Priya: \"Couldn't someone have told me on Wednesday?\"",
+          "getsRight": "Truthful, and the pace stays manageable.",
+          "overlooks": "When news arrives late, the client has no choices left, and stops trusting the other dates too.",
+          "whyAnother": "Options A and C tell the client while something can still be done.",
+          "improve": "The moment you can see a delay coming, say so.",
+          "rationale": "Truthful but too late; a good way into \"no surprises\".",
+          "workplaceExample": "A client learns about a shortfall on the day and has to explain it to their own guests.",
+          "traits": [
+            "communication",
+            "composure"
+          ]
+        },
+        {
+          "key": "C",
+          "text": "Phone the client today and explain about Monday. Offer the seating plan Friday and signs Monday, or plain printed signs for Friday. Agree on check-in times.",
+          "rating": "strongest",
+          "reaction": "pleased",
+          "reactionLine": "The facts, two choices, a plan.",
+          "consequence": "The client chooses plain signs for Friday and asks for a short message each evening, which [Name] records in the event file. The dinner goes smoothly, and the client thanks [Name] for raising it early.",
+          "getsRight": "Tells the client early, takes responsibility, offers real choices, and agrees and writes down how they'll keep in touch.",
+          "improve": "Say which option you would choose: \"Plain signs, so nothing is missing on the night.\"",
+          "rationale": "Early facts, honest ownership and real options; then agree how and when to update, and note it down.",
+          "workplaceExample": "A coordinator warns a client five days ahead with two options, and the reply simply says \"the second one, thanks\".",
+          "traits": [
+            "communication",
+            "prioritization",
+            "judgment"
+          ]
+        },
+        {
+          "key": "D",
+          "text": "Keep the client in the dark for now and stay late on Wednesday and Thursday evenings, determined to finish every single sign before Friday.",
+          "rating": "backfires",
+          "reaction": "concerned",
+          "reactionLine": "Finished! Mostly. I think.",
+          "consequence": "It all arrives on Friday, but two signs show the wrong room names and the client spends the evening steering lost guests. Priya says she would gladly have moved things around, had she known.",
+          "getsRight": "Dedicated, and takes responsibility.",
+          "overlooks": "Hides the choice from the client and the team lead, and rushes the quality.",
+          "whyAnother": "Option C lets the client decide what matters most on the night.",
+          "improve": "Offer late nights as one of the options, not as a secret plan.",
+          "rationale": "A generous motive with a hidden price; discuss it kindly.",
+          "workplaceExample": "A rush job finished overnight goes out with an error that a later date would have avoided.",
+          "traits": [
+            "initiative"
+          ]
+        }
+      ],
+      "debrief": "Why does it feel so uncomfortable to warn a client about a delay?",
+      "debriefGuidance": "Admit the discomfort, then flip it: warning early is what makes you dependable. People accept a changed plan; it's the surprise they remember."
+    }
+  ],
+  "reflection": "Which of the three moments felt most familiar? What one habit will you try this week?",
+  "takeaway": {
+    "headline": "Sort by deadline and impact, find out what a rush deadline depends on, and warn early with choices.",
+    "points": [
+      "Sort first, then let the team see what you've taken.",
+      "Ask \"What happens if this isn't done?\" before you promise.",
+      "Delayed? Bring the facts, the choices and your suggestion."
+    ]
+  }
+}

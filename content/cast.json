@@ -1,0 +1,31 @@
+{
+  "characters": [
+    { "id": "avery", "defaultName": "Avery", "accent": "#2BB3A8", "silhouette": "puff" },
+    { "id": "theo", "defaultName": "Theo", "accent": "#E0A526", "silhouette": "glasses" },
+    { "id": "sam", "defaultName": "Sam", "accent": "#F2715A", "silhouette": "asymmetric" },
+    { "id": "elena", "defaultName": "Elena", "accent": "#A66BBE", "silhouette": "curls" },
+    { "id": "kai", "defaultName": "Kai", "accent": "#4A7BEA", "silhouette": "bun" },
+    { "id": "maya", "defaultName": "Maya", "accent": "#3BAF6E", "silhouette": "long" },
+    { "id": "jordan", "defaultName": "Jordan", "accent": "#E0607E", "silhouette": "locs" },
+    { "id": "noor", "defaultName": "Noor", "accent": "#F09A3E", "silhouette": "headscarf" },
+    { "id": "leo", "defaultName": "Leo", "accent": "#3AA0D8", "silhouette": "crop" },
+    { "id": "ravi", "defaultName": "Ravi", "accent": "#8A9BB4", "silhouette": "sidepart" }
+  ],
+  "coworkers": [
+    { "id": "priya", "name": "Priya Shah", "role": "Team lead", "accent": "#2E8B57" },
+    { "id": "marcus", "name": "Marcus Bell", "role": "Senior event producer", "accent": "#B7472A" },
+    { "id": "dana", "name": "Dana Okafor", "role": "Client success manager", "accent": "#5DADE2" }
+  ],
+  "palette": [
+    { "key": "teal", "label": "Teal", "hex": "#2BB3A8" },
+    { "key": "mustard", "label": "Mustard", "hex": "#E0A526" },
+    { "key": "coral", "label": "Coral", "hex": "#F2715A" },
+    { "key": "plum", "label": "Plum", "hex": "#A66BBE" },
+    { "key": "cobalt", "label": "Cobalt", "hex": "#4A7BEA" },
+    { "key": "emerald", "label": "Emerald", "hex": "#3BAF6E" },
+    { "key": "rose", "label": "Rose", "hex": "#E0607E" },
+    { "key": "amber", "label": "Amber", "hex": "#F09A3E" },
+    { "key": "sky", "label": "Sky", "hex": "#3AA0D8" },
+    { "key": "slate", "label": "Slate", "hex": "#8A9BB4" }
+  ]
+}

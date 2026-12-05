@@ -1,0 +1,68 @@
+import pg from 'pg';
+import { migrate } from '../scripts/migrate.js';
+import { dispatch } from '../server/router.js';
+import { errorResult, type ApiRequest, type ApiResult } from '../server/http.js';
+
+export const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/ssa_test';
+// Tests wipe their database. Refuse anything but a local one, so a Neon URL pulled into
+// .env.local can never be reset by accident.
+if (!['127.0.0.1', 'localhost'].includes(new URL(TEST_DB).hostname) && process.env.ALLOW_REMOTE_TEST_DB !== 'yes') {
+  throw new Error(`Refusing to run destructive tests against ${new URL(TEST_DB).hostname}`);
+}
+process.env.DATABASE_URL = TEST_DB;
+delete process.env.DATABASE_URL_UNPOOLED;
+process.env.SESSION_SECRET = 'test-session-secret-0123456789abcdefghijklmnop';
+process.env.SETUP_CODE = 'test-setup-code';
+
+export const PASSPHRASE = 'correct horse battery staple';
+
+export async function resetDb() {
+  const c = new pg.Client({ connectionString: TEST_DB });
+  await c.connect();
+  await c.query('drop schema public cascade; create schema public;');
+  await c.end();
+  await migrate(TEST_DB, () => undefined);
+}
+
+export async function sql<T extends pg.QueryResultRow = pg.QueryResultRow>(text: string, params: unknown[] = []) {
+  const c = new pg.Client({ connectionString: TEST_DB });
+  await c.connect();
+  try {
+    return (await c.query<T>(text, params as never[])).rows;
+  } finally {
+    await c.end();
+  }
+}
+
+export async function call(method: string, path: string, body?: unknown, cookie?: string): Promise<ApiResult> {
+  const url = new URL(path, 'http://localhost');
+  const cookies: Record<string, string> = {};
+  if (cookie) {
+    const [k, v] = cookie.split(';')[0].split('=');
+    cookies[k] = v;
+  }
+  const req: ApiRequest = {
+    method,
+    path: url.pathname,
+    query: url.searchParams,
+    headers: {},
+    body,
+    cookies,
+    secure: false,
+  };
+  try {
+    return await dispatch(req);
+  } catch (e) {
+    return errorResult(e);
+  }
+}
+
+export async function setupAndSignIn(): Promise<string> {
+  const r = await call('POST', '/api/auth/setup', { setupCode: 'test-setup-code', passphrase: PASSPHRASE });
+  if (r.status !== 200) throw new Error(`setup failed: ${JSON.stringify(r.body)}`);
+  return r.setCookies![0];
+}
+
+export function uuid() {
+  return crypto.randomUUID();
+}

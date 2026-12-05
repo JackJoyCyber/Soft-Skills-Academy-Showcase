@@ -1,0 +1,129 @@
+import { create } from 'zustand';
+import { api } from './api/client';
+import type { AppState, AuthStatus } from '../shared/types';
+import { MAX_TEAM_ID } from '../shared/constants';
+
+export type Mode = 'facilitator' | 'presentation';
+export type Screen = 'home' | 'office' | 'styleframe' | 'lesson';
+
+const MODE_KEY = 'ssa-mode';
+const TEAM_KEY = 'ssa-last-team';
+const SCREEN_KEY = 'ssa-screen';
+
+/** The lesson screen survives a refresh (the lesson itself resumes from the server). */
+function readScreen(): Screen {
+  try {
+    return sessionStorage.getItem(SCREEN_KEY) === 'lesson' ? 'lesson' : 'home';
+  } catch {
+    return 'home';
+  }
+}
+
+function readMode(): Mode {
+  try {
+    return sessionStorage.getItem(MODE_KEY) === 'presentation' ? 'presentation' : 'facilitator';
+  } catch {
+    return 'facilitator';
+  }
+}
+function readTeam(): number {
+  try {
+    const n = Number(localStorage.getItem(TEAM_KEY));
+    return Number.isInteger(n) && n >= 1 && n <= MAX_TEAM_ID ? n : 1;
+  } catch {
+    return 1;
+  }
+}
+
+interface Store {
+  auth: AuthStatus | null;
+  state: AppState | null;
+  loadError: string | null;
+  mode: Mode;
+  screen: Screen;
+  selectedTeamId: number;
+  controlsHidden: boolean;
+  confirmFacilitatorOpen: boolean;
+  /** Office destination in focus (week number), or null for the whole office. */
+  officeWeek: number | null;
+  /** Style frame panel shown (0-2). */
+  styleFrame: number;
+  refreshAuth: () => Promise<void>;
+  refreshState: () => Promise<void>;
+  setState: (s: AppState) => void;
+  setMode: (m: Mode) => void;
+  setScreen: (s: Screen) => void;
+  setOfficeWeek: (week: number | null) => void;
+  setStyleFrame: (i: number) => void;
+  selectTeam: (id: number) => void;
+  toggleControls: () => void;
+  setConfirmFacilitatorOpen: (open: boolean) => void;
+}
+
+export const useStore = create<Store>((set, get) => ({
+  auth: null,
+  state: null,
+  loadError: null,
+  mode: readMode(),
+  screen: readScreen(),
+  selectedTeamId: readTeam(),
+  controlsHidden: false,
+  confirmFacilitatorOpen: false,
+  officeWeek: null,
+  styleFrame: 0,
+
+  refreshAuth: async () => {
+    try {
+      set({ auth: await api<AuthStatus>('GET', '/api/auth/status'), loadError: null });
+    } catch (e) {
+      set({ loadError: (e as Error).message });
+    }
+  },
+  refreshState: async () => {
+    try {
+      const s = await api<AppState>('GET', '/api/state');
+      get().setState(s);
+      set({ loadError: null });
+    } catch (e) {
+      const err = e as { status?: number; message: string };
+      if (err.status === 401) await get().refreshAuth();
+      else set({ loadError: err.message });
+    }
+  },
+  setState: (s) => {
+    const patch: Partial<Store> = { state: s };
+    // During a session the session team is always the one in focus.
+    if (s.session && get().selectedTeamId !== s.session.teamId) patch.selectedTeamId = s.session.teamId;
+    // A removed team leaves the ring: focus the first team instead.
+    else if (!s.teams.some((t) => t.id === get().selectedTeamId) && s.teams.length) patch.selectedTeamId = s.teams[0].id;
+    set(patch);
+  },
+  setMode: (m) => {
+    try {
+      sessionStorage.setItem(MODE_KEY, m);
+    } catch {
+      /* ignore */
+    }
+    set({ mode: m, confirmFacilitatorOpen: false });
+  },
+  setScreen: (screen) => {
+    try {
+      sessionStorage.setItem(SCREEN_KEY, screen);
+    } catch {
+      /* ignore */
+    }
+    set({ screen, officeWeek: screen === 'office' ? get().officeWeek : null });
+  },
+  setOfficeWeek: (officeWeek) => set({ officeWeek }),
+  setStyleFrame: (i) => set({ styleFrame: ((i % 3) + 3) % 3 }),
+  selectTeam: (id) => {
+    try {
+      localStorage.setItem(TEAM_KEY, String(id));
+    } catch {
+      /* ignore */
+    }
+    set({ selectedTeamId: id });
+  },
+  toggleControls: () => set({ controlsHidden: !get().controlsHidden }),
+  setConfirmFacilitatorOpen: (open) => set({ confirmFacilitatorOpen: open }),
+}));

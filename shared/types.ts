@@ -1,0 +1,237 @@
+import type { Trait } from './schema.js';
+
+export interface TeamIdentity {
+  id: number;
+  teamName: string;
+  characterName: string;
+  characterId: string;
+  pronouns: { subject: string; object: string; possessive: string };
+  paletteKey: string;
+  /** Only on removed teams: when the team was removed (or started over). */
+  archivedAt?: string;
+}
+
+export interface TeamProgressSummary {
+  xp: number;
+  level: number;
+  levelFloor: number;
+  nextLevelAt: number | null;
+  stage: number;
+  stageName: string;
+  lessonsCompleted: number;
+  completedWeeks: number[];
+  /** Completed lessons whose growth has been approved. */
+  lessonsApproved: number;
+  /** Approved decisions in order, hit = strongest move (the character's growth follows these). */
+  outcomes: ('hit' | 'miss')[];
+  /** Development steps (strongest moves plus steps won back by streaks) and decisions answered. */
+  steps: number;
+  par: number;
+  /** Behind the point path or just missed: the character looks rough (see `mess`). */
+  rough: boolean;
+  /** 0 on pace, 1 one step behind, 2 further behind, 3 right after a miss (shared/progression.ts `messFor`). */
+  mess: 0 | 1 | 2 | 3;
+  /** Weeks completed but still waiting for the facilitator's approval. */
+  awaitingApproval: number[];
+  /** Weeks the facilitator opened early, out of order. */
+  unlockedWeeks: number[];
+  abilities: string[];
+  traits: Record<Trait, number>;
+}
+
+/** Other teams during a session carry identity only: progress is null. */
+export interface TeamCard extends TeamIdentity {
+  progress: TeamProgressSummary | null;
+  inSession: boolean;
+}
+
+export interface ActiveSessionInfo {
+  id: string;
+  teamId: number;
+  startedAt: string;
+}
+
+export interface AppState {
+  session: ActiveSessionInfo | null;
+  /** Active teams, on the ring. */
+  teams: TeamCard[];
+  /** Removed teams whose history is kept; they can be brought back. Identity only. */
+  archivedTeams: TeamIdentity[];
+  contentVersion: string;
+}
+
+export interface AuthStatus {
+  setupRequired: boolean;
+  signedIn: boolean;
+  lockedUntil: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Lessons
+// ---------------------------------------------------------------------------
+/** Where the lesson is on stage; saved with every step so a refresh resumes exactly here. */
+export interface LessonProgress {
+  step: string;
+  /** Choice highlighted for each decision before lock-in (selection only, nothing is recorded). */
+  selected: Record<string, string>;
+  /** Decisions whose strongest move the facilitator has revealed. */
+  revealed: string[];
+  /** Choice being explored on the feedback screen, if any (viewing only). */
+  exploring: string | null;
+}
+
+export interface AttemptInfo {
+  id: string;
+  teamId: number;
+  week: number;
+  kind: 'original' | 'replay';
+  status: 'active' | 'completed' | 'abandoned';
+  progress: LessonProgress;
+  contentVersion: string;
+  startedAt: string;
+  completedAt: string | null;
+  approvedAt: string | null;
+}
+
+export interface DecisionRecord {
+  id: string;
+  decisionKey: string;
+  choiceKey: string;
+  rating: string;
+  xp: number;
+  traits: Partial<Record<Trait, number>>;
+  createdAt: string;
+}
+
+/** The team's lesson in progress, or its last completed lesson still waiting for approval. */
+export interface TeamLessonState {
+  attempt: AttemptInfo | null;
+  /** Locked decisions that have not been voided, in order. */
+  decisions: DecisionRecord[];
+  /** The facilitator's bonus and adjustment, once approved. */
+  awards: AwardRecord[];
+  /** XP for missed steps won back by a streak: proposed (before approval) or awarded. */
+  recoveryXp: number;
+}
+
+export interface AwardRecord {
+  kind: 'bonus' | 'adjustment';
+  xp: number;
+  traits: Partial<Record<Trait, number>>;
+  reason: string;
+}
+
+// ---------------------------------------------------------------------------
+// History (Facilitator Mode): every attempt with its decisions and ledger entries
+// ---------------------------------------------------------------------------
+export interface HistoryDecision {
+  id: string;
+  decisionKey: string;
+  choiceKey: string;
+  rating: string;
+  xp: number;
+  createdAt: string;
+  voided: { reason: string; at: string } | null;
+}
+
+export interface HistoryEvent {
+  id: string;
+  kind: 'decision' | 'completion' | 'focus' | 'ability' | 'bonus' | 'adjustment' | 'recovery' | 'void';
+  xp: number;
+  traits: Partial<Record<Trait, number>>;
+  ability: string | null;
+  reason: string | null;
+  decisionId: string | null;
+  refEventId: string | null;
+  createdAt: string;
+}
+
+export interface HistoryAttempt {
+  id: string;
+  week: number;
+  kind: 'original' | 'replay';
+  status: 'active' | 'completed' | 'abandoned';
+  startedAt: string;
+  completedAt: string | null;
+  approvedAt: string | null;
+  abandonReason: string | null;
+  decisions: HistoryDecision[];
+  events: HistoryEvent[];
+}
+
+export interface TeamHistory {
+  teamId: number;
+  attempts: HistoryAttempt[];
+  unlocks: { week: number; reason: string | null; at: string }[];
+}
+
+// Day 5: exports, restores and nightly backups
+export interface TransferRecord {
+  kind: 'download' | 'restore' | 'nightly' | 'reset';
+  at: string;
+  rows: number;
+  sha256: string;
+}
+export interface BackupStatus {
+  lastDownload: TransferRecord | null;
+  lastNightly: TransferRecord | null;
+  lastRestore: TransferRecord | null;
+  lastReset: TransferRecord | null;
+  /** Latest saved learning history (any team), or null when there is none. */
+  lastChangeAt: string | null;
+  /** True when there is nothing to lose, or a full download was taken after the last change. */
+  resetReady: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Final results of a group of teams (Facilitator Mode → Finish this group)
+// ---------------------------------------------------------------------------
+export interface ResultsDecision {
+  key: string;
+  title: string;
+  choice: string;
+  rating: string;
+  strongest: string | null;
+  xp: number;
+  voidReason: string | null;
+}
+export interface ResultsAward {
+  kind: 'bonus' | 'adjustment';
+  xp: number;
+  traits: Record<string, number>;
+  reason: string;
+}
+export interface ResultsLesson {
+  week: number;
+  title: string;
+  kind: 'original' | 'replay';
+  status: 'active' | 'completed' | 'abandoned';
+  startedAt: string;
+  completedAt: string | null;
+  approvedAt: string | null;
+  abandonReason: string | null;
+  /** XP this lesson added to the team (after voids). */
+  xp: number;
+  decisions: ResultsDecision[];
+  awards: ResultsAward[];
+}
+export interface ResultsTeam {
+  id: number;
+  teamName: string;
+  characterName: string;
+  removedAt: string | null;
+  progress: TeamProgressSummary;
+  sessions: number;
+  lessons: ResultsLesson[];
+  openedEarly: { week: number; reason: string | null }[];
+}
+export interface CohortResults {
+  format: 'ssa-results';
+  generatedAt: string;
+  contentVersion: string;
+  firstSessionAt: string | null;
+  lastSessionAt: string | null;
+  sessions: number;
+  weeks: { week: number; skill: string; title: string | null; ability: string }[];
+  teams: ResultsTeam[];
+}

@@ -1,0 +1,202 @@
+// Turns the final results of a group of teams (GET /api/results) into the two files the facilitator
+// downloads: a printable report (one HTML file that opens in any browser and prints or saves as PDF)
+// and a spreadsheet table (CSV, one row per team). Pure functions, no zod: the browser imports this.
+import { TRAITS } from './constants';
+import type { CohortResults, ResultsLesson, ResultsTeam } from './types';
+
+const RATING_LABEL: Record<string, string> = { strongest: 'Strongest', almost: 'Almost there', partly: 'Partly effective', backfires: 'Backfires' };
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—');
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+
+/** The lesson that counts for a week: the completed original if there is one. */
+function originals(t: ResultsTeam): ResultsLesson[] {
+  return t.lessons.filter((l) => l.kind === 'original').sort((a, b) => a.week - b.week);
+}
+
+function strongestShare(t: ResultsTeam) {
+  const live = originals(t)
+    .filter((l) => l.status === 'completed')
+    .flatMap((l) => l.decisions.filter((d) => !d.voidReason));
+  const best = live.filter((d) => d.rating === 'strongest').length;
+  return { best, total: live.length };
+}
+
+export function resultsFileName(r: CohortResults, ext: 'html' | 'csv'): string {
+  return `ssa-results-${r.generatedAt.slice(0, 10)}.${ext}`;
+}
+
+// ---------------------------------------------------------------------------
+// CSV: one row per team
+// ---------------------------------------------------------------------------
+const csvCell = (v: string | number) => {
+  const s = String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+export function resultsToCsv(r: CohortResults): string {
+  const head = [
+    'Team',
+    'Character',
+    'Status',
+    'Level',
+    'XP',
+    'Stage',
+    'Lessons completed',
+    'Lessons approved',
+    'Weeks completed',
+    'Abilities',
+    'Strongest moves',
+    'Decisions',
+    ...TRAITS.map(cap),
+    'Sessions',
+  ];
+  const rows = r.teams.map((t) => {
+    const s = strongestShare(t);
+    return [
+      t.teamName,
+      t.characterName,
+      t.removedAt ? `Removed ${day(t.removedAt)}` : 'Active',
+      t.progress.level,
+      t.progress.xp,
+      t.progress.stageName,
+      t.progress.lessonsCompleted,
+      t.progress.lessonsApproved,
+      t.progress.completedWeeks.join(' '),
+      t.progress.abilities.join('; '),
+      s.best,
+      s.total,
+      ...TRAITS.map((k) => t.progress.traits[k]),
+      t.sessions,
+    ];
+  });
+  return [head, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+// ---------------------------------------------------------------------------
+// HTML report
+// ---------------------------------------------------------------------------
+const CSS = `
+body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c2333;margin:0;background:#f4f6fb}
+main{max-width:980px;margin:0 auto;padding:32px 28px 60px;background:#fff}
+h1{font-size:28px;margin:0 0 4px}h2{font-size:21px;margin:36px 0 8px;padding-top:16px;border-top:2px solid #e3e7f0}
+h3{font-size:16px;margin:20px 0 6px}.muted{color:#5d6680}.small{font-size:13px}
+table{border-collapse:collapse;width:100%;margin:8px 0 4px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #e3e7f0;vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#5d6680}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.chips span{display:inline-block;margin:2px 6px 2px 0;padding:2px 10px;border-radius:999px;background:#e8f5f1;color:#145c4a;font-size:13px}
+.bar{display:inline-block;height:9px;border-radius:5px;background:#2e8b7a;vertical-align:middle;margin-right:8px}
+.r-strongest{color:#13704f;font-weight:600}.r-almost{color:#2c5a8f}.r-partly{color:#8a6a2c}.r-backfires{color:#a03a2a}
+.void{text-decoration:line-through;color:#5b6275}.team{break-inside:avoid-page}
+.note{background:#fff8e6;border:1px solid #f0d58c;border-radius:8px;padding:8px 12px;font-size:13px}
+@media print{body{background:#fff}main{padding:0}h2{break-before:page;border-top:0}h2.first{break-before:auto}}
+`;
+
+function lessonRows(t: ResultsTeam): string {
+  const rows = t.lessons
+    .slice()
+    .sort((a, b) => a.week - b.week || a.startedAt.localeCompare(b.startedAt))
+    .map((l) => {
+      const status =
+        l.status === 'abandoned'
+          ? `Abandoned${l.abandonReason ? `: ${esc(l.abandonReason)}` : ''}`
+          : l.status === 'active'
+            ? 'Not finished'
+            : l.approvedAt
+              ? `Approved ${day(l.approvedAt)}`
+              : `Completed ${day(l.completedAt)}, waiting for approval`;
+      const choices = l.decisions
+        .map((d) => {
+          const label = `${esc(d.title)}: <b>${esc(d.choice)}</b> <span class="r-${esc(d.rating)}">${RATING_LABEL[d.rating] ?? esc(d.rating)}</span>${
+            d.rating !== 'strongest' && d.strongest ? ` <span class="muted">(strongest: ${esc(d.strongest)})</span>` : ''
+          }`;
+          return d.voidReason ? `<div class="void" title="${esc(d.voidReason)}">${label}</div><div class="small muted">Voided: ${esc(d.voidReason)}</div>` : `<div>${label}</div>`;
+        })
+        .join('');
+      const awards = l.awards.map((a) => `<div class="small">${a.kind === 'bonus' ? 'Bonus' : 'Adjustment'} ${signed(a.xp)} XP: ${esc(a.reason)}</div>`).join('');
+      return `<tr><td class="n">${l.week}</td><td><b>${esc(l.title)}</b>${l.kind === 'replay' ? ' <span class="muted">(practice replay)</span>' : ''}<div class="small muted">${status}</div></td><td>${choices || '<span class="muted">No decisions</span>'}${awards}</td><td class="n">${l.status === 'abandoned' ? '—' : l.xp}</td></tr>`;
+    })
+    .join('');
+  return rows
+    ? `<table><thead><tr><th class="n">Week</th><th>Lesson</th><th>Decisions</th><th class="n">XP</th></tr></thead><tbody>${rows}</tbody></table>`
+    : '<p class="muted">No lessons played.</p>';
+}
+
+function teamSection(t: ResultsTeam, max: number, first: boolean): string {
+  const p = t.progress;
+  const s = strongestShare(t);
+  const traits = TRAITS.map((k) => {
+    const v = p.traits[k];
+    return `<tr><td>${cap(k)}</td><td><span class="bar" style="width:${Math.round((v / max) * 220)}px"></span>${v}</td></tr>`;
+  }).join('');
+  return `<section class="team">
+<h2${first ? ' class="first"' : ''}>${esc(t.teamName)} <span class="muted">· ${esc(t.characterName)}</span></h2>
+${t.removedAt ? `<p class="note">Removed from the ring on ${day(t.removedAt)}; its history is included here.</p>` : ''}
+<p><b>Level ${p.level}</b> · ${p.xp} XP · stage <b>${esc(p.stageName)}</b> · ${p.lessonsApproved} of 8 lessons approved${
+    p.awaitingApproval.length ? ` · waiting for approval: week ${p.awaitingApproval.join(', ')}` : ''
+  } · ${t.sessions} session${t.sessions === 1 ? '' : 's'}</p>
+<p>Strongest moves: <b>${s.best} of ${s.total}</b> decisions${s.total ? ` (${Math.round((s.best / s.total) * 100)}%)` : ''}</p>
+<h3>Abilities earned</h3>
+<div class="chips">${p.abilities.length ? p.abilities.map((a) => `<span>${esc(a)}</span>`).join('') : '<span class="muted">None yet</span>'}</div>
+<h3>Traits</h3>
+<table class="small" style="max-width:420px"><tbody>${traits}</tbody></table>
+<p class="small muted">Every trait starts at 10.</p>
+<h3>Lessons</h3>
+${lessonRows(t)}
+${t.openedEarly.length ? `<p class="small muted">Opened early: ${t.openedEarly.map((u) => `week ${u.week}${u.reason ? ` (${esc(u.reason)})` : ''}`).join('; ')}</p>` : ''}
+</section>`;
+}
+
+function byLesson(r: CohortResults): string {
+  const played = r.weeks.filter((w) => r.teams.some((t) => originals(t).some((l) => l.week === w.week && l.status === 'completed')));
+  if (!played.length) return '';
+  const blocks = played
+    .map((w) => {
+      const done = r.teams.flatMap((t) => originals(t).filter((l) => l.week === w.week && l.status === 'completed'));
+      const keys = [...new Set(done.flatMap((l) => l.decisions.map((d) => d.key)))];
+      const rows = keys
+        .map((k) => {
+          const ds = done.map((l) => l.decisions.find((d) => d.key === k && !d.voidReason)).filter((d): d is NonNullable<typeof d> => !!d);
+          const title = ds[0]?.title ?? k;
+          const best = ds.filter((d) => d.rating === 'strongest').length;
+          return `<tr><td>${esc(title)}</td><td class="n">${best} of ${ds.length}</td><td class="small">${ds.map((d) => esc(d.choice)).join(', ')}</td></tr>`;
+        })
+        .join('');
+      return `<h3>Week ${w.week}: ${esc(w.title ?? w.skill)} <span class="muted small">(${esc(w.skill)})</span></h3>
+<table class="small"><thead><tr><th>Decision</th><th class="n">Chose the strongest move</th><th>Choices made</th></tr></thead><tbody>${rows}</tbody></table>`;
+    })
+    .join('');
+  return `<h2>By lesson</h2><p class="muted small">How the teams did on each decision. Useful for spotting which moments to revisit.</p>${blocks}`;
+}
+
+export function resultsToHtml(r: CohortResults): string {
+  const active = r.teams.filter((t) => !t.removedAt);
+  const removed = r.teams.filter((t) => t.removedAt);
+  const max = Math.max(50, ...r.teams.flatMap((t) => TRAITS.map((k) => t.progress.traits[k])));
+  const summary = r.teams
+    .map((t) => {
+      const s = strongestShare(t);
+      return `<tr><td><b>${esc(t.teamName)}</b>${t.removedAt ? ' <span class="muted small">(removed)</span>' : ''}</td><td>${esc(t.characterName)}</td><td class="n">${t.progress.level}</td><td class="n">${t.progress.xp}</td><td>${esc(
+        t.progress.stageName,
+      )}</td><td class="n">${t.progress.lessonsApproved}/8</td><td class="n">${s.total ? `${s.best}/${s.total}` : '—'}</td><td class="small">${esc(t.progress.abilities.join(', ')) || '—'}</td></tr>`;
+    })
+    .join('');
+  const period = r.firstSessionAt ? `${day(r.firstSessionAt)} to ${day(r.lastSessionAt)}` : 'no sessions yet';
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Soft Skills Academy: final results (${esc(day(r.generatedAt))})</title><style>${CSS}</style></head>
+<body><main>
+<h1>Soft Skills Academy: final results</h1>
+<p class="muted">${esc(period)} · ${r.sessions} training session${r.sessions === 1 ? '' : 's'} · ${active.length} team${active.length === 1 ? '' : 's'}${
+    removed.length ? ` and ${removed.length} removed` : ''
+  } · generated ${esc(new Date(r.generatedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</p>
+<p class="note">Facilitator copy. Teams are identified only by team name and fictional character. Bonus, adjustment, void and abandon reasons are included because they explain the numbers.</p>
+<h2 class="first">Summary</h2>
+<table><thead><tr><th>Team</th><th>Character</th><th class="n">Level</th><th class="n">XP</th><th>Stage</th><th class="n">Lessons</th><th class="n">Strongest</th><th>Abilities</th></tr></thead><tbody>${summary}</tbody></table>
+<p class="small muted">Lessons: approved out of 8. Strongest: decisions where the team chose the strongest move.</p>
+${byLesson(r)}
+${r.teams.map((t) => teamSection(t, max, false)).join('\n')}
+<p class="small muted" style="margin-top:40px">Content version ${esc(r.contentVersion)}. The full data export (JSON) downloaded alongside this report can restore everything into the app.</p>
+</main></body></html>
+`;
+}

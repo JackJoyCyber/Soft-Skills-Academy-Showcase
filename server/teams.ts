@@ -1,0 +1,148 @@
+import type { Db } from './db.js';
+import { query } from './db.js';
+import { CONTENT } from '../shared/generated/content.js';
+import { levelForXp, lookFor, totalsFromLedger, type LedgerEvent, type Outcome } from '../shared/progression.js';
+import type { TeamIdentity, TeamProgressSummary } from '../shared/types.js';
+
+interface TeamRow {
+  id: number;
+  team_name: string;
+  character_name: string;
+  character_id: string;
+  pronoun_subject: string;
+  pronoun_object: string;
+  pronoun_possessive: string;
+  palette_key: string;
+}
+
+export function toIdentity(r: TeamRow): TeamIdentity {
+  return {
+    id: Number(r.id),
+    teamName: r.team_name,
+    characterName: r.character_name,
+    characterId: r.character_id,
+    pronouns: { subject: r.pronoun_subject, object: r.pronoun_object, possessive: r.pronoun_possessive },
+    paletteKey: r.palette_key,
+  };
+}
+
+/** Active teams (the ring). */
+export async function loadIdentities(db: Db): Promise<TeamIdentity[]> {
+  const rows = await query<TeamRow>(db, 'select * from teams where archived_at is null order by id');
+  return rows.map(toIdentity);
+}
+
+/** Removed teams that kept their history (identity only). */
+export async function loadArchived(db: Db): Promise<TeamIdentity[]> {
+  const rows = await query<TeamRow & { archived_at: Date }>(db, 'select * from teams where archived_at is not null order by archived_at desc, id');
+  return rows.map((r) => ({ ...toIdentity(r), archivedAt: r.archived_at.toISOString() }));
+}
+
+/**
+ * Each team's approved decisions in the order they were made (original lessons only, voided ones
+ * left out): hit = the strongest move. `exceptAttempt` leaves one lesson out (the one being approved).
+ */
+export async function approvedOutcomes(db: Db, teamIds: number[], exceptAttempt: string | null = null): Promise<Map<number, Outcome[]>> {
+  const rows = await query<{ team_id: number; rating: string }>(
+    db,
+    `select a.team_id, d.rating
+       from scoped_decisions d join scoped_attempts a on a.id = d.attempt_id
+      where a.team_id = any($1::smallint[]) and a.kind = 'original' and a.approved_at is not null
+        and ($2::uuid is null or a.id <> $2::uuid)
+        and not exists (select 1 from scoped_decision_voids v where v.decision_id = d.id)
+      order by a.completed_at, a.id, d.created_at, d.id`,
+    [teamIds, exceptAttempt],
+  );
+  const out = new Map<number, Outcome[]>();
+  for (const r of rows) {
+    const id = Number(r.team_id);
+    if (!out.has(id)) out.set(id, []);
+    out.get(id)!.push(r.rating === 'strongest' ? 'hit' : 'miss');
+  }
+  return out;
+}
+
+/**
+ * Progress for the given teams, read only through the scoped views. While a session is
+ * active, the views return nothing for other teams even if they are requested here.
+ */
+export async function loadProgress(db: Db, teamIds: number[]): Promise<Map<number, TeamProgressSummary>> {
+  const p = CONTENT.progression;
+  const events = await query<{
+    id: string;
+    team_id: number;
+    kind: LedgerEvent['kind'];
+    xp: number;
+    traits: Record<string, number>;
+    ability: string | null;
+    ref_event_id: string | null;
+  }>(
+    db,
+    `select id, team_id, kind, xp, traits, ability, ref_event_id
+       from scoped_progression_events where team_id = any($1::smallint[]) order by created_at, id`,
+    [teamIds],
+  );
+  const completed = await query<{ team_id: number; week: number; approved: boolean }>(
+    db,
+    `select team_id, week, approved_at is not null as approved from scoped_attempts
+      where team_id = any($1::smallint[]) and kind = 'original' and status = 'completed'`,
+    [teamIds],
+  );
+  const pending = await query<{ team_id: number; week: number }>(
+    db,
+    `select team_id, week from scoped_attempts
+      where team_id = any($1::smallint[]) and status = 'completed' and approved_at is null order by completed_at`,
+    [teamIds],
+  );
+  const unlocks = await query<{ team_id: number; week: number }>(
+    db,
+    'select team_id, week from scoped_lesson_unlocks where team_id = any($1::smallint[]) order by week',
+    [teamIds],
+  );
+  const visible = await query<{ team_id: number }>(
+    db,
+    `select id as team_id from teams where id = any($1::smallint[])
+       and (active_session_team() is null or id = active_session_team())`,
+    [teamIds],
+  );
+
+  const outcomes = await approvedOutcomes(db, teamIds);
+
+  const out = new Map<number, TeamProgressSummary>();
+  for (const { team_id } of visible) {
+    const id = Number(team_id);
+    const ledger: LedgerEvent[] = events
+      .filter((e) => Number(e.team_id) === id)
+      .map((e) => ({ id: e.id, kind: e.kind, xp: e.xp, traits: e.traits, ability: e.ability, refEventId: e.ref_event_id }));
+    const totals = totalsFromLedger(p, ledger);
+    const mine = completed.filter((c) => Number(c.team_id) === id);
+    const weeks = mine.map((c) => Number(c.week)).sort((a, b) => a - b);
+    const approved = mine.filter((c) => c.approved).length;
+    const lvl = levelForXp(p, totals.xp);
+    // Growth counts once approved: the character follows the approved decisions (strongest moves,
+    // setbacks and streaks; shared/progression.ts).
+    const mineOutcomes = outcomes.get(id) ?? [];
+    const look = lookFor(p, mineOutcomes, approved);
+    out.set(id, {
+      xp: totals.xp,
+      level: lvl.level,
+      levelFloor: lvl.currentFloor,
+      nextLevelAt: lvl.nextAt,
+      stage: look.stage,
+      stageName: look.stageName,
+      lessonsCompleted: weeks.length,
+      completedWeeks: weeks,
+      lessonsApproved: approved,
+      outcomes: mineOutcomes,
+      steps: look.dev.steps,
+      par: look.dev.par,
+      rough: look.rough,
+      mess: look.mess,
+      awaitingApproval: pending.filter((r) => Number(r.team_id) === id).map((r) => Number(r.week)),
+      unlockedWeeks: unlocks.filter((r) => Number(r.team_id) === id).map((r) => Number(r.week)),
+      abilities: totals.abilities,
+      traits: totals.traits,
+    });
+  }
+  return out;
+}

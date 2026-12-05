@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "weeks": [
+    {
+      "week": 1,
+      "skill": "Time Management",
+      "title": "The Saturday Scramble",
+      "ability": "Timekeeper",
+      "abilityMeaning": "Prioritization and workload control",
+      "location": "desk",
+      "locationLabel": "The planning desk",
+      "teaser": "A caterer drops out days before a wedding and a client wants an extra by Friday. Decide what comes first, find out what a rush deadline hangs on and warn about delays early."
+    },
+    {
+      "week": 2,
+      "skill": "Interpersonal Skills",
+      "title": "The Rainy Saturday",
+      "ability": "Connector",
+      "abilityMeaning": "Interpersonal awareness",
+      "location": "collab",
+      "locationLabel": "The collaboration corner",
+      "teaser": "A client fretting about rain, a first-timer who feels out of their depth and a decision you wouldn't have made. Start with how people feel, keep it friendly and back the client's choice."
+    },
+    {
+      "week": 3,
+      "skill": "Decision-Making",
+      "ability": "Strategist",
+      "abilityMeaning": "Sound judgment",
+      "location": "board",
+      "locationLabel": "The decision board",
+      "teaser": "Every event is a string of decisions: what the client really wants, what you can settle yourself, when to bring in a colleague and what to promise."
+    },
+    {
+      "week": 4,
+      "skill": "Communication Skills",
+      "ability": "Communicator",
+      "abilityMeaning": "Clear and thoughtful communication",
+      "location": "comms",
+      "locationLabel": "The communication hub",
+      "teaser": "Hear what the client is really asking, explain the plan without jargon and adjust to whoever you're talking to, face to face or by email."
+    },
+    {
+      "week": 5,
+      "skill": "Stress Management",
+      "ability": "Anchor",
+      "abilityMeaning": "Managing pressure",
+      "location": "lounge",
+      "locationLabel": "The quiet lounge",
+      "teaser": "Keep calm when an event day goes wrong, recover between tasks, and recognize the moment to take a breath or call for backup."
+    },
+    {
+      "week": 6,
+      "skill": "Conflict Management",
+      "ability": "Mediator",
+      "abilityMeaning": "Navigating conflict",
+      "location": "meeting",
+      "locationLabel": "The meeting room",
+      "teaser": "Hold your ground politely, and show you understand without agreeing to things the team can't do."
+    },
+    {
+      "week": 7,
+      "skill": "What Is Leadership?",
+      "ability": "Leader",
+      "abilityMeaning": "Leading every client interaction",
+      "location": "lab",
+      "locationLabel": "The client meeting desk",
+      "teaser": "You run every client meeting: set out the agenda, steer a rambling or stalled discussion, agree the next step and leave the client confident in the plan."
+    },
+    {
+      "week": 8,
+      "skill": "Client Relations in Practice",
+      "ability": "Trusted Advisor",
+      "abilityMeaning": "Every skill, on every call",
+      "location": "stage",
+      "locationLabel": "The team huddle space",
+      "teaser": "One event, start to finish: plan it, own a mistake on the day, write the follow-up and earn the client's trust back."
+    }
+  ]
+}

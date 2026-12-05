@@ -1,0 +1,227 @@
+// Finishing a group of teams, and starting one team over. Between sessions only.
+//
+// - GET  /api/results          the final results of every team (active and removed) as one object;
+//                              the browser turns it into a printable report and a spreadsheet table.
+// - POST /api/reset            clears all learning history and removed teams so the app is empty for
+//                              the next group. Allowed only after a full export was downloaded since
+//                              the last saved change (nothing is lost: that file restores it all).
+//                              { teams: 'keep' } keeps the current teams' names and looks;
+//                              { teams: 'defaults' } goes back to the five starting teams.
+// - POST /api/teams/:id/restart  the team's history moves to Removed teams (kept, can be brought
+//                              back) and a fresh copy with the same name and look takes its place.
+import { z } from 'zod';
+import { getPool, query, tx, type Db } from './db.js';
+import { HttpError, type ApiRequest, type ApiResult } from './http.js';
+import { assertNoActiveSession, getActiveSession, parseTeamId } from './scope.js';
+import { getState } from './handlers.js';
+import { loadProgress, toIdentity } from './teams.js';
+import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
+import { LESSONS } from '../shared/generated/lessons.js';
+import { MAX_TEAM_ID } from '../shared/constants.js';
+import type { CohortResults, ResultsLesson, ResultsTeam } from '../shared/types.js';
+
+/** Every table that holds learning history, children first (the order a reset deletes them in). */
+const HISTORY_DELETE_ORDER = ['notes', 'decision_voids', 'progression_events', 'decisions', 'attempts', 'lesson_unlocks', 'training_sessions'];
+
+/** The five starting teams (the same as migration 001). */
+const DEFAULT_TEAMS = [
+  [1, 'Team Harbor', 'Avery', 'avery', 'she', 'her', 'her', 'teal'],
+  [2, 'Team Summit', 'Theo', 'theo', 'he', 'him', 'his', 'mustard'],
+  [3, 'Team Ember', 'Sam', 'sam', 'they', 'them', 'their', 'coral'],
+  [4, 'Team Grove', 'Elena', 'elena', 'she', 'her', 'her', 'plum'],
+  [5, 'Team Comet', 'Kai', 'kai', 'he', 'him', 'his', 'cobalt'],
+] as const;
+
+/** When learning history last changed (any team), or null if there is none. */
+export async function lastHistoryChange(db: Db): Promise<Date | null> {
+  const r = await query<{ at: Date | null }>(
+    db,
+    `select greatest(
+       (select max(greatest(started_at, coalesce(ended_at, started_at))) from training_sessions),
+       (select max(created_at) from lesson_unlocks),
+       (select max(updated_at) from attempts),
+       (select max(created_at) from decisions),
+       (select max(created_at) from decision_voids),
+       (select max(created_at) from progression_events),
+       (select max(created_at) from notes)) as at`,
+  );
+  return r[0].at;
+}
+
+// ---------------------------------------------------------------------------
+// Final results
+// ---------------------------------------------------------------------------
+export async function buildResults(db: Db): Promise<CohortResults> {
+  const teams = await query<Parameters<typeof toIdentity>[0] & { archived_at: Date | null }>(db, 'select * from teams order by archived_at nulls first, id');
+  const ids = teams.map((t) => Number(t.id));
+  const progress = await loadProgress(db, ids);
+  const sessions = await query<{ team_id: number; started_at: Date; ended_at: Date | null }>(db, 'select team_id, started_at, ended_at from training_sessions order by started_at');
+  const attempts = await query<{
+    id: string;
+    team_id: number;
+    week: number;
+    kind: 'original' | 'replay';
+    status: 'active' | 'completed' | 'abandoned';
+    started_at: Date;
+    completed_at: Date | null;
+    approved_at: Date | null;
+    abandon_reason: string | null;
+  }>(db, 'select id, team_id, week, kind, status, started_at, completed_at, approved_at, abandon_reason from scoped_attempts order by started_at');
+  const decisions = await query<{ id: string; attempt_id: string; decision_key: string; choice_key: string; rating: string; xp: number; void_reason: string | null }>(
+    db,
+    `select d.id, d.attempt_id, d.decision_key, d.choice_key, d.rating, d.xp, v.reason as void_reason
+       from scoped_decisions d left join scoped_decision_voids v on v.decision_id = d.id order by d.created_at, d.id`,
+  );
+  const events = await query<{ id: string; attempt_id: string | null; kind: string; xp: number; traits: Record<string, number>; reason: string | null; ref_event_id: string | null }>(
+    db,
+    'select id, attempt_id, kind, xp, traits, reason, ref_event_id from scoped_progression_events order by created_at, id',
+  );
+  const unlocks = await query<{ team_id: number; week: number; reason: string | null }>(db, 'select team_id, week, reason from scoped_lesson_unlocks order by week');
+  const voidedEvents = new Set(events.filter((e) => e.kind === 'void' && e.ref_event_id).map((e) => e.ref_event_id as string));
+
+  const lessonOf = (week: number) => LESSONS.find((l) => l.week === week);
+  const out: ResultsTeam[] = [];
+  for (const t of teams) {
+    const id = Number(t.id);
+    const p = progress.get(id);
+    if (!p) continue; // only happens during a session, which the endpoint refuses
+    const lessons = attempts
+      .filter((a) => Number(a.team_id) === id)
+      .map((a): ResultsLesson => {
+        const lesson = lessonOf(Number(a.week));
+        const mine = events.filter((e) => e.attempt_id === a.id);
+        return {
+          week: Number(a.week),
+          title: lesson?.title ?? `Week ${a.week}`,
+          kind: a.kind,
+          status: a.status,
+          startedAt: a.started_at.toISOString(),
+          completedAt: a.completed_at?.toISOString() ?? null,
+          approvedAt: a.approved_at?.toISOString() ?? null,
+          abandonReason: a.abandon_reason,
+          xp: mine.filter((e) => e.kind !== 'void' && !voidedEvents.has(e.id)).reduce((n, e) => n + e.xp, 0),
+          decisions: decisions
+            .filter((d) => d.attempt_id === a.id)
+            .map((d) => {
+              const def = lesson?.decisions.find((x) => x.key === d.decision_key);
+              return {
+                key: d.decision_key,
+                title: def?.title ?? d.decision_key,
+                choice: d.choice_key,
+                rating: d.rating,
+                strongest: def?.choices.find((c) => c.rating === 'strongest')?.key ?? null,
+                xp: d.void_reason ? 0 : d.xp,
+                voidReason: d.void_reason,
+              };
+            }),
+          awards: mine
+            .filter((e) => (e.kind === 'bonus' || e.kind === 'adjustment') && !voidedEvents.has(e.id))
+            .map((e) => ({ kind: e.kind as 'bonus' | 'adjustment', xp: e.xp, traits: e.traits, reason: e.reason ?? '' })),
+        };
+      });
+    out.push({
+      id,
+      teamName: t.team_name,
+      characterName: t.character_name,
+      removedAt: t.archived_at?.toISOString() ?? null,
+      progress: p,
+      sessions: sessions.filter((s) => Number(s.team_id) === id).length,
+      lessons,
+      openedEarly: unlocks.filter((u) => Number(u.team_id) === id).map((u) => ({ week: Number(u.week), reason: u.reason })),
+    });
+  }
+  return {
+    format: 'ssa-results',
+    generatedAt: new Date().toISOString(),
+    contentVersion: CONTENT_VERSION,
+    firstSessionAt: sessions[0]?.started_at.toISOString() ?? null,
+    lastSessionAt: sessions.length ? new Date(Math.max(...sessions.map((s) => (s.ended_at ?? s.started_at).getTime()))).toISOString() : null,
+    sessions: sessions.length,
+    weeks: CONTENT.curriculum.weeks.map((w) => ({ week: w.week, skill: w.skill, title: lessonOf(w.week)?.title ?? null, ability: w.ability })),
+    teams: out,
+  };
+}
+
+export async function getResults(_req: ApiRequest): Promise<ApiResult> {
+  const pool = getPool();
+  assertNoActiveSession(await getActiveSession(pool), 'download the final results');
+  return { status: 200, body: await buildResults(pool) };
+}
+
+// ---------------------------------------------------------------------------
+// Reset for the next group
+// ---------------------------------------------------------------------------
+const resetSchema = z.object({ teams: z.enum(['keep', 'defaults']) });
+
+export async function resetAll(req: ApiRequest): Promise<ApiResult> {
+  const parsed = resetSchema.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'Choose whether to keep the current teams or start from the five starting teams.');
+  let removed = 0;
+  await tx(async (c) => {
+    await query(c, 'lock table teams in share row exclusive mode');
+    assertNoActiveSession(await getActiveSession(c), 'reset the app');
+    const changed = await lastHistoryChange(c);
+    const dl = await query<{ at: Date; sha256: string }>(c, `select at, sha256 from data_transfers where kind = 'download' order by at desc limit 1`);
+    if (changed && (!dl.length || dl[0].at < changed)) {
+      throw new HttpError(409, 'export_first', 'Download all data first: the reset needs a full export taken after the last change, so nothing is lost.');
+    }
+    for (const t of HISTORY_DELETE_ORDER) {
+      const n = await query<{ n: string }>(c, `select count(*) as n from ${t}`);
+      removed += Number(n[0].n);
+    }
+    await query(c, `set local ssa.reset = 'on'`);
+    for (const t of HISTORY_DELETE_ORDER) await query(c, `delete from ${t}`);
+    await query(c, `set local ssa.reset = 'off'`);
+    if (parsed.data.teams === 'defaults') {
+      await query(c, 'delete from teams');
+      for (const row of DEFAULT_TEAMS) {
+        await query(
+          c,
+          `insert into teams (id, team_name, character_name, character_id, pronoun_subject, pronoun_object, pronoun_possessive, palette_key)
+           values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [...row],
+        );
+      }
+    } else {
+      await query(c, 'delete from teams where archived_at is not null');
+    }
+    const sha = dl[0]?.sha256 ?? '0'.repeat(64);
+    await query(c, `insert into data_transfers (kind, rows, sha256) values ('reset', $1, $2)`, [removed, sha]);
+  });
+  const state = await getState();
+  return { status: 200, body: { removedRows: removed, state: state.body } };
+}
+
+// ---------------------------------------------------------------------------
+// Start one team over
+// ---------------------------------------------------------------------------
+export async function restartTeam(_req: ApiRequest, idRaw: string): Promise<ApiResult> {
+  const teamId = parseTeamId(idRaw);
+  let newId = 0;
+  await tx(async (c) => {
+    await query(c, 'lock table teams in share row exclusive mode');
+    assertNoActiveSession(await getActiveSession(c), 'start a team over');
+    const rows = await query<Parameters<typeof toIdentity>[0]>(c, 'select * from teams where id = $1 and archived_at is null', [teamId]);
+    if (!rows.length) throw new HttpError(404, 'no_team', 'Team not found.');
+    const changed = await query<{ n: string }>(
+      c,
+      `select (select count(*) from attempts where team_id = $1) + (select count(*) from lesson_unlocks where team_id = $1)
+            + (select count(*) from training_sessions where team_id = $1) as n`,
+      [teamId],
+    );
+    if (Number(changed[0].n) === 0) throw new HttpError(409, 'nothing_to_restart', 'This team has no saved progress yet, so there is nothing to start over.');
+    const used = new Set((await query<{ id: number }>(c, 'select id from teams')).map((r) => Number(r.id)));
+    for (let n = 1; n <= MAX_TEAM_ID; n++) if (!used.has(n)) { newId = n; break; }
+    if (!newId) throw new HttpError(409, 'teams_full', 'There is no room for another team record. Delete removed teams with a reset first.');
+    await query(c, 'update teams set archived_at = now(), updated_at = now() where id = $1', [teamId]);
+    const t = rows[0];
+    await query(
+      c,
+      `insert into teams (id, team_name, character_name, character_id, pronoun_subject, pronoun_object, pronoun_possessive, palette_key)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [newId, t.team_name, t.character_name, t.character_id, t.pronoun_subject, t.pronoun_object, t.pronoun_possessive, t.palette_key],
+    );
+  });
+  const state = await getState();
+  return { status: 200, body: { teamId: newId, state: state.body } };
+}

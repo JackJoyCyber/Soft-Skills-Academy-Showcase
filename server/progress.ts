@@ -1,0 +1,213 @@
+// Day 4: approving a finished lesson (with an optional bonus or adjustment), voiding a decision,
+// abandoning a lesson, opening a week early, and the team's history. Every change is a new row:
+// a correction is a void plus, if needed, an adjustment; nothing is edited or deleted. Writes need
+// an active session for the team (the database triggers enforce the same rule).
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { getPool, query, tx } from './db.js';
+import { HttpError, type ApiRequest, type ApiResult } from './http.js';
+import { assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
+import { lessonFor, liveDecisions, lockAttempt, pendingRecoverySteps, requireSessionTeam, teamLessonState, uuid } from './lessons.js';
+import { CONTENT } from '../shared/generated/content.js';
+import { REASON_MAX, REASON_MIN, approvalEntries, checkAward, isEmptyAward, type Award } from '../shared/progression.js';
+import type { HistoryAttempt, HistoryDecision, HistoryEvent, TeamHistory } from '../shared/types.js';
+
+const reasonSchema = z.string().trim().min(REASON_MIN).max(REASON_MAX);
+const awardSchema = z.object({
+  xp: z.number().int().min(-1000).max(1000),
+  traits: z.record(z.string().max(20), z.number().int().min(-100).max(100)),
+  reason: z.string().max(1000),
+});
+
+// ---------------------------------------------------------------------------
+// Approve
+// ---------------------------------------------------------------------------
+const approveSchema = z.object({ bonus: awardSchema.nullable().optional(), adjustment: awardSchema.nullable().optional() });
+
+export async function approveAttempt(req: ApiRequest, attemptId: string): Promise<ApiResult> {
+  if (!uuid.safeParse(attemptId).success) throw new HttpError(404, 'no_attempt', 'Lesson not found.');
+  const parsed = approveSchema.safeParse(req.body ?? {});
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'The approval could not be read.');
+  return tx(async (c) => {
+    const { attempt, lesson } = await lockAttempt(c, attemptId, { active: false });
+    if (attempt.status !== 'completed') throw new HttpError(409, 'not_completed', 'Complete the lesson before approving it.');
+    if (attempt.approvedAt) return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried request
+    const p = CONTENT.progression;
+    const bonus = isEmptyAward(parsed.data.bonus) ? null : (parsed.data.bonus as Award);
+    const adjustment = isEmptyAward(parsed.data.adjustment) ? null : (parsed.data.adjustment as Award);
+    if (adjustment && attempt.kind === 'replay') throw new HttpError(400, 'invalid', 'A replay earns nothing to adjust; use a replay bonus instead.');
+    for (const [kind, award] of [['bonus', bonus], ['adjustment', adjustment]] as const) {
+      const problem = award && checkAward(p, kind, award);
+      if (problem) throw new HttpError(400, 'invalid', problem);
+    }
+    const decisions = await liveDecisions(c, attemptId);
+    const recovered = await pendingRecoverySteps(c, attempt, decisions);
+    const entries = approvalEntries(p, lesson, attempt.kind, decisions, bonus, adjustment, recovered);
+    for (const e of entries) {
+      await query(
+        c,
+        `insert into progression_events (id, team_id, attempt_id, kind, xp, traits, ability, reason, decision_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [randomUUID(), attempt.teamId, attemptId, e.kind, e.xp, JSON.stringify(e.traits), e.ability, e.reason, e.decisionId],
+      );
+    }
+    await query(c, 'update attempts set approved_at = now(), updated_at = now() where id = $1', [attemptId]);
+    return { status: 200, body: await teamLessonState(c, attempt.teamId) };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Void a decision (with a reason). Before approval the decision simply drops out of the
+// proposal (and, while the lesson is running, can be locked in again); after approval an
+// offsetting ledger entry cancels what it earned.
+// ---------------------------------------------------------------------------
+export async function voidDecision(req: ApiRequest, decisionId: string): Promise<ApiResult> {
+  if (!uuid.safeParse(decisionId).success) throw new HttpError(404, 'no_decision', 'Decision not found.');
+  const parsed = z.object({ reason: reasonSchema }).safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'Give a short reason for the void.');
+  const reason = parsed.data.reason;
+  return tx(async (c) => {
+    const rows = await query<{ attempt_id: string }>(c, 'select attempt_id from decisions where id = $1', [decisionId]);
+    if (!rows.length) throw new HttpError(404, 'no_decision', 'Decision not found.');
+    const { attempt } = await lockAttempt(c, rows[0].attempt_id, { active: false });
+    if (attempt.status === 'abandoned') throw new HttpError(409, 'attempt_closed', 'This lesson was abandoned; its decisions earn nothing already.');
+    const voided = await query<{ reason: string }>(c, 'select reason from decision_voids where decision_id = $1', [decisionId]);
+    if (voided.length) {
+      if (voided[0].reason === reason) return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried
+      throw new HttpError(409, 'already_voided', 'This decision has already been voided.');
+    }
+    await query(c, 'insert into decision_voids (decision_id, team_id, reason) values ($1, $2, $3)', [decisionId, attempt.teamId, reason]);
+    if (attempt.approvedAt) {
+      const ev = await query<{ id: string }>(c, `select id from progression_events where decision_id = $1 and kind = 'decision'`, [decisionId]);
+      if (ev.length) {
+        await query(
+          c,
+          `insert into progression_events (id, team_id, attempt_id, kind, reason, ref_event_id) values ($1, $2, $3, 'void', $4, $5)`,
+          [randomUUID(), attempt.teamId, attempt.id, reason, ev[0].id],
+        );
+      }
+    }
+    return { status: 200, body: await teamLessonState(c, attempt.teamId) };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Abandon a lesson that was not approved: it earns nothing and the week opens again.
+// ---------------------------------------------------------------------------
+export async function abandonAttempt(req: ApiRequest, attemptId: string): Promise<ApiResult> {
+  if (!uuid.safeParse(attemptId).success) throw new HttpError(404, 'no_attempt', 'Lesson not found.');
+  const parsed = z.object({ reason: reasonSchema }).safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'Give a short reason for abandoning the lesson.');
+  return tx(async (c) => {
+    const { attempt } = await lockAttempt(c, attemptId, { active: false });
+    if (attempt.status === 'abandoned') return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried
+    if (attempt.approvedAt) throw new HttpError(409, 'already_approved', 'An approved lesson stays in the record; void a decision or add an adjustment instead.');
+    await query(c, `update attempts set status = 'abandoned', abandon_reason = $2, updated_at = now() where id = $1`, [attemptId, parsed.data.reason]);
+    return { status: 200, body: await teamLessonState(c, attempt.teamId) };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Open a week early (lesson-order override)
+// ---------------------------------------------------------------------------
+const unlockSchema = z.object({ week: z.number().int().min(1).max(8), reason: reasonSchema });
+
+export async function unlockWeek(req: ApiRequest, teamRaw: string): Promise<ApiResult> {
+  const teamId = parseTeamId(teamRaw);
+  const parsed = unlockSchema.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'Choose a week and give a short reason.');
+  const { week, reason } = parsed.data;
+  return tx(async (c) => {
+    await requireSessionTeam(c, teamId);
+    const lesson = lessonFor(week);
+    if (!lesson || lesson.status !== 'published') throw new HttpError(409, 'not_published', 'That week is not open yet.');
+    await query(
+      c,
+      `insert into lesson_unlocks (id, team_id, week, reason) values ($1, $2, $3, $4) on conflict (team_id, week) do nothing`,
+      [randomUUID(), teamId, week, reason],
+    );
+    return { status: 200, body: { ok: true } };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// History (read through the scoped views, so a session only ever sees its own team)
+// ---------------------------------------------------------------------------
+export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<ApiResult> {
+  const teamId = parseTeamId(teamRaw);
+  const db = getPool();
+  assertTeamAccessible(await getActiveSession(db), teamId);
+  const attempts = await query<{
+    id: string;
+    week: number;
+    kind: 'original' | 'replay';
+    status: 'active' | 'completed' | 'abandoned';
+    started_at: Date;
+    completed_at: Date | null;
+    approved_at: Date | null;
+    abandon_reason: string | null;
+  }>(db, 'select id, week, kind, status, started_at, completed_at, approved_at, abandon_reason from scoped_attempts where team_id = $1 order by started_at desc', [teamId]);
+  const decisions = await query<{ id: string; attempt_id: string; decision_key: string; choice_key: string; rating: string; xp: number; created_at: Date; void_reason: string | null; voided_at: Date | null }>(
+    db,
+    `select d.id, d.attempt_id, d.decision_key, d.choice_key, d.rating, d.xp, d.created_at, v.reason as void_reason, v.created_at as voided_at
+       from scoped_decisions d left join scoped_decision_voids v on v.decision_id = d.id
+      where d.team_id = $1 order by d.created_at, d.id`,
+    [teamId],
+  );
+  const events = await query<{ id: string; attempt_id: string | null; kind: HistoryEvent['kind']; xp: number; traits: Record<string, number>; ability: string | null; reason: string | null; decision_id: string | null; ref_event_id: string | null; created_at: Date }>(
+    db,
+    `select id, attempt_id, kind, xp, traits, ability, reason, decision_id, ref_event_id, created_at from scoped_progression_events
+      where team_id = $1 order by created_at, array_position(array['decision','completion','focus','ability','bonus','adjustment','void'], kind), id`,
+    [teamId],
+  );
+  const unlocks = await query<{ week: number; reason: string | null; created_at: Date }>(
+    db,
+    'select week, reason, created_at from scoped_lesson_unlocks where team_id = $1 order by created_at',
+    [teamId],
+  );
+  const history: TeamHistory = {
+    teamId,
+    attempts: attempts.map(
+      (a): HistoryAttempt => ({
+        id: a.id,
+        week: Number(a.week),
+        kind: a.kind,
+        status: a.status,
+        startedAt: a.started_at.toISOString(),
+        completedAt: a.completed_at?.toISOString() ?? null,
+        approvedAt: a.approved_at?.toISOString() ?? null,
+        abandonReason: a.abandon_reason,
+        decisions: decisions
+          .filter((d) => d.attempt_id === a.id)
+          .map(
+            (d): HistoryDecision => ({
+              id: d.id,
+              decisionKey: d.decision_key,
+              choiceKey: d.choice_key,
+              rating: d.rating,
+              xp: d.xp,
+              createdAt: d.created_at.toISOString(),
+              voided: d.void_reason ? { reason: d.void_reason, at: d.voided_at!.toISOString() } : null,
+            }),
+          ),
+        events: events
+          .filter((e) => e.attempt_id === a.id)
+          .map(
+            (e): HistoryEvent => ({
+              id: e.id,
+              kind: e.kind,
+              xp: e.xp,
+              traits: e.traits,
+              ability: e.ability,
+              reason: e.reason,
+              decisionId: e.decision_id,
+              refEventId: e.ref_event_id,
+              createdAt: e.created_at.toISOString(),
+            }),
+          ),
+      }),
+    ),
+    unlocks: unlocks.map((u) => ({ week: Number(u.week), reason: u.reason, at: u.created_at.toISOString() })),
+  };
+  return { status: 200, body: history };
+}

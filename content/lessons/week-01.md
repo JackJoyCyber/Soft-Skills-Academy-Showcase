@@ -1,0 +1,264 @@
+---
+week: 1
+skill: "Time Management"
+title: "The Saturday Scramble"
+ability: "Timekeeper"
+status: published
+minutes: 20
+traits_focus: [prioritization, composure, communication]
+---
+
+# Objectives
+1. Sort the work by deadline and impact before diving in, and let the team see who has what.
+2. Treat a rush request with one good question: find out what depends on it, then offer a plan you can actually deliver.
+3. Warn a client about a delay as soon as you spot it, bring choices, and settle on regular check-ins.
+
+# Timing plan (guide)
+- Opening scene and objectives: 2
+- Decision 1: 5
+- Decision 2: 5
+- Decision 3: 5
+- Reflection and takeaway: 3
+
+# Opening scene
+Monday, 8:52 a.m. [Name] unlocks the studio at Lantern Lane Events, a fictional events company made up for this demo, three weeks into the job. Overnight: nine client emails (a venue question, a menu swap, a query about an invoice) and a 7:40 voicemail from the caterer booked for Saturday's wedding, who can no longer do it. The team huddle is at 10:00. Marcus has messaged: "Phones are wild today, ping me if you're stuck."
+
+# Teaching notes (guide)
+This is a demo lesson for a made-up events team; it shows the format, not a real course. A quick sort beats a quick start: deadline (when does it bite?) and impact (how much harm if it slips?) put the work in order in a few minutes. Ask four things of each item: does it need me now, can it wait, does someone else need to know or decide, can I just do it? Then make the work visible on the shared board or in one chat line, so colleagues can help rather than double up. Name the habits the lesson builds: sort, then say what you've taken; find out what a rush deadline hangs on; tell clients about delays while they can still choose.
+
+# Decision 1: The first ten minutes
+
+## Scenario
+The caterer's voicemail sits among nine new emails, three flagged urgent, and the phone has started ringing. It is 8:55. Where does [Name] start?
+
+## Discussion prompt
+Walk through your first ten minutes. What goes first, and what waits?
+
+## Facilitator prompts (guide)
+- Which item does the most damage if it is still open at lunchtime?
+- If [Name] takes the caterer problem, how will Marcus and Priya find out?
+- Which emails can safely sit until after the huddle?
+
+## Choice A
+- Text: Clear the short emails one by one so the unread count drops quickly, and get to the caterer and the bigger jobs once the inbox is tidy.
+- Rating: partly effective
+- Reaction: neutral
+- Reaction line: Inbox looks great! Wait, the caterer…
+- Consequence: By 9:45 the unread count is zero and [Name] feels on top of things. Then the two backup caterers Priya likes turn out to be booked for Saturday already.
+- Gets right: Quick wins give a sense of progress and shrink the clutter.
+- Overlooks: The single item with a hard deadline and the biggest consequences was left until last.
+- Why another works better: Option B spends ten minutes sorting first, so the caterer is tackled while there are still caterers free.
+- Improve at work: Do the sort first; use the gaps between big jobs for the quick replies.
+- Rationale (guide): Feels efficient, and many people work this way; ask the room why a tidy inbox is so tempting.
+- Workplace example (guide): Someone answers twenty small emails before lunch, while a supplier problem that needed a call at nine quietly gets worse.
+- Traits: initiative +1, communication +1
+
+## Choice B
+- Text: Spend ten minutes ranking everything by deadline and impact, start on finding a new caterer, and post in team chat what you have taken.
+- Rating: strongest
+- Reaction: pleased
+- Reaction line: Ranked, started, and the team knows.
+- Consequence: Marcus spots the post: "I've got a caterer friend, ringing them now." A replacement is confirmed by 11:00, the weekend emails are done by lunch, and nobody duplicates anyone.
+- Gets right: Ranks the work by deadline and impact, starts with the biggest risk, and lets the team see it.
+- Taking it further at work: In the same post, say what you have parked, so a colleague with a free hour can grab it.
+- Rationale (guide): Ten minutes of sorting puts the caterer first because it bites soonest and hurts most; the post turns Marcus from a duplicate into a helper.
+- Workplace example (guide): A coordinator posts a short plan, and a colleague replies with the one contact who fixes the morning's worst problem.
+- Traits: prioritization +3, composure +1, communication +1
+
+## Choice C
+- Text: Grab the phone and ring every caterer you can find yourself, without a word to anyone, since the wedding plainly matters more than anything else today.
+- Rating: backfires
+- Reaction: concerned
+- Reaction line: Hang on. Marcus rang them as well?
+- Consequence: Marcus heard the voicemail too and is working through the same list. Two caterers get called twice and lose patience, and the weekend emails sit untouched until mid-afternoon.
+- Gets right: Puts the couple first and moves fast.
+- Overlooks: Nobody knows [Name] is on it, so effort is wasted twice over and every other task stalls.
+- Why another works better: Option B gets the caterer sorted and tells the team who is doing it.
+- Improve at work: One chat line before you dive in: "Taking Saturday's caterer."
+- Rationale (guide): Looks like heroism; in a team, unseen work causes duplicated work. Use it to talk about visibility.
+- Workplace example (guide): Two people each rebook the same room, and the client receives two different confirmations.
+- Traits: communication +1
+
+## Choice D
+- Text: Rank everything carefully by deadline and impact, then work on the caterer on your own, keeping quiet in team chat until it is fixed.
+- Rating: almost there
+- Reaction: thinking
+- Reaction line: Good order. Should I have said something?
+- Consequence: [Name] lands a caterer by 11:30, but Marcus lost an hour making the same calls. At the huddle Priya says: "Great result. Next time, shout that you're on it."
+- Gets right: Sound priorities: the caterer first, the small emails afterwards.
+- Overlooks: The one chat line that lets the team see who is on the problem.
+- Why another works better: Option B has the same order and also makes the work visible.
+- Improve at work: Keep the ranking and add a line to the team: "I've got the caterer."
+- Rationale (guide): Priorities right, visibility missing; the near-miss most teams recognize.
+- Workplace example (guide): A problem is solved by two people at once because neither said they had it.
+- Traits: prioritization +2, initiative +2
+
+## Debrief prompt
+What made the strongest option strong: the ranking, or the post to the team?
+
+## Debrief guidance (guide)
+Both. Ranking by deadline and impact picks the right first job; one visible line lets colleagues join in instead of duplicating. Ask how the team shows who has what at the moment.
+
+# Decision 2: "By Friday noon"
+
+## Cast
+marcus (conversation)
+
+## Scenario
+9:40. Marcus hands over a call: the client throwing Saturday's birthday party wants a photo booth added "by Friday noon. The guests have already heard about it."
+
+## Scenario variant (if Decision 1 was A or C)
+Meanwhile two weekend clients have emailed again, wondering whether anyone read their first message.
+
+## Discussion prompt
+How does [Name] help with the booth without letting everything else slide?
+
+## Facilitator prompts (guide)
+- What actually happens at Friday noon?
+- Which parts can [Name] decide, and which need Marcus's knowledge of the venue?
+- How do you tell a realistic plan from a hopeful one?
+
+## Choice A
+- Text: Say kindly: "I'm on an urgent job for the next hour. Could I ring you at 11:30, and we'll sort out the booth properly then?"
+- Rating: almost there
+- Reaction: thinking
+- Reaction line: Was Friday really the deadline, though?
+- Consequence: The client is happy to wait and never mentions that the party invitations, booth included, go to the printer at 2:00 today. At 11:30 [Name] discovers the clock has been ticking all morning.
+- Gets right: Protects the urgent job, sounds friendly and gives a firm time.
+- Overlooks: What the date depends on. "Friday noon" was a guess; the printer's time was the real one.
+- Why another works better: Option D asks one question that reveals the true deadline.
+- Improve at work: Ask what hangs on a deadline before you offer a slot.
+- Rationale (guide): A sensible boundary built on missing facts; the real deadline sat behind the one the client said.
+- Workplace example (guide): A callback is booked for the afternoon, and only then does it emerge that the client's mailing went out at midday.
+- Traits: prioritization +2, communication +2
+
+## Choice B
+- Text: Say cheerfully: "Absolutely, consider it done!" Then put your plan aside and start calling photo booth companies at once, before checking with anyone.
+- Rating: backfires
+- Reaction: concerned
+- Reaction line: Done. I said done.
+- Consequence: Everything else stops and two clients chase replies. The venue bans booths in the main hall, which Marcus could have said in a second, so "done" turns into an embarrassing call on Thursday.
+- Gets right: Keen, generous and wants the client to be happy.
+- Overlooks: Makes a promise without knowing the venue's rules, and abandons the plan without a word.
+- Why another works better: Option D is just as eager to help and only promises what will happen.
+- Improve at work: Check the facts first; "confirmed by 1:30" beats a "yes" you have to take back.
+- Rationale (guide): Very human and very common; be gentle. Goodwill lasts longer on a plan that holds than on a fast yes.
+- Workplace example (guide): An extra is promised on the spot, then withdrawn when the venue refuses it.
+- Traits: empathy +1
+
+## Choice C
+- Text: Say: "Sorry, it's a mad week here. Send the details by email and one of us will get round to it." Then hang up and carry on.
+- Rating: partly effective
+- Reaction: neutral
+- Reaction line: Hmm. Not my warmest moment.
+- Consequence: The morning's plan survives, but the client is left wondering whether anything will happen, and rings back before lunch asking to speak to Priya.
+- Gets right: Holds on to the plan for the morning.
+- Overlooks: Offers no time and no owner; "one of us will get round to it" promises nothing.
+- Why another works better: Options A and D also say "not right now", but each gives the client a time to rely on.
+- Improve at work: Whenever you say "not yet", add when.
+- Rationale (guide): A boundary that holds and a relationship that suffers.
+- Workplace example (guide): A client told to "send an email" with no date is often the one who complains to a manager the next morning.
+- Traits: prioritization +1, composure +1
+
+## Choice D
+- Text: Ask: "When do the guests need to hear about it?" Note that time, check with Marcus whether the venue allows a booth, and confirm by email.
+- Rating: strongest
+- Reaction: pleased
+- Reaction line: One question, sorted.
+- Consequence: The invitations print at 2:00. Marcus says booths must go on the terrace; [Name] confirms that by 1:15, the client updates the invitation, and a thank-you email arrives.
+- Gets right: One question finds the real urgency, the right colleague is consulted, and the client gets a plan that holds and a good feeling.
+- Taking it further at work: When a client says "urgent", ask what happens if it isn't done.
+- Rationale (guide): Find the real deadline, check the facts with the person who knows them, then commit to something you can deliver.
+- Workplace example (guide): A coordinator asks what depends on a rush job and learns that only one line of a flyer is waiting on it.
+- Traits: prioritization +3, communication +1, judgment +1
+
+## Debrief prompt
+When is an instant yes the right call?
+
+## Debrief guidance (guide)
+When you already know what the request involves and when it is truly due. Otherwise the skill is one question first. Ask the team what they say today when a client writes "ASAP".
+
+# Decision 3: Wednesday's reality check
+
+## Cast
+priya (conversation)
+
+## Scenario
+Wednesday, 3 p.m. The lost Monday has caught up with [Name]: the printed seating plan and signs for Friday's conference dinner will only be half done. Priya, the team lead, leaves it to [Name] to decide how to tell the client.
+
+## Discussion prompt
+What does [Name] do next?
+
+## Facilitator prompts (guide)
+- What would the client need to know to make a decision?
+- How does hearing it today differ from hearing it on Friday?
+- Is this a phone call, an email, or one of each?
+
+## Choice A
+- Text: Write to the client straight away: "Quick warning: the signs are running late after a hectic Monday. Shall we discuss what to do?"
+- Rating: almost there
+- Reaction: thinking
+- Reaction line: Early, yes. But what are they meant to do now?
+- Consequence: The client is grateful for the warning but has no idea what the choices are. After three rounds of email they still don't know what will be ready, and ask for a call.
+- Gets right: Prompt and truthful.
+- Overlooks: It brings the problem without the facts, the choices or a suggestion, so each gap costs another email.
+- Why another works better: Option C gives the client enough to decide in a single reply.
+- Improve at work: Build the message as: where things stand, the choices, what you would pick.
+- Rationale (guide): Good timing, thin content.
+- Workplace example (guide): A delay email that leads to a week of questions, compared with one that ends "Which would you like?"
+- Traits: communication +2, judgment +2
+
+## Choice B
+- Text: Carry on at the usual speed and see what gets finished, then write to the client on Friday morning to explain that some signs won't be ready.
+- Rating: partly effective
+- Reaction: neutral
+- Reaction line: Hmm, that news arrived rather late.
+- Consequence: The email is read on Friday at noon, six hours before the dinner. The client phones Priya: "Couldn't someone have told me on Wednesday?"
+- Gets right: Truthful, and the pace stays manageable.
+- Overlooks: When news arrives late, the client has no choices left, and stops trusting the other dates too.
+- Why another works better: Options A and C tell the client while something can still be done.
+- Improve at work: The moment you can see a delay coming, say so.
+- Rationale (guide): Truthful but too late; a good way into "no surprises".
+- Workplace example (guide): A client learns about a shortfall on the day and has to explain it to their own guests.
+- Traits: communication +1, composure +1
+
+## Choice C
+- Text: Phone the client today and explain about Monday. Offer the seating plan Friday and signs Monday, or plain printed signs for Friday. Agree on check-in times.
+- Rating: strongest
+- Reaction: pleased
+- Reaction line: The facts, two choices, a plan.
+- Consequence: The client chooses plain signs for Friday and asks for a short message each evening, which [Name] records in the event file. The dinner goes smoothly, and the client thanks [Name] for raising it early.
+- Gets right: Tells the client early, takes responsibility, offers real choices, and agrees and writes down how they'll keep in touch.
+- Taking it further at work: Say which option you would choose: "Plain signs, so nothing is missing on the night."
+- Rationale (guide): Early facts, honest ownership and real options; then agree how and when to update, and note it down.
+- Workplace example (guide): A coordinator warns a client five days ahead with two options, and the reply simply says "the second one, thanks".
+- Traits: communication +3, prioritization +1, judgment +1
+
+## Choice D
+- Text: Keep the client in the dark for now and stay late on Wednesday and Thursday evenings, determined to finish every single sign before Friday.
+- Rating: backfires
+- Reaction: concerned
+- Reaction line: Finished! Mostly. I think.
+- Consequence: It all arrives on Friday, but two signs show the wrong room names and the client spends the evening steering lost guests. Priya says she would gladly have moved things around, had she known.
+- Gets right: Dedicated, and takes responsibility.
+- Overlooks: Hides the choice from the client and the team lead, and rushes the quality.
+- Why another works better: Option C lets the client decide what matters most on the night.
+- Improve at work: Offer late nights as one of the options, not as a secret plan.
+- Rationale (guide): A generous motive with a hidden price; discuss it kindly.
+- Workplace example (guide): A rush job finished overnight goes out with an error that a later date would have avoided.
+- Traits: initiative +1
+
+## Debrief prompt
+Why does it feel so uncomfortable to warn a client about a delay?
+
+## Debrief guidance (guide)
+Admit the discomfort, then flip it: warning early is what makes you dependable. People accept a changed plan; it's the surprise they remember.
+
+# Reflection
+Which of the three moments felt most familiar? What one habit will you try this week?
+
+# Takeaway
+Sort by deadline and impact, find out what a rush deadline depends on, and warn early with choices.
+- Sort first, then let the team see what you've taken.
+- Ask "What happens if this isn't done?" before you promise.
+- Delayed? Bring the facts, the choices and your suggestion.

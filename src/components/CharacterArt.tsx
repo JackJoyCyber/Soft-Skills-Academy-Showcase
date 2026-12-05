@@ -1,0 +1,150 @@
+// Draws a character or coworker from the art manifest, falling back to the drawn SVG characters.
+// Missing expressions show the neutral image plus a small interface effect; missing stages use
+// the nearest lower stage (rules in shared/art.ts). Every image shares the drawn figure's
+// 300 x 560 frame and baseline, so swapping art never moves the layout.
+// The team characters (ten looks) are drawn by SoftCharacter (finished soft-3D style with its own
+// expressions and motion); coworkers keep the CharacterFigure silhouettes until their art arrives.
+import { resolveCharacterArt, resolveCoworkerArt, type ArtEffect, type ArtImage, type CoworkerPose, type Reaction } from '../../shared/art';
+import { ART } from '../../shared/generated/art';
+import { CharacterFigure } from './CharacterFigure';
+import { SoftCharacter, hasSoftLook, type Cue } from './SoftCharacter';
+
+interface Props {
+  characterId: string;
+  accent: string;
+  stage?: number;
+  expression?: Reaction;
+  className?: string;
+  title?: string;
+  /** Show a flat silhouette in the character's accent colour (style frame, not-yet-introduced characters). */
+  silhouette?: boolean;
+  /** One-shot movement for the drawn figure (nod at lock-in, cheer or ponder at the reveal). Images ignore it. */
+  cue?: Cue | null;
+  /** How far the look is from where it should be, 0–3 (drawn figure; images show the concern effect). */
+  mess?: number;
+}
+
+export function CharacterArt({ characterId, accent, stage = 1, expression = 'neutral', className = '', title, silhouette, cue, mess = 0 }: Props) {
+  const soft = hasSoftLook(characterId);
+  const label = title ?? 'Character';
+  if (silhouette) {
+    return (
+      <div className={`relative ${className}`} data-art="silhouette">
+        {soft ? (
+          <SoftCharacter characterId={characterId} accent={accent} stage={stage} silhouette={accent} className="h-full w-full" title={label} />
+        ) : (
+          <CharacterFigure characterId={characterId} accent={accent} silhouette={accent} className="h-full w-full" title={label} />
+        )}
+      </div>
+    );
+  }
+  const r = resolveCharacterArt(ART, characterId, stage, expression);
+  const effect = r.effect ?? (mess > 0 && r.kind === 'image' ? 'concerned' : null);
+  return (
+    <div
+      className={`relative ${className}`}
+      style={{ containerType: 'size' }}
+      data-art={r.kind === 'image' ? `image:${r.image.file}` : 'placeholder'}
+      data-effect={effect ?? ''}
+      data-rough={mess > 0 || undefined}
+    >
+      {r.kind === 'image' ? (
+        <ArtImg image={r.image} label={label} accent={accent} />
+      ) : soft ? (
+        <SoftCharacter characterId={characterId} accent={accent} stage={stage} expression={expression} cue={cue} mess={mess} className="h-full w-full" title={label} />
+      ) : (
+        <CharacterFigure
+          characterId={characterId}
+          accent={accent}
+          stage={stage}
+          expression={expression === 'concerned' ? 'neutral' : expression}
+          className="h-full w-full"
+          title={label}
+        />
+      )}
+      <Effect effect={effect} />
+    </div>
+  );
+}
+
+export function CoworkerArt({ coworkerId, accent, pose, className = '', title }: { coworkerId: string; accent: string; pose: CoworkerPose; className?: string; title?: string }) {
+  const image = resolveCoworkerArt(ART, coworkerId, pose);
+  const label = title ?? 'Coworker';
+  return (
+    <div className={`relative ${className}`} data-art={image ? `image:${image.file}` : 'silhouette'}>
+      {image ? (
+        <ArtImg image={image} label={label} accent={accent} />
+      ) : (
+        <CharacterFigure characterId={coworkerId} accent={accent} silhouette="#5b6884" className="h-full w-full" title={label} />
+      )}
+    </div>
+  );
+}
+
+function ArtImg({ image, label, accent }: { image: ArtImage; label: string; accent: string }) {
+  if (image.mode === 'card') {
+    return (
+      <div className="absolute inset-0 flex items-end justify-center pb-[2%]">
+        <img
+          src={image.lg}
+          alt={label}
+          draggable={false}
+          className="max-h-[96%] max-w-full rounded-[8%] object-contain shadow-2xl"
+          style={{ aspectRatio: String(image.aspect), border: `3px solid ${accent}66`, background: '#E9ECEF' }}
+        />
+      </div>
+    );
+  }
+  return (
+    <>
+      <div
+        className="pointer-events-none absolute bottom-[1%] left-1/2 h-[6%] w-[62%] -translate-x-1/2 rounded-[50%]"
+        style={{ background: 'radial-gradient(closest-side, rgba(0,0,0,0.45), transparent)' }}
+      />
+      <img src={image.lg} srcSet={`${image.sm} 300w, ${image.lg} 600w`} sizes="600px" alt={label} draggable={false} className="relative h-full w-full object-contain" />
+    </>
+  );
+}
+
+/** Interface reactions used when an expression has no image of its own. */
+function Effect({ effect }: { effect: ArtEffect }) {
+  if (!effect) return null;
+  if (effect === 'concerned') {
+    return (
+      <>
+        <div className="effect-concern-pulse pointer-events-none absolute inset-x-[8%] inset-y-[2%] rounded-[40%]" />
+        <Bubble className="text-[#ffd27a]">hmm</Bubble>
+      </>
+    );
+  }
+  if (effect === 'thinking') {
+    return (
+      <Bubble className="text-ink">
+        <span className="effect-dots inline-flex gap-[0.18em]">
+          <i />
+          <i />
+          <i />
+        </span>
+      </Bubble>
+    );
+  }
+  return (
+    <div className="pointer-events-none absolute right-[8%] top-[4%] h-[16%] w-[34%]" aria-hidden="true">
+      <svg viewBox="0 0 100 50" className="effect-sparkle h-full w-full">
+        <path d="M30 5l4 12 12 4-12 4-4 12-4-12-12-4 12-4z" fill="#ffd27a" />
+        <path d="M72 18l2.5 7 7 2.5-7 2.5-2.5 7-2.5-7-7-2.5 7-2.5z" fill="#fff4d6" />
+      </svg>
+    </div>
+  );
+}
+
+function Bubble({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div
+      className={`effect-bubble pointer-events-none absolute right-[4%] top-[3%] rounded-full border border-white/20 bg-[#0b1120]/85 px-[0.7em] py-[0.25em] text-[4.5cqh] font-bold ${className}`}
+      aria-hidden="true"
+    >
+      {children}
+    </div>
+  );
+}
