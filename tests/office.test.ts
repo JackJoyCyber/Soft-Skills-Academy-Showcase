@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTENT } from '../shared/generated/content.js';
 import { iso, FLOOR } from '../src/office/iso.js';
-import { CHAR_H, COWORKER_H, emblemFlag, FEET, FRAME_RATIO, isLocationId, OFFICE_LAYOUT, PIN_R, PIN_Z, SLOT, zoneCenter, zonePoint, type LocationId } from '../src/office/layout.js';
+import { CHAR_H, COWORKER_H, emblemFlag, propBox, FEET, FRAME_RATIO, isLocationId, OFFICE_LAYOUT, PIN_R, PIN_Z, SLOT, zoneCenter, zonePoint, type LocationId } from '../src/office/layout.js';
 import { destinationStatus, nextWeek, stepWeek } from '../src/office/model.js';
 import { earnedEmblems } from '../src/office/Emblems.js';
 import type { TeamProgressSummary } from '../shared/types.js';
@@ -66,6 +66,32 @@ describe('office layout', () => {
           const half = (h * FRAME_RATIO) / 2 - 12;
           const body = { left: feet.x - half, right: feet.x + half, top: feet.y - h * FEET, bottom: feet.y - h * FEET * 0.4 };
           expect(hit(flag, body), `${id} pennant covers ${who}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('sets each ability prop on a surface inside its zone, clear of the week markers, the pennants and everyone who can be there (criterion 9)', () => {
+    const ids = Object.keys(OFFICE_LAYOUT) as LocationId[];
+    const hit = (a: { left: number; right: number; top: number; bottom: number }, b: typeof a) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    for (const id of ids) {
+      const [px, py, pz] = OFFICE_LAYOUT[id].prop;
+      expect(px > 0.2 && px < SLOT - 0.2 && py > 0.2 && py < SLOT - 0.2 && pz >= 0 && pz <= 2.3, `${id} prop inside its zone`).toBe(true);
+      const box = propBox(id);
+      for (const other of ids) {
+        const [cx, cy] = zoneCenter(other);
+        const pin = iso(cx, cy, PIN_Z);
+        expect(hit(box, { left: pin.x - PIN_R, right: pin.x + PIN_R, top: pin.y - PIN_R, bottom: pin.y + PIN_R }), `${id} prop vs the ${other} marker`).toBe(false);
+        expect(hit(box, emblemFlag(other)), `${id} prop vs the ${other} pennant`).toBe(false);
+        if (other !== id) expect(hit(box, propBox(other)), `${id} prop vs the ${other} prop`).toBe(false);
+      }
+      for (const [zid, z] of Object.entries(OFFICE_LAYOUT) as [LocationId, (typeof OFFICE_LAYOUT)[LocationId]][]) {
+        const people = [...(zid === id ? [] : [[`team@${zid}`, z.stand, CHAR_H] as const]), ...(z.coworkerStand ? [[`${z.coworker}@${zid}`, z.coworkerStand, COWORKER_H] as const] : [])];
+        for (const [who, at, h] of people) {
+          const feet = iso(...zonePoint(zid, at));
+          const half = (h * FRAME_RATIO) / 2 - 12;
+          const body = { left: feet.x - half, right: feet.x + half, top: feet.y - h * FEET, bottom: feet.y };
+          expect(hit(box, body), `${id} prop hidden by ${who}`).toBe(false);
         }
       }
     }

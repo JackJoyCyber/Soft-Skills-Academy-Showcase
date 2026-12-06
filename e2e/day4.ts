@@ -279,6 +279,12 @@ check(
 const emblemStroke = await page.getByTestId('office-emblem-1').locator('[data-role="flag"]').getAttribute('fill');
 const harborAccent = paletteHex((await teamCard(1)).paletteKey);
 check('emblems use the team colour', emblemStroke?.toLowerCase() === harborAccent.toLowerCase(), `${emblemStroke} vs ${harborAccent}`);
+check(
+  'each earned ability also puts its prop in the office (hourglass on the desk, mugs on the round table)',
+  (await page.locator('[data-testid^="office-prop-"]').count()) === 2 &&
+    (await page.getByTestId('office-prop-1').getAttribute('data-ability')) === 'Timekeeper' &&
+    (await page.getByTestId('office-prop-2').getAttribute('data-ability')) === 'Connector',
+);
 check('the week marker names the earned ability for screen readers', ((await page.getByTestId('hotspot-1').getAttribute('aria-label')) ?? '').includes('Timekeeper ability earned'));
 await facilitator();
 
@@ -379,7 +385,10 @@ await preview.locator('[data-front="true"]').getByRole('button').click();
 await preview.getByTestId('office').waitFor();
 await preview.mouse.move(1900, 20);
 await preview.waitForTimeout(1200);
-check('all eight emblems can stand in the office at once', (await preview.getByTestId('office-emblems').getAttribute('data-count')) === '8');
+check(
+  'all eight emblems and props can stand in the office at once',
+  (await preview.getByTestId('office-emblems').getAttribute('data-count')) === '8' && (await preview.locator('[data-testid^="office-prop-"]').count()) === 8,
+);
 await preview.screenshot({ path: `${OUT}/08-office-all-emblems.png` });
 
 check('no private reason appeared on the stage', leaks.length === 0, leaks.join(' | '));

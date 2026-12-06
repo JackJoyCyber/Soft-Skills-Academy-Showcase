@@ -3,7 +3,8 @@
 // the nearest lower stage (rules in shared/art.ts). Every image shares the drawn figure's
 // 300 x 560 frame and baseline, so swapping art never moves the layout.
 // The team characters (ten looks) are drawn by SoftCharacter (finished soft-3D style with its own
-// expressions and motion); coworkers keep the CharacterFigure silhouettes until their art arrives.
+// expressions and motion); the coworkers (Priya, Marcus, Dana) are drawn by it too, each in their own
+// outfit (COWORKER_LOOKS). An unknown coworker id falls back to a neutral silhouette.
 import { resolveCharacterArt, resolveCoworkerArt, type ArtEffect, type ArtImage, type CoworkerPose, type Reaction } from '../../shared/art';
 import { ART } from '../../shared/generated/art';
 import { CharacterFigure } from './CharacterFigure';
@@ -71,9 +72,11 @@ export function CoworkerArt({ coworkerId, accent, pose, className = '', title }:
   const image = resolveCoworkerArt(ART, coworkerId, pose);
   const label = title ?? 'Coworker';
   return (
-    <div className={`relative ${className}`} data-art={image ? `image:${image.file}` : 'silhouette'}>
+    <div className={`relative ${className}`} data-art={image ? `image:${image.file}` : hasSoftLook(coworkerId) ? 'placeholder' : 'silhouette'}>
       {image ? (
         <ArtImg image={image} label={label} accent={accent} />
+      ) : hasSoftLook(coworkerId) ? (
+        <SoftCharacter characterId={coworkerId} accent={accent} className="h-full w-full" title={label} />
       ) : (
         <CharacterFigure characterId={coworkerId} accent={accent} silhouette="#5b6884" className="h-full w-full" title={label} />
       )}

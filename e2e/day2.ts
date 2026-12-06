@@ -95,8 +95,9 @@ const statuses = await page.locator('[data-testid^="hotspot-"]').evaluateAll((el
 check('Week 1 is open, Week 2 waits for it, weeks without a published lesson show as coming soon', statuses[0] === 'next' && statuses[1] === 'locked' && statuses.slice(2).every((s) => s === 'soon'), statuses.join(','));
 check('team character stands in the office', (await page.getByTestId('office-figure-team').count()) === 1);
 check(
-  'coworkers shown as silhouettes until their art arrives',
-  (await page.locator('[data-testid^="office-figure-"] [data-art="silhouette"]').count()) === 3,
+  'coworkers drawn (no silhouettes) until their art arrives',
+  (await page.locator('[data-testid^="office-figure-"] [data-art="silhouette"]').count()) === 0 &&
+    (await page.locator('[data-testid^="office-figure-"]:not([data-testid="office-figure-team"]) [data-art="placeholder"] svg[data-figure="soft"]').count()) === 3,
 );
 check('team character uses the placeholder until its art arrives', (await page.getByTestId('office-figure-team').locator('[data-art="placeholder"]').count()) === 1);
 await page.screenshot({ path: `${OUT}/01-facilitator-office.png` });

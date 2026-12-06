@@ -2,8 +2,8 @@
 // outfits, motion and silhouettes render as the stage expects.
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SoftCharacter, LOOKS } from '../src/components/SoftCharacter';
-import { CharacterArt } from '../src/components/CharacterArt';
+import { SoftCharacter, LOOKS, COWORKER_LOOKS } from '../src/components/SoftCharacter';
+import { CharacterArt, CoworkerArt } from '../src/components/CharacterArt';
 import { CONTENT } from '../shared/generated/content';
 
 const EXPRESSIONS = ['neutral', 'thinking', 'pleased', 'concerned'] as const;
@@ -118,5 +118,34 @@ describe('drawn characters', () => {
     expect(html).toContain('data-effect=""');
     expect(html).toContain('data-figure="soft"');
     expect(html).toContain('data-expression="concerned"');
+  });
+
+  it('draws each coworker in their own outfit, never behind and with no glow', () => {
+    for (const c of CONTENT.cast.coworkers) expect(COWORKER_LOOKS[c.id], c.id).toBeDefined();
+    const cw = (id: string, extra: Partial<Parameters<typeof SoftCharacter>[0]> = {}) => draw({ characterId: id, accent: '#2E8B57', still: true, ...extra });
+    const [priya, marcus, dana] = ['priya', 'marcus', 'dana'].map((id) => cw(id));
+    expect(new Set([priya, marcus, dana]).size).toBe(3);
+    expect(priya).toContain('#2d5a48'); // deep green knit blazer
+    expect(priya).toContain('data-part="tablet"');
+    expect(marcus).toContain('data-part="reading-glasses"');
+    expect(marcus).toContain('data-part="laptop"');
+    expect(marcus).toContain('data-part="age-lines"');
+    expect(dana).toContain('data-part="phone"');
+    for (const svg of [priya, marcus, dana]) {
+      expect(svg).not.toContain('data-part="glow"');
+      expect(svg).not.toContain('data-part="headset"');
+      expect(svg).not.toContain('data-part="leader-pin"');
+    }
+    // Stage and mess are a team's: a coworker looks the same whatever is passed.
+    expect(cw('priya', { stage: 4, mess: 3 })).toBe(priya);
+    // Four expressions, all different.
+    expect(new Set((['neutral', 'thinking', 'pleased', 'concerned'] as const).map((e) => cw('dana', { expression: e }))).size).toBe(4);
+  });
+
+  it('shows the drawn coworker in CoworkerArt until a coworker image arrives', () => {
+    const html = renderToStaticMarkup(<CoworkerArt coworkerId="marcus" accent="#B7472A" pose="office" />);
+    expect(html).toContain('data-art="placeholder"');
+    expect(html).toContain('data-figure="soft"');
+    expect(renderToStaticMarkup(<CoworkerArt coworkerId="nobody" accent="#B7472A" pose="office" />)).toContain('data-art="silhouette"');
   });
 });

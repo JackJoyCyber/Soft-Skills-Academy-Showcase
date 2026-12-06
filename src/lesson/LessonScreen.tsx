@@ -199,7 +199,7 @@ function Hero({ team, accent, expression, cast = [], big = false, compact = fals
           </div>
         </div>
       )}
-      <div className={`absolute bottom-[40px] ${cw ? 'left-[2px]' : 'left-[40px]'}`}>
+      <div className={`absolute bottom-[40px] ${cw ? 'left-[2px]' : 'left-[40px]'}`} data-testid="lesson-team-figure">
         <CharacterArt
           characterId={team.characterId}
           accent={accent}

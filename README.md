@@ -16,8 +16,9 @@ frazzled for a while when it doesn't.
 
 - **Team ring.** Up to ten teams, each identified only by a team name and a fictional character
   (no personal data is ever collected). Level, XP, lessons and earned abilities at a glance.
-- **An office to explore.** An isometric SVG office with one destination per week; earned abilities
-  stand as team-coloured pennants.
+- **An office to explore.** An isometric SVG office with one destination per week, where the team's
+  coworkers work; each earned ability stands as a team-coloured pennant with its own prop (an hourglass,
+  a chess knight, balance scales, a trophy…).
 - **Lessons as decisions.** Each lesson is an opening scene and three workplace decisions with four
   choices. The team discusses, the facilitator holds to lock in a choice (with a five-second undo),
   then the stage shows what happened, what the choice gets right and what it overlooks. Choosing the
@@ -85,8 +86,8 @@ the `SETUP_CODE` once to choose a facilitator passphrase, and start a session fo
 ## Tests
 
 ```bash
-npm test                     # content check + 145 unit and API tests (needs TEST_DATABASE_URL, wiped by the tests)
-npx tsx e2e/day1.ts          # browser walkthroughs day1 … day7 (300 checks), on a fresh database with npm run local running
+npm test                     # content check + 148 unit and API tests (needs TEST_DATABASE_URL, wiped by the tests)
+npx tsx e2e/day1.ts          # browser walkthroughs day1 … day7 (301 checks), on a fresh database with npm run local running
 ```
 
 The walkthroughs drive a real Chromium through setup, sessions, both demo lessons, approval,

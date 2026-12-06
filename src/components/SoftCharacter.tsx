@@ -36,7 +36,7 @@ export interface Cue {
   id: string;
 }
 
-type HairStyle = 'puff' | 'wavy' | 'asym' | 'curls' | 'lowbun' | 'long' | 'locs' | 'headscarf' | 'crop' | 'sidepart';
+type HairStyle = 'puff' | 'wavy' | 'asym' | 'curls' | 'lowbun' | 'long' | 'locs' | 'headscarf' | 'crop' | 'sidepart' | 'buzz';
 
 export interface SoftLook {
   skin: string;
@@ -52,7 +52,51 @@ export interface SoftLook {
   freckles?: boolean;
   /** Shows stubble in the rough look (mess 2 and 3). */
   shaves?: boolean;
+  /** Fine lines on the forehead and at the eyes (an older face). */
+  age?: boolean;
 }
+
+/**
+ * A coworker's own outfit (Revision 2 §7). Coworkers don't grow, fall behind or glow: they always
+ * wear this, whatever stage or mess level is passed.
+ */
+export interface Dress {
+  /** A blazer over a top, or a button-down shirt with the sleeves rolled up and no jacket. */
+  cut: 'blazer' | 'shirt';
+  jacket: string;
+  top: string;
+  /** A collared shirt; otherwise a crew-neck knit top. */
+  collar: boolean;
+  trousers: string;
+  shoes: string;
+  carry: 'tablet' | 'laptop' | 'none';
+  lanyard?: boolean;
+  /** A phone in the free hand. */
+  phone?: boolean;
+  /** Reading glasses hooked on the shirt front. */
+  readingGlasses?: boolean;
+}
+
+/** The three coworkers in the lessons, drawn on the same base as the team characters. */
+export const COWORKER_LOOKS: Record<string, SoftLook & { dress: Dress }> = {
+  // Priya Shah, team lead: early 40s, sleek low bun, knit blazer, lanyard (deep green).
+  priya: {
+    skin: '#b47650', hair: '#1a1313', hairLight: '#4a3936', hairStyle: 'lowbun',
+    dress: { cut: 'blazer', jacket: '#2d5a48', top: '#efe7d8', collar: false, trousers: '#2b2f3a', shoes: '#1c1e26', carry: 'tablet', lanyard: true },
+  },
+  // Marcus Bell, senior systems engineer: mid-50s, short grey beard, button-down shirt with rolled
+  // sleeves, reading glasses hooked on the collar (rust).
+  marcus: {
+    skin: '#eac2a3', hair: '#9c9ea3', hairLight: '#d2d4d8', hairStyle: 'crop', facialHair: 'beard', beard: '#b4b5b8', age: true,
+    dress: { cut: 'shirt', jacket: '#000000', top: '#dbe5f0', collar: true, trousers: '#4a4537', shoes: '#5a3823', carry: 'laptop', readingGlasses: true },
+  },
+  // Dana Okafor, client success manager: mid-30s, close-cropped hair, smart-casual jacket over a
+  // fine-knit top, phone in hand (sky blue).
+  dana: {
+    skin: '#4e2f20', hair: '#120d0b', hairLight: '#3d2f28', hairStyle: 'buzz',
+    dress: { cut: 'blazer', jacket: '#3a4a5f', top: '#cfe2f2', collar: false, trousers: '#262d3d', shoes: '#2a211d', carry: 'none', phone: true },
+  },
+};
 
 /** Skin and hair per character; everything else is shared. */
 export const LOOKS: Record<string, SoftLook> = {
@@ -71,7 +115,7 @@ export const LOOKS: Record<string, SoftLook> = {
 };
 
 export function hasSoftLook(characterId: string): boolean {
-  return characterId in LOOKS;
+  return characterId in LOOKS || characterId in COWORKER_LOOKS;
 }
 
 // ---------- colour ----------
@@ -724,6 +768,31 @@ function hair(D: Defs, look: SoftLook): HairParts {
         ),
       };
     }
+    case 'buzz': {
+      // Close-cropped all over: a thin cap that follows the head, with a fine texture.
+      const cap = 'M107 100 C104.5 74 123 53.5 150 53 C177 53.5 195.5 74 193 100 C190 88.5 184 80.5 175 76.5 C163 72.5 137 72.5 125 76.5 C116 80.5 110 88.5 107 100Z';
+      const tex = scatter(47, 70, (x, y) => y < 80 && ((x - 150) / 43) ** 2 + ((y - 78) / 25) ** 2 < 1, [107, 53, 193, 80]);
+      return {
+        ears: true,
+        back: null,
+        front: (
+          <g key="hairfront">
+            {vol(D, 'buzz', cap, H, {
+              strength: 1.1,
+              rim: 0.4,
+              inner: (
+                <g>
+                  {tex.map(([x, y], i) => (
+                    <circle key={i} cx={x.toFixed(1)} cy={y.toFixed(1)} r="0.9" fill={L} opacity="0.55" />
+                  ))}
+                </g>
+              ),
+            })}
+            <path d="M108 98 C108 103 108.5 107 109.5 111 M192 98 C192 103 191.5 107 190.5 111" stroke={dim(H, 0.1)} strokeWidth="2.4" strokeLinecap="round" opacity="0.5" />
+          </g>
+        ),
+      };
+    }
     case 'sidepart': {
       // Short hair with a side part, swept across the top.
       const cap = 'M105.5 104 C102 72 122 49 150 48.5 C178 48 198 70 194.5 104 C191 91 185 82 176 77.5 C164 72 136 72 124 77.5 C115 82 109 91 105.5 104Z';
@@ -905,14 +974,18 @@ interface Props {
 
 export function SoftCharacter({ characterId, accent, stage = 1, expression = 'neutral', className, title, silhouette, cue, still, mess = 0 }: Props) {
   const uid = `sc${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  const look = LOOKS[characterId] ?? LOOKS.avery;
+  const coworker = COWORKER_LOOKS[characterId];
+  const look = LOOKS[characterId] ?? coworker ?? LOOKS.avery;
+  const dress = coworker?.dress;
   const D = new Defs(uid);
-  const tier = Math.max(1, Math.min(4, Math.round(stage)));
-  const level0 = silhouette ? 0 : Math.max(0, Math.min(3, Math.round(mess)));
+  // A coworker is drawn as a settled professional: the Capable face and posture, their own outfit,
+  // never behind and no glow.
+  const tier = dress ? 3 : Math.max(1, Math.min(4, Math.round(stage)));
+  const level0 = silhouette || dress ? 0 : Math.max(0, Math.min(3, Math.round(mess)));
   const f = adjustFace(faceFor(expression), expression, tier, level0);
-  const developing = stage >= 2;
-  const capable = stage >= 3;
-  const leader = stage >= 4;
+  const developing = dress ? true : stage >= 2;
+  const capable = dress ? true : stage >= 3;
+  const leader = dress ? false : stage >= 4;
   const level = level0;
   const messy = level > 0;
   const skin = look.skin;
@@ -920,11 +993,11 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
   // Each stage dresses up: Developing an overshirt jacket over a tee; Capable a navy blazer over a pale
   // blue collared shirt, leather shoes and a tablet; Leader a charcoal suit, white shirt and an accent
   // tie, polished shoes and a leather portfolio.
-  const blazer = tier >= 3;
-  const SHIRT = tier >= 4 ? '#f7f8fb' : tier === 3 ? '#d3e1f2' : TEE;
-  const J = tier >= 4 ? '#272b37' : tier === 3 ? '#1f3657' : JACKET;
-  const TR = tier >= 4 ? '#2a2e3a' : TROUSERS;
-  const leather = tier >= 4 ? '#1c1e26' : tier === 3 ? '#5a3823' : null;
+  const blazer = dress ? dress.cut === 'blazer' : tier >= 3;
+  const SHIRT = dress ? dress.top : tier >= 4 ? '#f7f8fb' : tier === 3 ? '#d3e1f2' : TEE;
+  const J = dress ? dress.jacket : tier >= 4 ? '#272b37' : tier === 3 ? '#1f3657' : JACKET;
+  const TR = dress ? dress.trousers : tier >= 4 ? '#2a2e3a' : TROUSERS;
+  const leather = dress ? dress.shoes : tier >= 4 ? '#1c1e26' : tier === 3 ? '#5a3823' : null;
   // Desynchronise blinking and sway between characters on the ring.
   const seed = [...characterId].reduce((a, ch) => a + ch.charCodeAt(0), 0);
   const style = { '--char-delay': `${-(seed % 7) * 0.73}s` } as CSSProperties;
@@ -1006,7 +1079,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
 
   // Collared shirt from Capable up; the Leader's tie (loosened and swung aside when behind).
   const tieTurn = level >= 2 ? 16 : level === 1 ? 8 : 0;
-  const shirtFront = blazer ? (
+  const shirtFront = blazer && (!dress || dress.collar) ? (
     <g key="shirtFront" data-part="shirt-collar">
       {tier >= 4 && (
         <g key="tie" data-part="tie" transform={tieTurn ? `translate(0 ${level >= 2 ? 8 : 3}) rotate(${tieTurn} 150 200)` : undefined}>
@@ -1067,6 +1140,47 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
         </g>
       </g>
     );
+  } else if (dress?.cut === 'shirt') {
+    // A button-down shirt tucked in with a belt, open at the neck; reading glasses hooked on the front.
+    outfit = (
+      <g key="outfit">
+        {vol(D, 'shirtBody', torso, SHIRT, {
+          inner: (
+            <>
+              {blob(D, 150, 200, 40, 12, 0.3)}
+              {blob(D, 197, 262, 15, 72, 0.35)}
+              {blob(D, 103, 280, 10, 60, 0.22)}
+              <path d="M118 300 C124 318 128 332 130 346 M182 300 C176 318 172 332 170 346" fill="none" stroke={dim(SHIRT, 0.14)} strokeWidth="1.4" opacity="0.8" />
+            </>
+          ),
+        })}
+        {/* open neck */}
+        <path d="M135 186 L150 207 L165 186Z" fill={dim(skin, 0.1)} />
+        {/* placket and buttons */}
+        <path d="M150 206 L150 342 M155 206 L155 342" stroke={dim(SHIRT, 0.16)} strokeWidth="1.3" />
+        {[222, 248, 274, 300, 326].map((y) => (
+          <circle key={y} cx="152.5" cy={y} r="1.9" fill={dim(SHIRT, 0.35)} />
+        ))}
+        {/* chest pocket with a pen in the accent colour */}
+        <path d="M165 236 h22 v21 c0 3 -2 4.5 -4.5 4.5 h-13 c-2.5 0 -4.5 -1.5 -4.5 -4.5z" fill={lit(SHIRT, 0.05)} stroke={dim(SHIRT, 0.2)} strokeWidth="1.3" />
+        <rect x="181" y="226" width="3.4" height="15" rx="1.5" fill={accent} />
+        {/* collar points */}
+        <path d="M127 181 L148 200 L140 210 L121 190Z" fill={D.soft(SHIRT, 0.6)} />
+        <path d="M173 181 L152 200 L160 210 L179 190Z" fill={D.soft(dim(SHIRT, 0.05), 0.6)} />
+        {/* belt */}
+        <rect x="100" y="342" width="100" height="9" rx="2" fill="#3a2a20" />
+        <rect x="143" y="341.5" width="13" height="10" rx="1.5" fill="none" stroke="#c9b48a" strokeWidth="1.8" />
+        {dress.readingGlasses && (
+          <g key="readers" data-part="reading-glasses" transform="rotate(-6 152 216)">
+            <path d="M152.5 204 L151 211" stroke="#3a2f2a" strokeWidth="1.8" strokeLinecap="round" />
+            <circle cx="144" cy="217" r="6.5" fill="#ffffff" fillOpacity="0.28" stroke="#3a2f2a" strokeWidth="2" />
+            <circle cx="160" cy="217" r="6.5" fill="#ffffff" fillOpacity="0.28" stroke="#3a2f2a" strokeWidth="2" />
+            <path d="M150.4 215.5 q1.6 -2.2 3.2 0" fill="none" stroke="#3a2f2a" strokeWidth="1.8" />
+            <ellipse cx="142" cy="215" rx="2" ry="1.2" fill="#ffffff" opacity="0.6" />
+          </g>
+        )}
+      </g>
+    );
   } else {
     const jacketL = 'M127 179 C113 181 97 183 91 194 C87 204 89 220 91 238 C93 262 97 300 99 352 L143 352 C141 320 139.5 280 138 242 C137 222 136 200 127 179Z';
     const jacketR = 'M173 179 C187 181 203 183 209 194 C213 204 211 220 209 238 C207 262 203 300 201 352 L157 352 C159 320 160.5 280 162 242 C163 222 164 200 173 179Z';
@@ -1117,7 +1231,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
         )}
         {blazer && <circle cx="158" cy="300" r="2.6" fill={dim(J, 0.45)} />}
         {/* team lanyard and badge */}
-        {tier <= 3 && (
+        {(dress ? dress.lanyard : tier <= 3) && (
         <g key="lanyard">
         <path d="M134 186 C139 214 144 240 148 262 M166 186 C161 214 156 240 152 262" fill="none" stroke={accent} strokeWidth="4.2" strokeLinecap="round" />
         <path d="M134 186 C139 214 144 240 148 262" fill="none" stroke="#ffffff" strokeWidth="1" opacity="0.35" />
@@ -1136,7 +1250,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
   }
 
   // ---- growth: Capable and Leader ----
-  const growth = capable ? (
+  const growth = capable && !dress ? (
     <g key="growth">
       <g key="headset" data-part="headset">
         <path d="M124 183 C128 196 172 196 176 183" fill="none" stroke="#1d2230" strokeWidth="4.5" strokeLinecap="round" />
@@ -1190,7 +1304,8 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
   ) : null;
 
   // ---- arms, hands and the notebook ----
-  const sleeve = developing ? JACKET : KNIT;
+  const sleeve = dress ? (dress.cut === 'shirt' ? SHIRT : J) : developing ? JACKET : KNIT;
+  const rolled = dress?.cut === 'shirt';
   const hand = (key: string, x: number, y: number, angle: number, flip: 1 | -1) => (
     <g key={key} transform={`translate(${x} ${y}) rotate(${angle}) scale(${flip} 1)`}>
       {vol(D, `${key}palm`, 'M-8.5 -2 C-9.5 8 -7 17 0 18.5 C7 17 9.5 8 8.5 -2 C5 -4.5 -5 -4.5 -8.5 -2Z', skin, { rim: 0.5, inner: blob(D, 0, -1, 10, 5, 0.45) })}
@@ -1228,6 +1343,16 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
   // What the character carries under the arm: notebook (Developing), tablet (Capable), leather
   // portfolio (Leader).
   const carried = (cx: number, cy: number, angle: number) => {
+    if (dress?.carry === 'none') return null;
+    if (dress?.carry === 'laptop')
+      return (
+        <g key="laptop" data-part="laptop" transform={`rotate(${angle} ${cx} ${cy})`}>
+          <rect x={cx - 16} y={cy - 46} width="34" height="94" rx="5" fill={SHADOW} opacity="0.25" />
+          <rect x={cx - 18} y={cy - 48} width="34" height="94" rx="5" fill={D.soft('#c4c9d2', 1)} />
+          <rect x={cx - 18} y={cy - 48} width="5" height="94" rx="2.5" fill="#9aa1ad" />
+          <circle cx={cx + 1} cy={cy - 1} r="4" fill="#eef0f4" opacity="0.8" />
+        </g>
+      );
     if (tier >= 4)
       return (
         <g key="portfolio" data-part="portfolio" transform={`rotate(${angle} ${cx} ${cy})`}>
@@ -1277,12 +1402,43 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
       <>
         {papers('papersN', 112, 242, 7)}
         {carried(112, 284, 7)}
-        {vol(D, 'armL', limb(armL, [14.5, 13, 12, 10.8, 9.6]), sleeve, { tube: true, inner: blob(D, 106, 210, 10, 16, 0.3) })}
-        {cuff('cuffL', 101, 323, -12)}
+        {rolled ? (
+          // sleeves rolled to the elbow, bare forearms
+          <>
+            {vol(D, 'foreL', limb(armL.slice(1), [11.8, 11.2, 10.6, 9.4]), skin, { tube: true, rim: 0.4 })}
+            {vol(D, 'armL', limb(armL.slice(0, 3), [14.5, 13, 12.4]), sleeve, { tube: true, inner: blob(D, 106, 210, 10, 16, 0.3) })}
+            <rect x="80" y="263" width="24" height="11" rx="5" fill={dim(sleeve, 0.08)} transform="rotate(-6 92 268)" />
+            <path d="M82 267 h20" stroke={dim(sleeve, 0.22)} strokeWidth="1.2" transform="rotate(-6 92 268)" />
+          </>
+        ) : (
+          <>
+            {vol(D, 'armL', limb(armL, [14.5, 13, 12, 10.8, 9.6]), sleeve, { tube: true, inner: blob(D, 106, 210, 10, 16, 0.3) })}
+            {cuff('cuffL', 101, 323, -12)}
+          </>
+        )}
         {hand('handL', 102, 327, -10, 1)}
-        {vol(D, 'armR', limb(armR, [14.5, 13, 12, 10.8, 9.6]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.4) })}
-        {cuff('cuffR', 208, 323, 0)}
+        {rolled ? (
+          <>
+            {vol(D, 'foreR', limb(armR.slice(1), [11.8, 11.2, 10.6, 9.4]), dim(skin, 0.05), { tube: true, rim: 0.4 })}
+            {vol(D, 'armR', limb(armR.slice(0, 3), [14.5, 13, 12.4]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.4) })}
+            <rect x="197" y="263" width="24" height="11" rx="5" fill={dim(sleeve, 0.12)} transform="rotate(4 209 268)" />
+            <path d="M199 267 h20" stroke={dim(sleeve, 0.25)} strokeWidth="1.2" transform="rotate(4 209 268)" />
+          </>
+        ) : (
+          <>
+            {vol(D, 'armR', limb(armR, [14.5, 13, 12, 10.8, 9.6]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.4) })}
+            {cuff('cuffR', 208, 323, 0)}
+          </>
+        )}
         {hand('handR', 208, 327, 4, -1)}
+        {dress?.phone && (
+          <g key="phone" data-part="phone" transform="rotate(10 211 338)">
+            <rect x="203" y="322" width="15.5" height="28" rx="3.2" fill="#1d2230" />
+            <rect x="204.8" y="324.6" width="11.9" height="22" rx="2" fill={accent} opacity="0.6" />
+            <rect x="206" y="326" width="5" height="6" rx="1.2" fill="#ffffff" opacity="0.5" />
+          </g>
+        )}
+        {dress?.phone && <path d="M199.5 333 C201 337 203.5 339 206.5 339" fill="none" stroke={dim(skin, 0.15)} strokeWidth="5" strokeLinecap="round" />}
         {/* smartwatch */}
         <g key="watch" transform="rotate(4 208 316)">
           <rect x="198" y="312" width="20" height="8" rx="3" fill="#1d2230" />
@@ -1320,6 +1476,14 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
         ),
       })}
       {facialHair(D, look)}
+      {look.age && (
+        <g key="age" data-part="age-lines" fill="none" stroke={dim(skin, 0.3)} strokeLinecap="round" opacity="0.5">
+          <path d="M131 85 C141 82 159 82 169 85" strokeWidth="1.3" />
+          <path d="M135 91 C144 89 156 89 165 91" strokeWidth="1.1" />
+          <path d="M116 107 l-5 -2.5 M116 112 l-5.5 0.5" strokeWidth="1.2" />
+          <path d="M184 107 l5 -2.5 M184 112 l5.5 0.5" strokeWidth="1.2" />
+        </g>
+      )}
       {look.freckles &&
         [[121, 124], [127, 128], [117, 130], [124, 133], [131, 123], [179, 124], [173, 128], [183, 130], [176, 133], [169, 123], [146, 121], [154, 121]].map(([x, y], i) => (
           <circle key={`fr${i}`} cx={x} cy={y} r={1.1} fill={dim(look.skin, 0.35)} opacity="0.55" />
@@ -1367,7 +1531,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
         {headGroup(back, 'back')}
         <g data-part="body">
           {neckEl}
-          {vol(D, 'torso', torso, developing ? JACKET : KNIT, { rim: 0 })}
+          {vol(D, 'torso', torso, dress ? (dress.cut === 'shirt' ? SHIRT : J) : developing ? JACKET : KNIT, { rim: 0 })}
           {outfit}
           {roughClothes}
           {growth}
@@ -1380,7 +1544,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
   );
 
   return (
-    <svg viewBox="0 0 300 560" className={className} role={title ? 'img' : undefined} aria-label={title} aria-hidden={title ? undefined : true} data-figure="soft" data-expression={expression} data-stage={stage} data-rough={messy || undefined} data-mess={level || undefined} style={style}>
+    <svg viewBox="0 0 300 560" className={className} role={title ? 'img' : undefined} aria-label={title} aria-hidden={title ? undefined : true} data-figure="soft" data-expression={expression} data-stage={dress ? tier : stage} data-rough={messy || undefined} data-mess={level || undefined} style={style}>
       {title && <title>{title}</title>}
       <defs>
         {silhouette && (
@@ -1391,7 +1555,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
         )}
         {/* filled in below once the figure has been built */}
       </defs>
-      {!silhouette && !messy && tier >= 3 && (
+      {!silhouette && !messy && !dress && tier >= 3 && (
         // a warm glow behind a Capable / Leader character on pace
         <ellipse data-part="glow" cx="150" cy="250" rx={tier >= 4 ? 140 : 120} ry={tier >= 4 ? 240 : 215} fill={D.blob(tier >= 4 ? '#ffd98a' : '#a8dcff')} opacity={tier >= 4 ? 0.3 : 0.18} />
       )}

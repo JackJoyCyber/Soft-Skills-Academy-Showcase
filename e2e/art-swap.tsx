@@ -84,7 +84,7 @@ try {
   await page.waitForTimeout(900);
   check('office uses the new image for Avery', (await page.getByTestId('office-figure-team').locator('[data-art]').getAttribute('data-art')) === 'image:char-avery-s1-neutral.png');
   check('missing office pose falls back to the conversation pose', (await page.getByTestId('office-figure-priya').locator('[data-art]').getAttribute('data-art')) === 'image:cw-priya-conversation.png');
-  check('coworkers without art stay silhouettes', (await page.getByTestId('office-figure-marcus').locator('[data-art]').getAttribute('data-art')) === 'silhouette');
+  check('coworkers without art stay drawn', (await page.getByTestId('office-figure-marcus').locator('[data-art]').getAttribute('data-art')) === 'placeholder');
   await page.getByTestId('stage').screenshot({ path: `${OUT}/office-with-test-art.png` });
 
   await page.getByTestId('nav-styleframe').click();

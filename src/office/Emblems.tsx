@@ -1,9 +1,10 @@
 // Earned ability emblems in the office (criterion 9): a team-coloured pennant with the ability's
-// glyph, standing in each destination whose ability the team has earned (approved lessons only).
-// Placeholder SVG until office art arrives.
+// glyph, standing in each destination whose ability the team has earned (approved lessons only), and
+// the ability's prop on a surface there (Props.tsx). Drawn SVG until office art arrives.
 import { memo } from 'react';
 import type { WeekInfo } from '../../shared/schema';
 import { AbilityGlyph } from '../components/AbilityGlyph';
+import { AbilityProp, propBase } from './Props';
 import { iso, points, shade } from './iso';
 import { EMBLEM_FLAG, EMBLEM_Z, emblemFlag, isLocationId, OFFICE_LAYOUT, zonePoint, type LocationId } from './layout';
 
@@ -50,6 +51,11 @@ export const OfficeEmblems = memo(function OfficeEmblems({ weeks, abilities, acc
     });
   return (
     <svg viewBox="0 0 1920 1080" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" data-testid="office-emblems" data-count={earned.length}>
+      {[...ordered]
+        .sort((a, b) => propBase(a.id).y - propBase(b.id).y)
+        .map(({ w, id }) => (
+          <AbilityProp key={`prop${w.week}`} week={w} id={id} accent={accent} />
+        ))}
       {ordered.map(({ w, id }) => (
         <Pennant key={w.week} week={w} id={id} accent={accent} />
       ))}

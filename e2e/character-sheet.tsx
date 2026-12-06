@@ -1,9 +1,10 @@
 // Review sheets of the drawn characters (no server needed): every expression at Stage 1 and
 // Stage 2 for one character, or every look, five to a row; `growth` shows one character at Stages 1–4
 // tidy and rough; `rough` shows every look in the rough look; `setback` plays two missed-answer stories
-// for a Capable team through the real rules (lookFor) to show how the look drops and comes back.
+// for a Capable team through the real rules (lookFor) to show how the look drops and comes back;
+// `coworkers` shows Priya, Marcus and Dana in all four expressions.
 // Rendered still (no motion), saved as PNG.
-// Usage: npx tsx e2e/character-sheet.tsx [avery|all|growth|rough|setback] [outDir=test-results/characters] [character]
+// Usage: npx tsx e2e/character-sheet.tsx [avery|all|growth|rough|setback|coworkers] [outDir=test-results/characters] [character]
 import { renderToStaticMarkup } from 'react-dom/server';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -24,7 +25,11 @@ const figure = (id: string, accent: string, stage: number, e: (typeof EXPRESSION
   `<figure><div class="f">${renderToStaticMarkup(<SoftCharacter characterId={id} accent={accent} stage={stage} expression={e} mess={mess} still />)}</div><figcaption>${label}</figcaption></figure>`;
 
 const rows =
-  WHO === 'growth'
+  WHO === 'coworkers'
+    ? CONTENT.cast.coworkers.map(
+        (c) => `<h2>${c.name} · ${c.role}</h2><div class="row">${EXPRESSIONS.map((e) => figure(c.id, c.accent, 1, e, e)).join('')}</div>`,
+      )
+    : WHO === 'growth'
     ? (
         [
           ['growth by stage, at rest', 'neutral', 0],
