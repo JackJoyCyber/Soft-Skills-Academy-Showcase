@@ -85,7 +85,7 @@ the `SETUP_CODE` once to choose a facilitator passphrase, and start a session fo
 ## Tests
 
 ```bash
-npm test                     # content check + 141 unit and API tests (needs TEST_DATABASE_URL, wiped by the tests)
+npm test                     # content check + 145 unit and API tests (needs TEST_DATABASE_URL, wiped by the tests)
 npx tsx e2e/day1.ts          # browser walkthroughs day1 … day7 (300 checks), on a fresh database with npm run local running
 ```
 

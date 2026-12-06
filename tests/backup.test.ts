@@ -66,7 +66,7 @@ describe('export and restore', () => {
     expect(r.status).toBe(200);
     const file = r.body as ExportFile;
     expect(file).toMatchObject({ format: 'ssa-export', version: 1, contentVersion: expect.any(String) });
-    expect(file.migrations).toEqual(['001_init.sql', '002_approval.sql', '003_data_transfers.sql', '004_more_teams.sql', '005_reset.sql', '006_recovery.sql']);
+    expect(file.migrations).toEqual(['001_init.sql', '002_approval.sql', '003_data_transfers.sql', '004_more_teams.sql', '005_reset.sql', '006_recovery.sql', '007_recovery_corrections.sql']);
     expect(Object.keys(file.tables)).toEqual(['teams', 'training_sessions', 'lesson_unlocks', 'attempts', 'decisions', 'decision_voids', 'progression_events', 'notes']);
     expect(file.checksums.teams.rows).toBe(5);
     expect(file.checksums.attempts.rows).toBe(3);

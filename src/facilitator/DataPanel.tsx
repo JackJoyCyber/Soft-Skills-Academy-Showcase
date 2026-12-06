@@ -148,6 +148,7 @@ export function DataPanel() {
     setBusy(true);
     setMessage(null);
     try {
+      await whenIdle(); // a change still on its way must reach the server first (the server then refuses: export first)
       const r = await api<{ removedRows: number; state: AppState }>('POST', '/api/reset', { teams: keepTeams });
       setState(r.state);
       setMessage({

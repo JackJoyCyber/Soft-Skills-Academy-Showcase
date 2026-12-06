@@ -229,7 +229,7 @@ export function approvalEntries(
   p: Progression,
   lesson: { focusTraits: readonly string[]; ability: string },
   kind: 'original' | 'replay',
-  decisions: { id: string; xp: number; traits: TraitMap }[],
+  decisions: { id: string; xp: number; traits: TraitMap; rating?: string }[],
   bonus: Award | null,
   adjustment: Award | null,
   recoveredSteps = 0,
@@ -238,7 +238,11 @@ export function approvalEntries(
   const entry = (e: Partial<ApprovalEntry> & { kind: ApprovalEntry['kind'] }) =>
     out.push({ xp: 0, traits: {}, ability: null, reason: null, decisionId: null, ...e });
   if (kind === 'original') {
-    for (const d of decisions) entry({ kind: 'decision', xp: d.xp, traits: d.traits, decisionId: d.id });
+    for (const d of decisions) {
+      // Only an earning rating pays out, even if the snapshot was taken under older scoring.
+      const earns = !d.rating || p.ratings[d.rating as keyof Progression['ratings']]?.earns !== false;
+      entry({ kind: 'decision', xp: earns ? d.xp : 0, traits: earns ? d.traits : {}, decisionId: d.id });
+    }
     entry({ kind: 'completion', xp: p.completionXp });
     const focus: TraitMap = {};
     for (const t of lesson.focusTraits) focus[t as Trait] = p.focusTraitBonus;

@@ -130,12 +130,58 @@ describe('growth and setbacks', () => {
     await approve(w1);
     expect((await team()).progress).toMatchObject({ xp: 0 + 30 + 30 + 20 + 30, steps: 3, par: 3 });
     const d3 = (await history()).attempts[0].decisions.find((d) => d.decisionKey === 'd3')!;
+    // The void breaks the streak, so the step is no longer won back: its recovery row is voided too.
     expect((await call('POST', `/api/decisions/${d3.id}/void`, { reason: 'Team asked to reconsider' }, cookie)).status).toBe(200);
-    const w2 = await play(2, ['C', 'A', 'D']);
-    expect((await call('GET', '/api/teams/1/lesson', undefined, cookie)).body).toMatchObject({ recoveryXp: 0 });
+    expect((await team()).progress).toMatchObject({ xp: 30 + 20, steps: 1, par: 2, rough: true });
+    const w2 = await play(2, ['C', 'A', 'D']); // a fresh streak wins the step back once
+    expect((await call('GET', '/api/teams/1/lesson', undefined, cookie)).body).toMatchObject({ recoveryXp: 30 });
     await approve(w2);
-    const kinds = (await history()).attempts.flatMap((a) => a.events.filter((e) => e.kind === 'recovery'));
-    expect(kinds).toHaveLength(1);
+    const events = (await history()).attempts.flatMap((a) => a.events);
+    const recovery = events.filter((e) => e.kind === 'recovery');
+    const voided = new Set(events.filter((e) => e.kind === 'void').map((e) => e.refEventId));
+    expect(recovery.filter((e) => !voided.has(e.id)).reduce((n, e) => n + e.xp, 0)).toBe(30);
+    expect((await team()).progress).toMatchObject({ xp: 50 + 90 + 20 + 30, steps: 5, par: 5 });
+  });
+
+  it('a void after approval cuts a two-step recovery to one with a correcting entry', async () => {
+    await start(1);
+    await approve(await play(1, ['A', 'A', 'C'])); // miss, miss, strongest
+    await approve(await play(2, ['C', 'A', 'D'])); // three more in a row: four in a row wins back both steps
+    expect((await team()).progress).toMatchObject({ xp: 30 + 20 + 90 + 20 + 60, steps: 6, par: 6, rough: false });
+    const d3 = (await history()).attempts.find((a) => a.week === 2)!.decisions.find((d) => d.decisionKey === 'd3')!;
+    expect((await call('POST', `/api/decisions/${d3.id}/void`, { reason: 'Facilitator misread the vote' }, cookie)).status).toBe(200);
+    // Without the last decision the streak is three: one step won back, not two.
+    expect((await team()).progress).toMatchObject({ xp: 30 + 20 + 60 + 20 + 30, steps: 4, par: 5 });
+    const events = (await history()).attempts.find((a) => a.week === 2)!.events;
+    const correction = events.find((e) => e.kind === 'recovery' && e.reason);
+    expect(correction).toMatchObject({ xp: 30, reason: 'Recovery recalculated after a void: Facilitator misread the vote' });
+    expect(events.filter((e) => e.kind === 'void').map((e) => events.find((x) => x.id === e.refEventId)?.kind).sort()).toEqual(['decision', 'recovery']);
+  });
+
+  it('a void after approval that joins a streak writes the step it now wins back', async () => {
+    await start(1);
+    await approve(await play(1, ['A', 'D', 'A'])); // miss, strongest, miss
+    await approve(await play(2, ['C', 'B', 'D'])); // strongest, miss, strongest: never two in a row
+    expect((await team()).progress).toMatchObject({ xp: 30 + 20 + 60 + 20, steps: 3, par: 6 });
+    const d3 = (await history()).attempts.find((a) => a.week === 1)!.decisions.find((d) => d.decisionKey === 'd3')!;
+    expect((await call('POST', `/api/decisions/${d3.id}/void`, { reason: 'Recorded the wrong choice' }, cookie)).status).toBe(200);
+    // miss, strongest, strongest (two in a row: one step back), miss, strongest
+    expect((await team()).progress).toMatchObject({ xp: 130 + 30, steps: 4, par: 5 });
+    const rec = (await history()).attempts.find((a) => a.week === 1)!.events.filter((e) => e.kind === 'recovery');
+    expect(rec).toMatchObject([{ xp: 30, reason: 'Recovery recalculated after a void: Recorded the wrong choice' }]);
+  });
+
+  it('counts each approved lesson in lesson order, even after a void and re-lock', async () => {
+    await start(1);
+    const id = state(await begin()).attempt!.id;
+    const d1 = state(await lock(id, 'd1', 'B')).decisions[0].id;
+    await lock(id, 'd2', 'D');
+    await lock(id, 'd3', 'C');
+    expect((await call('POST', `/api/decisions/${d1}/void`, { reason: 'Team changed its mind' }, cookie)).status).toBe(200);
+    await lock(id, 'd1', 'A'); // made last, but it is Decision 1: miss, strongest, strongest
+    expect((await complete(id)).status).toBe(200);
+    await approve(id);
+    expect((await team()).progress).toMatchObject({ steps: 3, par: 3, rough: false, mess: 0, xp: 60 + 20 + 30 });
   });
 });
 

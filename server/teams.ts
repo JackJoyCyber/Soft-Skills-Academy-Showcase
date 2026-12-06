@@ -1,6 +1,7 @@
 import type { Db } from './db.js';
 import { query } from './db.js';
 import { CONTENT } from '../shared/generated/content.js';
+import { LESSONS } from '../shared/generated/lessons.js';
 import { levelForXp, lookFor, totalsFromLedger, type LedgerEvent, type Outcome } from '../shared/progression.js';
 import type { TeamIdentity, TeamProgressSummary } from '../shared/types.js';
 
@@ -43,9 +44,9 @@ export async function loadArchived(db: Db): Promise<TeamIdentity[]> {
  * left out): hit = the strongest move. `exceptAttempt` leaves one lesson out (the one being approved).
  */
 export async function approvedOutcomes(db: Db, teamIds: number[], exceptAttempt: string | null = null): Promise<Map<number, Outcome[]>> {
-  const rows = await query<{ team_id: number; rating: string }>(
+  const rows = await query<{ team_id: number; attempt_id: string; week: number; decision_key: string; rating: string }>(
     db,
-    `select a.team_id, d.rating
+    `select a.team_id, a.id as attempt_id, a.week, d.decision_key, d.rating
        from scoped_decisions d join scoped_attempts a on a.id = d.attempt_id
       where a.team_id = any($1::smallint[]) and a.kind = 'original' and a.approved_at is not null
         and ($2::uuid is null or a.id <> $2::uuid)
@@ -53,12 +54,28 @@ export async function approvedOutcomes(db: Db, teamIds: number[], exceptAttempt:
       order by a.completed_at, a.id, d.created_at, d.id`,
     [teamIds, exceptAttempt],
   );
+  // Lessons count in the order they were completed; within a lesson the decisions count in lesson
+  // order (a void and re-lock gives a later decision an earlier created_at).
+  const position = (week: number, key: string) => {
+    const i = LESSONS.find((l) => l.week === Number(week))?.decisions.findIndex((d) => d.key === key) ?? -1;
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  };
   const out = new Map<number, Outcome[]>();
+  let group: typeof rows = [];
+  const flush = () => {
+    group.sort((a, b) => position(a.week, a.decision_key) - position(b.week, b.decision_key));
+    for (const r of group) {
+      const id = Number(r.team_id);
+      if (!out.has(id)) out.set(id, []);
+      out.get(id)!.push(r.rating === 'strongest' ? 'hit' : 'miss');
+    }
+    group = [];
+  };
   for (const r of rows) {
-    const id = Number(r.team_id);
-    if (!out.has(id)) out.set(id, []);
-    out.get(id)!.push(r.rating === 'strongest' ? 'hit' : 'miss');
+    if (group.length && group[0].attempt_id !== r.attempt_id) flush();
+    group.push(r);
   }
+  flush();
   return out;
 }
 

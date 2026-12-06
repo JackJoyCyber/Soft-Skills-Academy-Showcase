@@ -43,7 +43,10 @@ export async function lastHistoryChange(db: Db): Promise<Date | null> {
        (select max(created_at) from decisions),
        (select max(created_at) from decision_voids),
        (select max(created_at) from progression_events),
-       (select max(created_at) from notes)) as at`,
+       (select max(created_at) from notes),
+       -- a restore brings back rows with their old timestamps, so it counts as a change itself
+       (select max(r.at) from data_transfers r where r.kind = 'restore'
+          and r.at > coalesce((select max(x.at) from data_transfers x where x.kind = 'reset'), '-infinity'))) as at`,
   );
   return r[0].at;
 }

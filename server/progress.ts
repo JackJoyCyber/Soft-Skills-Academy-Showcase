@@ -4,12 +4,13 @@
 // an active session for the team (the database triggers enforce the same rule).
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { getPool, query, tx } from './db.js';
+import { getPool, query, tx, type Db } from './db.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
 import { lessonFor, liveDecisions, lockAttempt, pendingRecoverySteps, requireSessionTeam, teamLessonState, uuid } from './lessons.js';
 import { CONTENT } from '../shared/generated/content.js';
-import { REASON_MAX, REASON_MIN, approvalEntries, checkAward, isEmptyAward, type Award } from '../shared/progression.js';
+import { REASON_MAX, REASON_MIN, approvalEntries, checkAward, developmentFrom, isEmptyAward, type Award } from '../shared/progression.js';
+import { approvedOutcomes } from './teams.js';
 import type { HistoryAttempt, HistoryDecision, HistoryEvent, TeamHistory } from '../shared/types.js';
 
 const reasonSchema = z.string().trim().min(REASON_MIN).max(REASON_MAX);
@@ -86,9 +87,48 @@ export async function voidDecision(req: ApiRequest, decisionId: string): Promise
           [randomUUID(), attempt.teamId, attempt.id, reason, ev[0].id],
         );
       }
+      await reconcileRecovery(c, attempt.teamId, attempt.id, reason);
     }
     return { status: 200, body: await teamLessonState(c, attempt.teamId) };
   });
+}
+
+/**
+ * After a void in an approved lesson, bring the team's recovery XP back in line with the steps its
+ * live approved decisions win back: void recovery rows that no longer hold (latest first) and write
+ * a correcting row for any shortfall. Nothing is edited; the ledger stays add-only.
+ */
+export async function reconcileRecovery(c: Db, teamId: number, attemptId: string, reason: string): Promise<void> {
+  const step = CONTENT.progression.recovery.xpPerStep;
+  if (!step) return;
+  const outcomes = (await approvedOutcomes(c, [teamId])).get(teamId) ?? [];
+  const target = developmentFrom(CONTENT.progression, outcomes).recovered * step;
+  const live = await query<{ id: string; xp: number }>(
+    c,
+    `select e.id, e.xp from scoped_progression_events e
+      where e.team_id = $1 and e.kind = 'recovery'
+        and not exists (select 1 from scoped_progression_events v where v.kind = 'void' and v.ref_event_id = e.id)
+      order by e.created_at desc, e.id desc`,
+    [teamId],
+  );
+  let held = live.reduce((sum, r) => sum + Number(r.xp), 0);
+  const note = `Recovery recalculated after a void: ${reason}`.slice(0, REASON_MAX);
+  for (const r of live) {
+    if (held <= target) break;
+    await query(
+      c,
+      `insert into progression_events (id, team_id, attempt_id, kind, reason, ref_event_id) values ($1, $2, $3, 'void', $4, $5)`,
+      [randomUUID(), teamId, attemptId, note, r.id],
+    );
+    held -= Number(r.xp);
+  }
+  if (held < target) {
+    await query(
+      c,
+      `insert into progression_events (id, team_id, attempt_id, kind, xp, reason) values ($1, $2, $3, 'recovery', $4, $5)`,
+      [randomUUID(), teamId, attemptId, target - held, note],
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -157,7 +197,7 @@ export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<Api
   const events = await query<{ id: string; attempt_id: string | null; kind: HistoryEvent['kind']; xp: number; traits: Record<string, number>; ability: string | null; reason: string | null; decision_id: string | null; ref_event_id: string | null; created_at: Date }>(
     db,
     `select id, attempt_id, kind, xp, traits, ability, reason, decision_id, ref_event_id, created_at from scoped_progression_events
-      where team_id = $1 order by created_at, array_position(array['decision','completion','focus','ability','bonus','adjustment','void'], kind), id`,
+      where team_id = $1 order by created_at, array_position(array['decision','completion','focus','ability','recovery','bonus','adjustment','void'], kind), id`,
     [teamId],
   );
   const unlocks = await query<{ week: number; reason: string | null; created_at: Date }>(

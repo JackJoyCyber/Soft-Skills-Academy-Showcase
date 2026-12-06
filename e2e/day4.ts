@@ -205,8 +205,17 @@ await page.getByTestId('history-decision').nth(d3Index).getByTestId('history-voi
 await fillReason(VOID_REASON);
 await wait(800);
 const afterVoid = await teamCard(1);
-check('voiding an approved decision removes exactly what it earned', afterVoid.progress!.xp === afterW1.progress!.xp - d3.xp, `${afterVoid.progress!.xp}`);
 const h1 = await history(1);
+// The void breaks the streak that won the earlier miss back, so its recovery entry is voided too.
+const w1Events = h1.attempts[0].events;
+const lostRecovery = w1Events
+  .filter((e) => e.kind === 'void' && e.reason?.startsWith('Recovery recalculated after a void'))
+  .reduce((n, e) => n + (w1Events.find((x) => x.id === e.refEventId && x.kind === 'recovery')?.xp ?? 0), 0);
+check(
+  'voiding an approved decision removes what it earned, and the step it no longer wins back',
+  lostRecovery === 30 && afterVoid.progress!.xp === afterW1.progress!.xp - d3.xp - lostRecovery,
+  `${afterW1.progress!.xp} → ${afterVoid.progress!.xp} (recovery −${lostRecovery})`,
+);
 check('history keeps the decision, struck through, with the void entry and reason', !!h1.attempts[0].decisions.find((d) => d.id === d3.id)?.voided && h1.attempts[0].events.some((e) => e.kind === 'void' && e.reason === VOID_REASON));
 check('the history table marks the voided decision', (await page.getByTestId('history-decision').nth(d3Index).getAttribute('data-voided')) === 'true');
 await page.getByTestId('history-panel').screenshot({ path: `${OUT}/03-history.png` });
@@ -243,7 +252,11 @@ await holdKey('Enter'); // approve as proposed, from the stage
 await page.locator('[data-testid="lesson-summary"][data-approved="true"]').waitFor();
 await wait(1500);
 const afterW2 = await teamCard(1);
-check('approving from the stage adds 110 XP for three strongest moves', afterW2.progress!.xp === beforeW2.progress!.xp + 110, `${beforeW2.progress!.xp} → ${afterW2.progress!.xp}`);
+check(
+  'approving from the stage adds 110 XP for three strongest moves, plus 30 for the step the streak wins back',
+  afterW2.progress!.xp === beforeW2.progress!.xp + 110 + 30,
+  `${beforeW2.progress!.xp} → ${afterW2.progress!.xp}`,
+);
 check('two approved lessons reach the Developing stage with both abilities', afterW2.progress!.stage === 2 && afterW2.progress!.stageName === 'Developing' && afterW2.progress!.abilities.join() === 'Timekeeper,Connector');
 check('the stage announces the new stage', (await page.getByTestId('level-up').innerText()).includes('Developing'));
 const h2 = await history(1);

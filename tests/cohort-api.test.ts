@@ -4,7 +4,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { call, resetDb, setupAndSignIn, sql, uuid } from './helpers.js';
 import { closePool } from '../server/db.js';
-import { resultsToCsv, resultsToHtml } from '../shared/results.js';
+import { csvCell, resultsToCsv, resultsToHtml } from '../shared/results.js';
 import type { AppState, BackupStatus, CohortResults, TeamLessonState } from '../shared/types.js';
 
 afterAll(closePool);
@@ -66,6 +66,7 @@ describe('finishing a group of teams', () => {
     expect(html).toContain('The Saturday Scramble');
     expect(html).toContain('Great debate about the queue');
     expect(html).toContain('waiting for approval');
+    expect(html).toContain('<td class="n"><span class="muted">pending</span></td>'); // team 2's XP is not shown as 0
     expect(html).not.toMatch(/<script/i);
     const csv = resultsToCsv(r).split('\r\n');
     expect(csv[0]).toMatch(/^Team,Character,Status,Level,XP,Stage,/);
@@ -78,6 +79,12 @@ describe('finishing a group of teams', () => {
     const r = await results();
     expect(resultsToHtml(r)).toContain('Team &lt;b&gt;&quot;Harbor&quot;, A&amp;B');
     expect(resultsToCsv(r)).toContain('"Team <b>""Harbor"", A&B"');
+    // A name that a spreadsheet would read as a formula is written as text.
+    expect((await call('PUT', '/api/teams/1/identity', { ...base, teamName: '=HYPERLINK("x")' }, cookie)).status).toBe(200);
+    expect(resultsToCsv(await results())).toContain(`"'=HYPERLINK(""x"")"`);
+    expect(csvCell('-5')).toBe("'-5");
+    expect(csvCell('@team')).toBe("'@team");
+    expect(csvCell(-5)).toBe('-5');
   });
 
   it('refuses results and a reset during a session', async () => {
@@ -96,6 +103,10 @@ describe('finishing a group of teams', () => {
     await start(3);
     await end();
     expect((await reset('keep')).body).toMatchObject({ error: 'export_first' });
+    expect((await download()).status).toBe(200);
+    // A restore brings back rows with old timestamps, so it needs a download after it too.
+    await sql(`insert into data_transfers (kind, rows, sha256) values ('restore', 1, '${'0'.repeat(64)}')`);
+    expect((await status()).resetReady).toBe(false);
     expect((await download()).status).toBe(200);
 
     // Rename a team and remove another (archived: it has history), then reset keeping the teams.

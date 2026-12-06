@@ -102,7 +102,7 @@ export async function teamLessonState(db: Db, teamId: number): Promise<TeamLesso
     `select e.kind, e.xp, e.traits, e.reason from scoped_progression_events e
       where e.attempt_id = $1 and e.kind in ('bonus', 'adjustment')
         and not exists (select 1 from scoped_progression_events v where v.kind = 'void' and v.ref_event_id = e.id)
-      order by e.created_at, array_position(array['decision','completion','focus','ability','bonus','adjustment','void'], e.kind)`,
+      order by e.created_at, array_position(array['decision','completion','focus','ability','recovery','bonus','adjustment','void'], e.kind)`,
     [attempt.id],
   );
   const decisions = await liveDecisions(db, attempt.id);

@@ -30,9 +30,11 @@ export function resultsFileName(r: CohortResults, ext: 'html' | 'csv'): string {
 // ---------------------------------------------------------------------------
 // CSV: one row per team
 // ---------------------------------------------------------------------------
-const csvCell = (v: string | number) => {
-  const s = String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+export const csvCell = (v: string | number) => {
+  let s = String(v);
+  // A team name starting with = + - @ (or a tab / return) would run as a formula in a spreadsheet.
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 export function resultsToCsv(r: CohortResults): string {
@@ -114,7 +116,7 @@ function lessonRows(t: ResultsTeam): string {
         })
         .join('');
       const awards = l.awards.map((a) => `<div class="small">${a.kind === 'bonus' ? 'Bonus' : 'Adjustment'} ${signed(a.xp)} XP: ${esc(a.reason)}</div>`).join('');
-      return `<tr><td class="n">${l.week}</td><td><b>${esc(l.title)}</b>${l.kind === 'replay' ? ' <span class="muted">(practice replay)</span>' : ''}<div class="small muted">${status}</div></td><td>${choices || '<span class="muted">No decisions</span>'}${awards}</td><td class="n">${l.status === 'abandoned' ? '—' : l.xp}</td></tr>`;
+      return `<tr><td class="n">${l.week}</td><td><b>${esc(l.title)}</b>${l.kind === 'replay' ? ' <span class="muted">(practice replay)</span>' : ''}<div class="small muted">${status}</div></td><td>${choices || '<span class="muted">No decisions</span>'}${awards}</td><td class="n">${l.status === 'abandoned' ? '—' : l.status === 'completed' && !l.approvedAt ? '<span class="muted">pending</span>' : l.status === 'active' ? '—' : l.xp}</td></tr>`;
     })
     .join('');
   return rows

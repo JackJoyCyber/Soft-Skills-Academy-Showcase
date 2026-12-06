@@ -146,6 +146,21 @@ describe('facilitator approval rules', () => {
     expect(approvalEntries(p, lesson, 'replay', decisions, null, null)).toEqual([]);
   });
 
+  it('pays nothing for a choice that does not earn, even if its snapshot carries older points', () => {
+    const lesson = { focusTraits: ['empathy'], ability: 'Connector' };
+    const decisions = [
+      { id: 'd1', xp: 30, traits: { empathy: 3 }, rating: 'strongest' },
+      { id: 'd2', xp: 20, traits: { empathy: 2, composure: 2 }, rating: 'almost' },
+      { id: 'd3', xp: 10, traits: { empathy: 1 }, rating: 'partly' },
+    ];
+    const entries = approvalEntries(p, lesson, 'original', decisions, null, null).filter((e) => e.kind === 'decision');
+    expect(entries.map((e) => [e.decisionId, e.xp, e.traits])).toEqual([
+      ['d1', 30, { empathy: 3 }],
+      ['d2', 0, {}],
+      ['d3', 0, {}],
+    ]);
+  });
+
   it('cancels a voided entry and keeps traits within 0–50', () => {
     const events = [
       { id: 'a', kind: 'decision' as const, xp: 30, traits: { empathy: 45 }, ability: null, refEventId: null },
