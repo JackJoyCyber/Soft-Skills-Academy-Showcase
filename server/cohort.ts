@@ -75,9 +75,9 @@ export async function buildResults(db: Db): Promise<CohortResults> {
     `select d.id, d.attempt_id, d.decision_key, d.choice_key, d.rating, d.xp, v.reason as void_reason
        from scoped_decisions d left join scoped_decision_voids v on v.decision_id = d.id order by d.created_at, d.id`,
   );
-  const events = await query<{ id: string; attempt_id: string | null; kind: string; xp: number; traits: Record<string, number>; reason: string | null; ref_event_id: string | null }>(
+  const events = await query<{ id: string; team_id: number; attempt_id: string | null; kind: string; xp: number; traits: Record<string, number>; reason: string | null; ref_event_id: string | null; created_at: Date }>(
     db,
-    'select id, attempt_id, kind, xp, traits, reason, ref_event_id from scoped_progression_events order by created_at, id',
+    'select id, team_id, attempt_id, kind, xp, traits, reason, ref_event_id, created_at from scoped_progression_events order by created_at, id',
   );
   const unlocks = await query<{ team_id: number; week: number; reason: string | null }>(db, 'select team_id, week, reason from scoped_lesson_unlocks order by week');
   const voidedEvents = new Set(events.filter((e) => e.kind === 'void' && e.ref_event_id).map((e) => e.ref_event_id as string));
@@ -131,6 +131,9 @@ export async function buildResults(db: Db): Promise<CohortResults> {
       sessions: sessions.filter((s) => Number(s.team_id) === id).length,
       lessons,
       openedEarly: unlocks.filter((u) => Number(u.team_id) === id).map((u) => ({ week: Number(u.week), reason: u.reason })),
+      corrections: events
+        .filter((e) => Number(e.team_id) === id && e.attempt_id === null && e.kind === 'adjustment')
+        .map((e) => ({ id: e.id, xp: e.xp, traits: e.traits, reason: e.reason ?? '', at: e.created_at.toISOString() })),
     });
   }
   return {

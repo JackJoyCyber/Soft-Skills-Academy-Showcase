@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getPool, query, tx, type Db } from './db.js';
+import { requireAuth } from './auth.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
 import { lessonFor, liveDecisions, lockAttempt, pendingRecoverySteps, requireSessionTeam, teamLessonState, uuid } from './lessons.js';
@@ -36,6 +37,9 @@ export async function approveAttempt(req: ApiRequest, attemptId: string): Promis
     const p = CONTENT.progression;
     const bonus = isEmptyAward(parsed.data.bonus) ? null : (parsed.data.bonus as Award);
     const adjustment = isEmptyAward(parsed.data.adjustment) ? null : (parsed.data.adjustment as Award);
+    if ((bonus || adjustment) && (await requireAuth(req)).role !== 'facilitator') {
+      throw new HttpError(403, 'facilitator_only', 'Only the facilitator can add a bonus or an adjustment. Approve as proposed, or leave it for the facilitator.');
+    }
     if (adjustment && attempt.kind === 'replay') throw new HttpError(400, 'invalid', 'A replay earns nothing to adjust; use a replay bonus instead.');
     for (const [kind, award] of [['bonus', bonus], ['adjustment', adjustment]] as const) {
       const problem = award && checkAward(p, kind, award);
@@ -139,6 +143,34 @@ export async function reconcileRecovery(c: Db, teamId: number, attemptId: string
       [randomUUID(), teamId, attemptId, target - held, note],
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Correction outside a lesson: a facilitator adjustment (same limits, reason required) at any time
+// during the team's session. An add-only ledger row with no lesson; a later correction undoes it.
+// ---------------------------------------------------------------------------
+const correctionSchema = z.object({ id: uuid, xp: awardSchema.shape.xp, traits: awardSchema.shape.traits, reason: reasonSchema });
+
+export async function addCorrection(req: ApiRequest, teamRaw: string): Promise<ApiResult> {
+  const teamId = parseTeamId(teamRaw);
+  const parsed = correctionSchema.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'Give the change and a short reason.');
+  const { id, xp, reason } = parsed.data;
+  const traits = Object.fromEntries(Object.entries(parsed.data.traits).filter(([, v]) => v !== 0));
+  const award: Award = { xp, traits, reason };
+  if (isEmptyAward(award)) throw new HttpError(400, 'invalid', 'The correction changes nothing. Enter XP or trait points.');
+  const problem = checkAward(CONTENT.progression, 'adjustment', award);
+  if (problem) throw new HttpError(400, 'invalid', problem.replace('The adjustment', 'The correction'));
+  return tx(async (c) => {
+    await requireSessionTeam(c, teamId);
+    await query(
+      c,
+      `insert into progression_events (id, team_id, attempt_id, kind, xp, traits, reason) values ($1, $2, null, 'adjustment', $3, $4, $5)
+       on conflict (id) do nothing`,
+      [id, teamId, xp, JSON.stringify(traits), reason],
+    );
+    return { status: 200, body: { ok: true } };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -258,6 +290,9 @@ export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<Api
       }),
     ),
     unlocks: unlocks.map((u) => ({ week: Number(u.week), reason: u.reason, at: u.created_at.toISOString() })),
+    corrections: events
+      .filter((e) => e.attempt_id === null && e.kind === 'adjustment')
+      .map((e) => ({ id: e.id, xp: e.xp, traits: e.traits, reason: e.reason ?? '', at: e.created_at.toISOString() })),
   };
   return { status: 200, body: history };
 }

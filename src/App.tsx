@@ -3,9 +3,17 @@ import { GuidePage } from './guide/GuidePage';
 import { Button } from './components/Dialog';
 import { AuthScreen } from './screens/AuthScreen';
 import { Shell } from './Shell';
+import { AudienceView } from './audience/AudienceView';
+import { AUDIENCE_HASH } from './audience/link';
 import { useStore } from './store';
 
 export function App() {
+  // The audience window draws the stage from the facilitator window; it never calls the server.
+  if (window.location.hash === AUDIENCE_HASH) return <AudienceView />;
+  return <FacilitatorApp />;
+}
+
+function FacilitatorApp() {
   const auth = useStore((s) => s.auth);
   const state = useStore((s) => s.state);
   const loadError = useStore((s) => s.loadError);

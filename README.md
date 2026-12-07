@@ -31,9 +31,16 @@ frazzled for a while when it doesn't.
 - **Facilitator Mode and Presentation Mode.** A private control panel (amber frame) with teaching
   notes, prompts, the answer key and private notes per step; a clean presentation stage with a
   hideable operator pill and keyboard shortcuts. A printable Facilitator Guide per lesson.
+- **Audience window.** Like a slide program's presenter view: a second window shows the stage only
+  (share it in the video call or put it on the room display) while the facilitator keeps the private
+  control panel open and usable. The two stay in step through the browser, and keys pressed in either
+  window work.
+- **Sign-in tools.** Change the passphrase, reset a forgotten one with the setup code, and an optional
+  second passphrase for a presenter who can run sessions and lessons but not change teams, data or
+  growth (the server enforces it).
 - **Approval and history.** Growth is only counted once the facilitator approves it, optionally with a
-  discussion bonus or a correction (each needs a private reason). History is add-only: corrections
-  are new entries, never edits.
+  discussion bonus or an adjustment (each needs a private reason); a correction can also be made
+  outside a lesson. History is add-only: corrections are new entries, never edits.
 - **Data you can trust.** Writes are queued in the browser and retried after a network drop without
   duplicates. One-click export of all data with per-table checksums, a restore that verifies every
   table or changes nothing, and a nightly backup job with an automatic restore check.
@@ -86,12 +93,12 @@ the `SETUP_CODE` once to choose a facilitator passphrase, and start a session fo
 ## Tests
 
 ```bash
-npm test                     # content check + 149 unit and API tests (needs TEST_DATABASE_URL, wiped by the tests)
-npx tsx e2e/day1.ts          # browser walkthroughs day1 … day7 (301 checks), on a fresh database with npm run local running
+npm test                     # content check + 155 unit and API tests (needs TEST_DATABASE_URL, wiped by the tests)
+npx tsx e2e/day1.ts          # browser walkthroughs day1 … day8 (344 checks), on a fresh database with npm run local running
 ```
 
 The walkthroughs drive a real Chromium through setup, sessions, both demo lessons, approval,
-export and restore, teams and finishing a group, including an axe accessibility scan.
+export and restore, teams, finishing a group, sign-in roles and the audience window, including an axe accessibility scan.
 
 ## Layout
 

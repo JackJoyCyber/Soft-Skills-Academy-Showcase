@@ -60,9 +60,15 @@ export interface AppState {
   contentVersion: string;
 }
 
+/** facilitator: everything. presenter: runs sessions and lessons (no teams, data, corrections or settings). */
+export type Role = 'facilitator' | 'presenter';
+
 export interface AuthStatus {
   setupRequired: boolean;
   signedIn: boolean;
+  role: Role | null;
+  /** Shown to the facilitator only: whether a presenter passphrase is set. */
+  presenterEnabled?: boolean;
   lockedUntil: string | null;
 }
 
@@ -163,6 +169,16 @@ export interface TeamHistory {
   teamId: number;
   attempts: HistoryAttempt[];
   unlocks: { week: number; reason: string | null; at: string }[];
+  /** Facilitator corrections outside a lesson (newest last). */
+  corrections: CorrectionRecord[];
+}
+
+export interface CorrectionRecord {
+  id: string;
+  xp: number;
+  traits: Partial<Record<Trait, number>>;
+  reason: string;
+  at: string;
 }
 
 // Day 5: exports, restores and nightly backups
@@ -224,6 +240,7 @@ export interface ResultsTeam {
   sessions: number;
   lessons: ResultsLesson[];
   openedEarly: { week: number; reason: string | null }[];
+  corrections: CorrectionRecord[];
 }
 export interface CohortResults {
   format: 'ssa-results';

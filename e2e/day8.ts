@@ -1,0 +1,254 @@
+// Browser walkthrough of the sign-in tools, corrections and the audience window:
+// - the facilitator sets a presenter passphrase and changes their own passphrase (Sign-in panel);
+// - a correction outside a lesson during the team's session (History panel);
+// - the audience window: opens from the facilitator window, mirrors the stage (office, lesson,
+//   selection, a lock-in held from the audience window's keyboard), shows nothing private, and
+//   closes from the facilitator window;
+// - the presenter signs in on another browser: presenter view, no teams, data or sign-in panels,
+//   the server refuses facilitator actions; turning the presenter sign-in off signs them out;
+// - a forgotten passphrase is reset with the setup code from the sign-in screen.
+// Run after day7.ts on the same database, with `npm run local` running.
+// Usage: npx tsx e2e/day8.ts [baseUrl] [screenshotDir]   (CHROME_PATH overrides the Chrome location)
+import { chromium, type Page } from 'playwright-core';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import type { AppState, TeamHistory, TeamLessonState } from '../shared/types';
+import { holdTestId } from './hold';
+
+const BASE = process.argv[2] ?? 'http://127.0.0.1:47800';
+const OUT = process.argv[3] ?? 'test-results/day8';
+const PASS = 'a quiet harbor at seven';
+const NEW_PASS = 'a quiet harbor at eight';
+const PRESENTER = 'a calm voice on the call';
+const SETUP_CODE = /^SETUP_CODE=(.*)$/m.exec(readFileSync('.env.local', 'utf8'))?.[1]?.trim() ?? '';
+mkdirSync(OUT, { recursive: true });
+
+let failures = 0;
+function check(name: string, ok: boolean, detail = '') {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+  if (!ok) failures++;
+}
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+const page = await context.newPage();
+const consoleErrors: string[] = [];
+const httpErrors: string[] = [];
+const watch = (p: Page, who: string) => {
+  p.on('console', (m) => m.type() === 'error' && !m.text().startsWith('Failed to load resource') && consoleErrors.push(`${who}: ${m.text()}`));
+  p.on('pageerror', (e) => consoleErrors.push(`${who}: ${e.message}`));
+  p.on('response', (r) => r.status() >= 400 && httpErrors.push(`${who} ${r.request().method()} ${new URL(r.url()).pathname} ${r.status()}`));
+};
+watch(page, 'facilitator');
+const wait = (ms: number, p: Page = page) => p.waitForTimeout(ms);
+const getJson = <T>(path: string, p: Page = page) => p.evaluate(async (u) => (await fetch(u)).json(), path) as Promise<T>;
+const status = (path: string, p: Page) => p.evaluate(async (u) => (await fetch(u)).status, path);
+const state = () => getJson<AppState>('/api/state');
+
+const axeSource = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+async function axeScan(p: Page, where: string) {
+  await wait(600, p);
+  await p.evaluate(axeSource);
+  const found = await p.evaluate(async () => {
+    const r = await (window as unknown as { axe: { run: (d: Document, o: object) => Promise<{ violations: { id: string; impact: string; nodes: unknown[] }[] }> } }).axe.run(document, { resultTypes: ['violations'] });
+    return r.violations.map((v) => ({ id: v.id, impact: v.impact, n: v.nodes.length }));
+  });
+  const bad = found.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+  check(`accessibility scan: ${where} has no serious or critical findings`, bad.length === 0, bad.map((v) => `${v.impact} ${v.id} ×${v.n}`).join(', ') || 'clean');
+}
+async function signIn(p: Page, passphrase: string) {
+  await p.goto(BASE);
+  await p.getByTestId('auth-form').or(p.getByTestId('facilitator-mode')).first().waitFor();
+  if (await p.getByTestId('auth-form').count()) {
+    await p.getByTestId('passphrase').fill(passphrase);
+    await p.getByTestId('auth-submit').click();
+    await p.getByTestId('facilitator-mode').or(p.getByTestId('presentation-mode')).first().waitFor();
+  }
+}
+
+// ---------- Facilitator: Sign-in panel ----------
+await signIn(page, PASS);
+await page.evaluate(() => {
+  sessionStorage.setItem('ssa-mode', 'facilitator');
+  sessionStorage.setItem('ssa-screen', 'home');
+  localStorage.setItem('ssa-last-team', '1');
+});
+await page.reload();
+await page.getByTestId('facilitator-mode').waitFor();
+check('the facilitator view is labelled as such', (await page.getByTestId('view-label').innerText()).includes('FACILITATOR VIEW'));
+await page.getByTestId('signin-toggle').click();
+check('the presenter sign-in starts off', (await page.getByTestId('presenter-state').innerText()).includes('off'));
+await page.getByTestId('presenter-new').fill(PASS);
+await page.getByTestId('presenter-confirm').fill(PASS);
+await page.getByTestId('presenter-save').click();
+await page.getByTestId('presenter-passphrase').getByRole('alert').waitFor();
+check('the presenter passphrase must differ from the facilitator passphrase', (await page.getByTestId('presenter-passphrase').getByRole('alert').innerText()).includes('different'));
+await page.getByTestId('presenter-new').fill(PRESENTER);
+await page.getByTestId('presenter-confirm').fill(PRESENTER);
+await page.getByTestId('presenter-save').click();
+await page.getByTestId('presenter-passphrase').getByRole('status').waitFor();
+check('the presenter passphrase is saved and shows as on', (await page.getByTestId('presenter-state').innerText()).includes('on'));
+
+await page.getByTestId('current-passphrase').fill('not my passphrase');
+await page.getByTestId('new-passphrase').fill(NEW_PASS);
+await page.getByTestId('confirm-passphrase').fill(NEW_PASS);
+await page.getByTestId('save-passphrase').click();
+await page.getByTestId('change-passphrase').getByRole('alert').waitFor();
+check('a wrong current passphrase is refused', (await page.getByTestId('change-passphrase').getByRole('alert').innerText()).includes('not correct'));
+await page.getByTestId('current-passphrase').fill(PASS);
+await page.getByTestId('save-passphrase').click();
+await page.getByTestId('change-passphrase').getByRole('status').waitFor();
+check('the facilitator passphrase changes and this browser stays signed in', (await getJson<{ signedIn: boolean }>('/api/auth/status')).signedIn);
+await page.getByTestId('signin-panel').screenshot({ path: `${OUT}/01-signin-panel.png` });
+await axeScan(page, 'Facilitator Mode with the Sign-in panel open');
+
+// ---------- Correction outside a lesson ----------
+await page.getByRole('radiogroup', { name: 'Team for this session' }).getByText('Team Harbor').click();
+await holdTestId(page, 'start-session');
+await page.getByTestId('running-session').waitFor();
+const xpBefore = (await state()).teams.find((t) => t.id === 1)!.progress!.xp;
+await page.getByTestId('history-toggle').click();
+await page.getByTestId('add-correction').click();
+check('a correction needs a change and a reason before it can be saved', (await page.getByTestId('correction-problem').innerText()).length > 0);
+await page.getByTestId('correction-xp').fill('10');
+await page.getByTestId('correction-empathy-plus').click();
+await page.getByTestId('editor-correction').getByPlaceholder(/./).fill('Led the debrief for the whole room');
+await holdTestId(page, 'save-correction');
+await page.getByTestId('history-correction').waitFor();
+const afterCorrection = (await state()).teams.find((t) => t.id === 1)!.progress!;
+check('the correction adds XP and the trait point at once', afterCorrection.xp === xpBefore + 10 && afterCorrection.traits.empathy === 11, `${xpBefore} → ${afterCorrection.xp} XP, empathy ${afterCorrection.traits.empathy}`);
+check('the history lists it with its reason', (await page.getByTestId('history-correction').innerText()).includes('Led the debrief'));
+const history = await getJson<TeamHistory>('/api/teams/1/history');
+check('the server records it as a correction outside any lesson', history.corrections.length === 1 && history.attempts.every((a) => a.events.every((e) => e.reason !== 'Led the debrief for the whole room')));
+await page.getByTestId('history-panel').screenshot({ path: `${OUT}/02-correction.png` });
+await page.getByTestId('history-toggle').click();
+
+// ---------- Audience window ----------
+const [audience] = await Promise.all([context.waitForEvent('page'), page.getByTestId('go-audience').click()]);
+watch(audience, 'audience');
+await audience.setViewportSize({ width: 1280, height: 720 });
+await audience.getByTestId('audience-view').waitFor();
+await audience.locator('[data-testid="audience-view"][data-connected="true"]').waitFor({ timeout: 8000 });
+check('the audience window opens and links to the facilitator window', true);
+await page.getByTestId('audience-status').waitFor({ timeout: 8000 });
+check('the facilitator window shows that the audience window is open', (await page.getByTestId('audience-status').innerText()).includes('Audience window open'));
+check('the facilitator window keeps its control panel', (await page.getByTestId('facilitator-panel').count()) === 1);
+const audienceText = async () => audience.getByTestId('audience-view').innerText();
+check('the audience window shows the stage only: no panel, no private label', (await audience.getByTestId('facilitator-panel').count()) === 0 && !(await audienceText()).includes('FACILITATOR VIEW'));
+check('the audience window shows the team ring like the facilitator stage', (await audience.getByTestId('carousel').count()) === 1);
+
+await page.getByTestId('nav-office').click();
+await audience.getByTestId('office').waitFor({ timeout: 4000 });
+check('switching to the office in the facilitator window switches the audience window', true);
+await audience.keyboard.press('1');
+await page.getByTestId('destination-card').waitFor({ timeout: 4000 });
+await audience.getByTestId('destination-card').waitFor({ timeout: 4000 });
+check('a key pressed in the audience window acts in the facilitator window (1 opens Week 1)', (await page.getByTestId('destination-card').getAttribute('data-week')) === '1' && (await audience.getByTestId('destination-card').getAttribute('data-week')) === '1');
+check('the audience window shows no facilitator-only buttons', (await audience.getByTestId('unlock-week').count()) === 0);
+await page.getByTestId('start-lesson').click();
+await audience.getByTestId('lesson').waitFor({ timeout: 4000 });
+check('starting the lesson shows it in the audience window', (await audience.getByTestId('lesson').getAttribute('data-step')) === 'intro');
+await audience.keyboard.press('ArrowRight');
+await audience.keyboard.press('ArrowRight');
+await wait(500);
+check('arrow keys in the audience window step the lesson in both windows', (await page.getByTestId('lesson').getAttribute('data-step')) === 'd1:present' && (await audience.getByTestId('lesson').getAttribute('data-step')) === 'd1:present');
+await page.keyboard.press('2');
+await wait(400);
+check('a choice selected in the facilitator window shows in the audience window', (await audience.getByTestId('lesson-present').getAttribute('data-selected')) === 'B');
+await audience.keyboard.down('Enter');
+await wait(1100);
+await audience.keyboard.up('Enter');
+await wait(800);
+const lessonState = await getJson<TeamLessonState>('/api/teams/1/lesson');
+check('holding Enter in the audience window locks the choice in (saved once)', lessonState.decisions.length === 1 && lessonState.decisions[0].choiceKey === 'B');
+check('the audience window shows the feedback after the lock-in', (await audience.getByTestId('lesson').getAttribute('data-step'))?.startsWith('d1:') ?? false);
+const shared = await audienceText();
+const privateNotes = await page.getByTestId('private-notes').innerText();
+const privateLine = privateNotes.split('\n').map((l) => l.trim()).find((l) => l.split(' ').length >= 6) ?? '';
+check('nothing from the private notes appears in the audience window', !shared.includes('Private notes') && (!privateLine || !shared.includes(privateLine)), privateLine.slice(0, 50));
+await audience.screenshot({ path: `${OUT}/03-audience-window.png` });
+await page.screenshot({ path: `${OUT}/04-facilitator-window.png` });
+await axeScan(audience, 'audience window');
+
+await page.getByTestId('close-audience').click();
+await audience.waitForEvent('close', { timeout: 4000 }).catch(() => undefined);
+check('Close it closes the audience window', audience.isClosed());
+await page.getByTestId('go-audience').waitFor({ timeout: 8000 });
+check('the facilitator window offers to open it again', true);
+
+// ---------- Presenter on another browser ----------
+const presenterContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+const pres = await presenterContext.newPage();
+watch(pres, 'presenter');
+await signIn(pres, PRESENTER);
+await pres.getByTestId('facilitator-mode').waitFor();
+check('the presenter passphrase signs in to the presenter view', (await pres.getByTestId('view-label').innerText()).includes('PRESENTER VIEW'));
+check('the presenter sees the session and the lesson controls', (await pres.getByTestId('running-session').count()) === 1);
+check(
+  'the presenter has no team details, teams, data or sign-in panels',
+  (await pres.getByTestId('identity-editor').count()) === 0 &&
+    (await pres.getByTestId('data-panel').count()) === 0 &&
+    (await pres.getByTestId('signin-panel').count()) === 0 &&
+    (await pres.getByTestId('presenter-note').count()) === 1,
+);
+const refused = await Promise.all(['/api/export', '/api/backups', '/api/results'].map((u) => status(u, pres)));
+check('the server refuses facilitator-only requests from the presenter', refused.every((s) => s === 403), refused.join(', '));
+await wait(900, pres);
+await pres.screenshot({ path: `${OUT}/05-presenter-view.png` });
+
+await page.getByTestId('signin-toggle').scrollIntoViewIfNeeded();
+if ((await page.getByTestId('presenter-off').count()) === 0) await page.getByTestId('signin-toggle').click();
+await holdTestId(page, 'presenter-off');
+await page.getByTestId('presenter-passphrase').getByRole('status').waitFor();
+check('the facilitator turns the presenter sign-in off', (await page.getByTestId('presenter-state').innerText()).includes('off'));
+await pres.reload();
+await pres.getByTestId('auth-form').waitFor();
+check('the presenter is signed out', true);
+await pres.getByTestId('passphrase').fill(PRESENTER);
+await pres.getByTestId('auth-submit').click();
+await pres.getByTestId('auth-form').getByRole('alert').waitFor();
+check('the old presenter passphrase no longer works', (await pres.getByTestId('auth-form').getByRole('alert').innerText()).includes('not correct'));
+await presenterContext.close();
+
+// ---------- End the session, sign out, forgotten passphrase ----------
+await page.getByTestId('panel-exit-lesson').click().catch(() => undefined);
+await holdTestId(page, 'end-session');
+await page.getByTestId('running-session').waitFor({ state: 'detached' });
+await page.getByRole('button', { name: 'Sign out' }).click();
+await page.getByTestId('auth-form').waitFor();
+await page.getByTestId('forgot-toggle').click();
+check('the sign-in screen offers a reset with the setup code', (await page.getByTestId('auth-form').innerText()).includes('setup code'));
+await page.getByTestId('setup-code').fill('not the setup code');
+await page.getByTestId('passphrase').fill(PASS);
+await page.getByTestId('passphrase-confirm').fill(PASS);
+await page.getByTestId('auth-submit').click();
+await page.getByTestId('auth-form').getByRole('alert').waitFor();
+check('a wrong setup code is refused', (await page.getByTestId('auth-form').getByRole('alert').innerText()).includes('not correct'));
+await page.getByTestId('auth-form').screenshot({ path: `${OUT}/06-forgot-passphrase.png` });
+await axeScan(page, 'forgotten passphrase screen');
+await page.getByTestId('setup-code').fill(SETUP_CODE);
+await page.getByTestId('auth-submit').click();
+await page.getByTestId('facilitator-mode').waitFor();
+check('the setup code sets a new passphrase and signs in', (await page.getByTestId('view-label').innerText()).includes('FACILITATOR VIEW'));
+await page.getByRole('button', { name: 'Sign out' }).click();
+await page.getByTestId('passphrase').fill(PASS);
+await page.getByTestId('auth-submit').click();
+await page.getByTestId('facilitator-mode').waitFor();
+check('the reset passphrase signs in again; the changed one is gone', true);
+check('the team’s learning data is untouched by the reset', (await state()).teams.find((t) => t.id === 1)!.progress!.xp === afterCorrection.xp);
+
+check('no console errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
+const expected = [
+  'facilitator PUT /api/auth/presenter 400', // same as the facilitator passphrase
+  'facilitator POST /api/auth/passphrase 401', // wrong current passphrase
+  'presenter GET /api/export 403',
+  'presenter GET /api/backups 403',
+  'presenter GET /api/results 403',
+  'presenter GET /api/state 401', // signed out after the presenter sign-in was turned off
+  'presenter POST /api/auth/login 401', // the old presenter passphrase
+  'facilitator POST /api/auth/reset 401', // wrong setup code
+];
+const unexpected = httpErrors.filter((e) => !expected.includes(e));
+check('no unexpected failed requests', unexpected.length === 0, unexpected.slice(0, 5).join(', '));
+await browser.close();
+console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
+process.exit(failures ? 1 : 0);

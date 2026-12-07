@@ -1,0 +1,140 @@
+// Sign-in tools and the presenter role: change and reset the facilitator passphrase, a presenter
+// passphrase with run-only rights (checked on the server), and corrections outside a lesson.
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { call, PASSPHRASE, resetDb, setupAndSignIn, sql, uuid } from './helpers.js';
+import { closePool } from '../server/db.js';
+import type { AuthStatus, CohortResults, TeamCard, TeamHistory, TeamLessonState } from '../shared/types.js';
+
+afterAll(closePool);
+
+const PRESENTER = 'a calm voice on the call';
+let fac: string;
+const cookieOf = (r: { setCookies?: string[] }) => r.setCookies![0].split(';')[0];
+const login = async (passphrase: string) => call('POST', '/api/auth/login', { passphrase });
+const status = async (cookie?: string) => (await call('GET', '/api/auth/status', undefined, cookie)).body as AuthStatus;
+
+async function presenterCookie() {
+  expect((await call('PUT', '/api/auth/presenter', { passphrase: PRESENTER }, fac)).status).toBe(200);
+  const r = await login(PRESENTER);
+  expect(r.status).toBe(200);
+  return cookieOf(r);
+}
+
+describe('facilitator passphrase', () => {
+  beforeEach(async () => {
+    await resetDb();
+    fac = await setupAndSignIn();
+  });
+
+  it('changes with the current passphrase, signs out every other browser, and keeps this one', async () => {
+    const other = cookieOf(await login(PASSPHRASE));
+    expect((await call('POST', '/api/auth/passphrase', { current: 'not the passphrase', passphrase: 'a brand new passphrase' }, fac)).body).toMatchObject({ error: 'wrong_passphrase' });
+    expect((await call('POST', '/api/auth/passphrase', { current: PASSPHRASE, passphrase: 'too short' }, fac)).status).toBe(400);
+    expect((await call('POST', '/api/auth/passphrase', { current: PASSPHRASE, passphrase: 'a brand new passphrase' }, fac)).status).toBe(200);
+    expect((await status(fac)).signedIn).toBe(true);
+    expect((await status(other)).signedIn).toBe(false);
+    expect((await login(PASSPHRASE)).status).toBe(401);
+    expect((await login('a brand new passphrase')).status).toBe(200);
+  });
+
+  it('resets with the setup code when forgotten: everyone is signed out, learning data stays', async () => {
+    await call('POST', '/api/session/start', { id: uuid(), teamId: 2 }, fac);
+    await call('POST', '/api/session/end', {}, fac);
+    expect((await call('POST', '/api/auth/reset', { setupCode: 'wrong code', passphrase: 'remembered at last ok' })).body).toMatchObject({ error: 'wrong_setup_code' });
+    const r = await call('POST', '/api/auth/reset', { setupCode: 'test-setup-code', passphrase: 'remembered at last ok' });
+    expect(r.status).toBe(200);
+    expect((await status(cookieOf(r))).role).toBe('facilitator');
+    expect((await status(fac)).signedIn).toBe(false);
+    expect((await login('remembered at last ok')).status).toBe(200);
+    expect((await sql('select count(*)::int as n from training_sessions'))[0].n).toBe(1);
+  });
+
+  it('counts wrong setup codes toward the sign-in lockout', async () => {
+    for (let i = 0; i < 8; i++) await call('POST', '/api/auth/reset', { setupCode: `nope ${i}`, passphrase: 'remembered at last ok' });
+    expect((await call('POST', '/api/auth/reset', { setupCode: 'test-setup-code', passphrase: 'remembered at last ok' })).status).toBe(429);
+  });
+});
+
+describe('presenter sign-in', () => {
+  beforeEach(async () => {
+    await resetDb();
+    fac = await setupAndSignIn();
+  });
+
+  it('is off until the facilitator sets it; it must differ from the facilitator passphrase', async () => {
+    expect((await login(PRESENTER)).status).toBe(401);
+    expect((await status(fac)).presenterEnabled).toBe(false);
+    expect((await call('PUT', '/api/auth/presenter', { passphrase: PASSPHRASE }, fac)).body).toMatchObject({ error: 'same_as_facilitator' });
+    const pres = await presenterCookie();
+    expect(await status(pres)).toMatchObject({ signedIn: true, role: 'presenter' });
+    expect((await status(pres)).presenterEnabled).toBeUndefined();
+    expect((await status(fac)).presenterEnabled).toBe(true);
+    // The presenter can't change sign-in settings.
+    expect((await call('PUT', '/api/auth/presenter', { passphrase: null }, pres)).body).toMatchObject({ error: 'facilitator_only' });
+    expect((await call('POST', '/api/auth/passphrase', { current: PRESENTER, passphrase: 'taking over the app now' }, pres)).status).toBe(403);
+    // Turning it off signs presenters out and refuses the old passphrase.
+    expect((await call('PUT', '/api/auth/presenter', { passphrase: null }, fac)).status).toBe(200);
+    expect((await status(pres)).signedIn).toBe(false);
+    expect((await login(PRESENTER)).status).toBe(401);
+  });
+
+  it('runs a session and a lesson, approves as proposed, but no bonus, voids, teams, data or corrections', async () => {
+    const pres = await presenterCookie();
+    expect((await call('GET', '/api/state', undefined, pres)).status).toBe(200);
+    expect((await call('POST', '/api/session/start', { id: uuid(), teamId: 1 }, pres)).status).toBe(200);
+    const begin = await call('POST', '/api/teams/1/attempts', { id: uuid(), week: 1, replay: false }, pres);
+    const attemptId = (begin.body as TeamLessonState).attempt!.id;
+    for (const [k, c] of [['d1', 'B'], ['d2', 'D'], ['d3', 'C']]) expect((await call('POST', `/api/attempts/${attemptId}/decisions`, { id: uuid(), decisionKey: k, choiceKey: c }, pres)).status).toBe(200);
+    expect((await call('POST', `/api/attempts/${attemptId}/complete`, {}, pres)).status).toBe(200);
+    const bonus = { bonus: { xp: 5, traits: {}, reason: 'Great debate' } };
+    expect((await call('POST', `/api/attempts/${attemptId}/approve`, bonus, pres)).body).toMatchObject({ error: 'facilitator_only' });
+    expect((await call('POST', `/api/attempts/${attemptId}/approve`, {}, pres)).status).toBe(200);
+    expect((await call('GET', '/api/teams/1/history', undefined, pres)).status).toBe(200);
+    const d1 = ((await call('GET', '/api/teams/1/history', undefined, pres)).body as TeamHistory).attempts[0].decisions[0];
+    const refused: [string, string, unknown][] = [
+      ['POST', `/api/decisions/${d1.id}/void`, { reason: 'Wrong pick' }],
+      ['POST', '/api/teams/1/unlocks', { week: 3, reason: 'Ahead of schedule' }],
+      ['POST', '/api/teams/1/corrections', { id: uuid(), xp: 5, traits: {}, reason: 'Missed bonus' }],
+      ['PUT', '/api/teams/2/identity', { teamName: 'Team Renamed', characterName: 'Avery' }],
+      ['POST', '/api/teams', { teamName: 'Team New', characterName: 'Maya', characterId: 'maya' }],
+      ['GET', '/api/export', undefined],
+      ['GET', '/api/backups', undefined],
+      ['GET', '/api/results', undefined],
+      ['POST', '/api/reset', { teams: 'keep' }],
+    ];
+    for (const [method, path, body] of refused) expect((await call(method, path, body, pres)).body, `${method} ${path}`).toMatchObject({ error: 'facilitator_only' });
+    expect((await call('POST', '/api/session/end', {}, pres)).status).toBe(200);
+  });
+});
+
+describe('correction outside a lesson', () => {
+  beforeEach(async () => {
+    await resetDb();
+    fac = await setupAndSignIn();
+  });
+
+  const team = async (id = 1) => ((await call('GET', `/api/teams/${id}`, undefined, fac)).body as { team: TeamCard }).team.progress!;
+
+  it('adds XP and trait points with a reason during the team session, once per request, within the adjustment limits', async () => {
+    const body = { id: uuid(), xp: 12, traits: { empathy: 2 }, reason: 'Ran the role-play again after the session' };
+    expect((await call('POST', '/api/teams/1/corrections', body, fac)).body).toMatchObject({ error: 'no_session' });
+    await call('POST', '/api/session/start', { id: uuid(), teamId: 1 }, fac);
+    expect((await call('POST', '/api/teams/2/corrections', { ...body, id: uuid() }, fac)).status).toBe(403); // not the session team
+    expect((await call('POST', '/api/teams/1/corrections', { ...body, reason: 'no' }, fac)).status).toBe(400);
+    expect((await call('POST', '/api/teams/1/corrections', { ...body, xp: 31 }, fac)).status).toBe(400);
+    expect((await call('POST', '/api/teams/1/corrections', { ...body, xp: 0, traits: {} }, fac)).status).toBe(400);
+    expect((await call('POST', '/api/teams/1/corrections', body, fac)).status).toBe(200);
+    expect((await call('POST', '/api/teams/1/corrections', body, fac)).status).toBe(200); // retried: written once
+    expect(await team()).toMatchObject({ xp: 12, traits: expect.objectContaining({ empathy: 12 }) });
+    expect((await call('POST', '/api/teams/1/corrections', { id: uuid(), xp: -12, traits: { empathy: -2 }, reason: 'Undo: entered on the wrong team' }, fac)).status).toBe(200);
+    expect(await team()).toMatchObject({ xp: 0, traits: expect.objectContaining({ empathy: 10 }) });
+    const h = (await call('GET', '/api/teams/1/history', undefined, fac)).body as TeamHistory;
+    expect(h.corrections.map((c) => [c.xp, c.reason])).toEqual([
+      [12, 'Ran the role-play again after the session'],
+      [-12, 'Undo: entered on the wrong team'],
+    ]);
+    await call('POST', '/api/session/end', {}, fac);
+    const results = (await call('GET', '/api/results', undefined, fac)).body as CohortResults;
+    expect(results.teams.find((t) => t.id === 1)!.corrections).toHaveLength(2);
+  });
+});

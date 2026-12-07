@@ -4,7 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { HoldButton } from '../components/HoldButton';
 import { CONTENT_VERSION } from '../lib/content';
-import { useStore } from '../store';
+import { useIsFacilitator, useStore } from '../store';
 import { lessonStatus, runAction } from '../lesson/controls';
 import { UNDO_MS, useLesson } from '../lesson/store';
 import { RATING_COLOR, ratingLabel } from '../lesson/LessonScreen';
@@ -26,6 +26,7 @@ export function LessonPanel() {
   const l = useLesson();
   const setScreen = useStore((s) => s.setScreen);
   const [dialog, setDialog] = useState<'void' | 'abandon' | null>(null);
+  const isFacilitator = useIsFacilitator();
   // Re-draw when the 5-second undo window closes (Undo gives way to Void).
   const [, redraw] = useState(0);
   useEffect(() => {
@@ -109,7 +110,7 @@ export function LessonPanel() {
           </HoldButton>
         )}
         {progress.step === 'summary' && <ApprovalForm />}
-        {(st.phase === 'feedback' || st.phase === 'debrief') && st.locked && !st.canUndo && attempt.status === 'active' && (
+        {isFacilitator && (st.phase === 'feedback' || st.phase === 'debrief') && st.locked && !st.canUndo && attempt.status === 'active' && (
           <button type="button" className="focus-ring w-full rounded-lg px-2 py-1 text-left text-xs text-ink-faint hover:bg-white/10 hover:text-ink" onClick={() => setDialog('void')} data-testid="panel-void">
             Void this decision (with a reason) so it can be locked in again…
           </button>
@@ -134,7 +135,7 @@ export function LessonPanel() {
           {attempt.kind === 'replay' && ' · replay (practice)'}
         </span>
         <span className="flex gap-1">
-          {!attempt.approvedAt && (
+          {isFacilitator && !attempt.approvedAt && (
             <button type="button" className="focus-ring rounded-lg px-2 py-1 hover:bg-white/10 hover:text-ink" onClick={() => setDialog('abandon')} data-testid="panel-abandon">
               Abandon…
             </button>

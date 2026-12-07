@@ -9,6 +9,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—');
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+const traitText = (t: Partial<Record<string, number>>) => Object.entries(t).filter(([, v]) => v).map(([k, v]) => `, ${signed(v as number)} ${cap(k)}`).join('');
 
 /** The lesson that counts for a week: the completed original if there is one. */
 function originals(t: ResultsTeam): ResultsLesson[] {
@@ -53,6 +54,7 @@ export function resultsToCsv(r: CohortResults): string {
     'Decisions',
     ...TRAITS.map(cap),
     'Sessions',
+    'Corrections (XP)',
   ];
   const rows = r.teams.map((t) => {
     const s = strongestShare(t);
@@ -71,6 +73,7 @@ export function resultsToCsv(r: CohortResults): string {
       s.total,
       ...TRAITS.map((k) => t.progress.traits[k]),
       t.sessions,
+      t.corrections.reduce((n, c) => n + c.xp, 0),
     ];
   });
   return [head, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
@@ -145,6 +148,7 @@ ${t.removedAt ? `<p class="note">Removed from the ring on ${day(t.removedAt)}; i
 <p class="small muted">Every trait starts at 10.</p>
 <h3>Lessons</h3>
 ${lessonRows(t)}
+${t.corrections.length ? `<h3>Corrections</h3>${t.corrections.map((c) => `<div class="small">${day(c.at)}: ${signed(c.xp)} XP${traitText(c.traits)}: ${esc(c.reason)}</div>`).join('')}` : ''}
 ${t.openedEarly.length ? `<p class="small muted">Opened early: ${t.openedEarly.map((u) => `week ${u.week}${u.reason ? ` (${esc(u.reason)})` : ''}`).join('; ')}</p>` : ''}
 </section>`;
 }

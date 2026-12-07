@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { z } from 'zod';
 import { getPool, query } from './db.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
-import type { AuthStatus } from '../shared/types.js';
+import type { AuthStatus, Role } from '../shared/types.js';
 
 const scrypt = promisify(scryptCb) as (p: string, s: Buffer, len: number, o: object) => Promise<Buffer>;
 
@@ -69,63 +69,90 @@ async function recordFailure() {
   await query(db, `delete from login_failures where at < now() - interval '1 day'`);
 }
 
-async function startAuthSession(req: ApiRequest): Promise<string> {
+async function startAuthSession(req: ApiRequest, role: Role = 'facilitator'): Promise<string> {
   const id = randomUUID();
-  await query(getPool(), `insert into auth_sessions (id, expires_at) values ($1, now() + interval '${SESSION_HOURS} hours')`, [id]);
+  await query(getPool(), `insert into auth_sessions (id, expires_at, role) values ($1, now() + interval '${SESSION_HOURS} hours', $2)`, [id, role]);
   await query(getPool(), `delete from auth_sessions where expires_at < now() - interval '7 days'`);
   return cookieFor(req, `${id}.${sign(id)}`, SESSION_HOURS * 3600);
 }
 
-/** Returns the auth session id, or throws 401. */
-export async function requireAuth(req: ApiRequest): Promise<string> {
+export interface AuthSession {
+  id: string;
+  role: Role;
+}
+
+/** Returns the signed-in session (id and role), or throws 401. */
+export async function requireAuth(req: ApiRequest): Promise<AuthSession> {
   const raw = req.cookies[COOKIE];
   if (!raw) throw new HttpError(401, 'signed_out', 'Please sign in.');
   const [id, sig] = raw.split('.');
   if (!id || !sig || !safeEqualText(sig, sign(id))) throw new HttpError(401, 'signed_out', 'Please sign in.');
-  const rows = await query(getPool(), 'select 1 from auth_sessions where id = $1 and revoked_at is null and expires_at > now()', [id]);
+  const rows = await query<{ role: Role }>(getPool(), 'select role from auth_sessions where id = $1 and revoked_at is null and expires_at > now()', [id]);
   if (!rows.length) throw new HttpError(401, 'signed_out', 'Your sign-in has expired. Please sign in again.');
-  return id;
+  return { id, role: rows[0].role };
 }
 
-export async function checkPassphraseOrThrow(passphrase: unknown) {
-  const p = z.string().min(1).max(200).safeParse(passphrase);
+/** Facilitator-only actions (teams, data, corrections, sign-in settings). */
+export async function requireFacilitator(req: ApiRequest): Promise<AuthSession> {
+  const s = await requireAuth(req);
+  if (s.role !== 'facilitator') throw new HttpError(403, 'facilitator_only', 'Only the facilitator can do this. The presenter sign-in runs sessions and lessons.');
+  return s;
+}
+
+const passphraseText = z.string().min(1).max(200);
+const newPassphrase = z.string().min(12).max(200);
+
+/** Checks a passphrase against the facilitator's, then the presenter's, counting failures toward the lockout. */
+async function roleForPassphrase(passphrase: unknown): Promise<Role> {
+  const p = passphraseText.safeParse(passphrase);
   const until = await lockedUntil();
   if (until) throw new HttpError(429, 'locked', `Too many attempts. Try again after ${until.toLocaleTimeString('en-US')}.`);
-  const rows = await query<{ passphrase_hash: string }>(getPool(), 'select passphrase_hash from facilitator where id = 1');
+  const rows = await query<{ passphrase_hash: string; presenter_hash: string | null }>(getPool(), 'select passphrase_hash, presenter_hash from facilitator where id = 1');
   if (!rows.length) throw new HttpError(409, 'setup_required', 'Set up the facilitator passphrase first.');
-  if (!p.success || !(await verifyPassphrase(p.data, rows[0].passphrase_hash))) {
+  if (p.success) {
+    if (await verifyPassphrase(p.data, rows[0].passphrase_hash)) return 'facilitator';
+    if (rows[0].presenter_hash && (await verifyPassphrase(p.data, rows[0].presenter_hash))) return 'presenter';
+  }
+  await recordFailure();
+  throw new HttpError(401, 'wrong_passphrase', 'That passphrase is not correct.');
+}
+
+async function checkSetupCode(code: unknown) {
+  const expected = process.env.SETUP_CODE;
+  if (!expected || expected.length < 8) throw new HttpError(503, 'setup_disabled', 'SETUP_CODE is not configured on the server.');
+  const until = await lockedUntil();
+  if (until) throw new HttpError(429, 'locked', `Too many attempts. Try again after ${until.toLocaleTimeString('en-US')}.`);
+  if (typeof code !== 'string' || !safeEqualText(code, expected)) {
     await recordFailure();
-    throw new HttpError(401, 'wrong_passphrase', 'That passphrase is not correct.');
+    throw new HttpError(401, 'wrong_setup_code', 'That setup code is not correct.');
   }
 }
 
 export async function authStatus(req: ApiRequest): Promise<ApiResult> {
-  const fac = await query(getPool(), 'select 1 from facilitator where id = 1');
-  let signedIn = false;
+  const fac = await query<{ presenter: boolean }>(getPool(), 'select presenter_hash is not null as presenter from facilitator where id = 1');
+  let role: Role | null = null;
   try {
-    await requireAuth(req);
-    signedIn = true;
+    role = (await requireAuth(req)).role;
   } catch {
-    signedIn = false;
+    role = null;
   }
   const until = await lockedUntil();
-  const body: AuthStatus = { setupRequired: fac.length === 0, signedIn, lockedUntil: until ? until.toISOString() : null };
+  const body: AuthStatus = {
+    setupRequired: fac.length === 0,
+    signedIn: role !== null,
+    role,
+    presenterEnabled: role === 'facilitator' ? !!fac[0]?.presenter : undefined,
+    lockedUntil: until ? until.toISOString() : null,
+  };
   return { status: 200, body };
 }
 
-const setupSchema = z.object({ setupCode: z.string().min(1).max(200), passphrase: z.string().min(12).max(200) });
+const setupSchema = z.object({ setupCode: z.string().min(1).max(200), passphrase: newPassphrase });
 
 export async function setup(req: ApiRequest): Promise<ApiResult> {
-  const code = process.env.SETUP_CODE;
-  if (!code || code.length < 8) throw new HttpError(503, 'setup_disabled', 'SETUP_CODE is not configured on the server.');
   const parsed = setupSchema.safeParse(req.body);
   if (!parsed.success) throw new HttpError(400, 'invalid', 'The passphrase must be at least 12 characters.');
-  const until = await lockedUntil();
-  if (until) throw new HttpError(429, 'locked', 'Too many attempts. Try again later.');
-  if (!safeEqualText(parsed.data.setupCode, code)) {
-    await recordFailure();
-    throw new HttpError(401, 'wrong_setup_code', 'That setup code is not correct.');
-  }
+  await checkSetupCode(parsed.data.setupCode);
   const hash = await hashPassphrase(parsed.data.passphrase);
   const inserted = await query(getPool(), 'insert into facilitator (id, passphrase_hash) values (1, $1) on conflict (id) do nothing returning id', [hash]);
   if (!inserted.length) throw new HttpError(409, 'already_set_up', 'A facilitator passphrase already exists.');
@@ -134,8 +161,8 @@ export async function setup(req: ApiRequest): Promise<ApiResult> {
 
 export async function login(req: ApiRequest): Promise<ApiResult> {
   const body = (req.body ?? {}) as { passphrase?: unknown };
-  await checkPassphraseOrThrow(body.passphrase);
-  return { status: 200, body: { ok: true }, setCookies: [await startAuthSession(req)] };
+  const role = await roleForPassphrase(body.passphrase);
+  return { status: 200, body: { ok: true, role }, setCookies: [await startAuthSession(req, role)] };
 }
 
 export async function logout(req: ApiRequest): Promise<ApiResult> {
@@ -143,4 +170,55 @@ export async function logout(req: ApiRequest): Promise<ApiResult> {
   const id = raw?.split('.')[0];
   if (id) await query(getPool(), 'update auth_sessions set revoked_at = now() where id = $1', [id]).catch(() => undefined);
   return { status: 200, body: { ok: true }, setCookies: [cookieFor(req, '', 0)] };
+}
+
+/** Forgotten passphrase: the setup code (from the server settings) sets a new one. Every browser is signed out. */
+export async function resetPassphrase(req: ApiRequest): Promise<ApiResult> {
+  const parsed = setupSchema.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'The passphrase must be at least 12 characters.');
+  await checkSetupCode(parsed.data.setupCode);
+  const fac = await query<{ presenter_hash: string | null }>(getPool(), 'select presenter_hash from facilitator where id = 1');
+  if (!fac.length) throw new HttpError(409, 'setup_required', 'Set up the facilitator passphrase first.');
+  if (fac[0].presenter_hash && (await verifyPassphrase(parsed.data.passphrase, fac[0].presenter_hash))) {
+    throw new HttpError(400, 'same_as_presenter', 'Choose a passphrase different from the presenter passphrase.');
+  }
+  const hash = await hashPassphrase(parsed.data.passphrase);
+  await query(getPool(), 'update facilitator set passphrase_hash = $1, updated_at = now() where id = 1', [hash]);
+  await query(getPool(), 'update auth_sessions set revoked_at = now() where revoked_at is null');
+  return { status: 200, body: { ok: true }, setCookies: [await startAuthSession(req)] };
+}
+
+/** Change the facilitator passphrase (needs the current one). Every other browser is signed out. */
+export async function changePassphrase(req: ApiRequest): Promise<ApiResult> {
+  const me = await requireFacilitator(req);
+  const parsed = z.object({ current: passphraseText, passphrase: newPassphrase }).safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'The new passphrase must be at least 12 characters.');
+  if ((await roleForPassphrase(parsed.data.current)) !== 'facilitator') {
+    await recordFailure();
+    throw new HttpError(401, 'wrong_passphrase', 'The current passphrase is not correct.');
+  }
+  const fac = await query<{ presenter_hash: string | null }>(getPool(), 'select presenter_hash from facilitator where id = 1');
+  if (fac[0]?.presenter_hash && (await verifyPassphrase(parsed.data.passphrase, fac[0].presenter_hash))) {
+    throw new HttpError(400, 'same_as_presenter', 'Choose a passphrase different from the presenter passphrase.');
+  }
+  await query(getPool(), 'update facilitator set passphrase_hash = $1, updated_at = now() where id = 1', [await hashPassphrase(parsed.data.passphrase)]);
+  await query(getPool(), 'update auth_sessions set revoked_at = now() where revoked_at is null and id <> $1', [me.id]);
+  return { status: 200, body: { ok: true } };
+}
+
+/** Set or change the presenter passphrase, or turn it off (passphrase null). Presenters are signed out. */
+export async function setPresenter(req: ApiRequest): Promise<ApiResult> {
+  await requireFacilitator(req);
+  const parsed = z.object({ passphrase: newPassphrase.nullable() }).safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'The presenter passphrase must be at least 12 characters.');
+  const next = parsed.data.passphrase;
+  if (next !== null) {
+    const fac = await query<{ passphrase_hash: string }>(getPool(), 'select passphrase_hash from facilitator where id = 1');
+    if (await verifyPassphrase(next, fac[0].passphrase_hash)) {
+      throw new HttpError(400, 'same_as_facilitator', 'The presenter passphrase must be different from the facilitator passphrase.');
+    }
+  }
+  await query(getPool(), 'update facilitator set presenter_hash = $1, updated_at = now() where id = 1', [next === null ? null : await hashPassphrase(next)]);
+  await query(getPool(), `update auth_sessions set revoked_at = now() where revoked_at is null and role = 'presenter'`);
+  return { status: 200, body: { ok: true, presenterEnabled: next !== null } };
 }

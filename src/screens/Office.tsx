@@ -53,7 +53,9 @@ export function OfficeView({ team, focusWeek, onFocus, onBack, onlyWeeks }: View
   const upNext = nextWeek(weeks, progress);
   const upNextWeek = weeks.find((w) => w.week === upNext);
   // Hovering a hotspot or an index row highlights the destination in both places.
-  const [hover, setHover] = useState<number | null>(null);
+  // Kept in the store so an audience window shows the same highlight.
+  const hover = useStore((s) => s.officeHover);
+  const setHover = useStore((s) => s.setOfficeHover);
   const hoverWeek = hover ? weeks.find((w) => w.week === hover) : null;
   const highlight = focusLoc ?? (hoverWeek ? locationOf(hoverWeek) : null);
 
@@ -258,7 +260,7 @@ function WeekIndex({ weeks, team, accent, focusWeek, hoverWeek, onHover, onFocus
 /** Start, resume or review the week's lesson from its destination card (only for the team in session). */
 function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status: DestinationStatus; team: TeamCard; accent: string }) {
   const setScreen = useStore((s) => s.setScreen);
-  const facilitator = useStore((s) => s.mode === 'facilitator');
+  const facilitator = useStore((s) => s.mode === 'facilitator' && s.auth?.role !== 'presenter');
   const refreshState = useStore((s) => s.refreshState);
   const attempt = useLesson((s) => s.attempt);
   const loadedTeam = useLesson((s) => s.teamId);

@@ -46,6 +46,8 @@ interface Store {
   confirmFacilitatorOpen: boolean;
   /** Office destination in focus (week number), or null for the whole office. */
   officeWeek: number | null;
+  /** Office destination under the pointer (highlighted on the floor and in the index). */
+  officeHover: number | null;
   /** Style frame panel shown (0-2). */
   styleFrame: number;
   refreshAuth: () => Promise<void>;
@@ -55,10 +57,14 @@ interface Store {
   setScreen: (s: Screen) => void;
   setOfficeWeek: (week: number | null) => void;
   setStyleFrame: (i: number) => void;
+  setOfficeHover: (week: number | null) => void;
   selectTeam: (id: number) => void;
   toggleControls: () => void;
   setConfirmFacilitatorOpen: (open: boolean) => void;
 }
+
+/** The presenter sign-in runs sessions and lessons; teams, data, corrections and settings are the facilitator's. */
+export const useIsFacilitator = () => useStore((s) => s.auth?.role !== 'presenter');
 
 export const useStore = create<Store>((set, get) => ({
   auth: null,
@@ -70,6 +76,7 @@ export const useStore = create<Store>((set, get) => ({
   controlsHidden: false,
   confirmFacilitatorOpen: false,
   officeWeek: null,
+  officeHover: null,
   styleFrame: 0,
 
   refreshAuth: async () => {
@@ -112,10 +119,11 @@ export const useStore = create<Store>((set, get) => ({
     } catch {
       /* ignore */
     }
-    set({ screen, officeWeek: screen === 'office' ? get().officeWeek : null });
+    set({ screen, officeWeek: screen === 'office' ? get().officeWeek : null, officeHover: null });
   },
   setOfficeWeek: (officeWeek) => set({ officeWeek }),
   setStyleFrame: (i) => set({ styleFrame: ((i % 3) + 3) % 3 }),
+  setOfficeHover: (officeHover) => set({ officeHover }),
   selectTeam: (id) => {
     try {
       localStorage.setItem(TEAM_KEY, String(id));

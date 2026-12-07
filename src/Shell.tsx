@@ -14,8 +14,14 @@ import { StyleFrame } from './screens/StyleFrame';
 import { LessonScreen } from './lesson/LessonScreen';
 import { cancelHold, handleLessonKey, handleLessonKeyUp } from './lesson/controls';
 import { useStore } from './store';
+import { closeAudienceWindow, openAudienceWindow, startStageBroadcast, useAudienceOpen, type KeyMessage } from './audience/link';
 
-function StageContent() {
+/** Keys pressed in the audience window act here, as if pressed in this window. */
+function replayKey(m: KeyMessage) {
+  window.dispatchEvent(new KeyboardEvent(m.phase === 'down' ? 'keydown' : 'keyup', { key: m.key, code: m.code, shiftKey: m.shiftKey, repeat: m.repeat, cancelable: true }));
+}
+
+export function StageContent() {
   const screen = useStore((s) => s.screen);
   // Keyed so each screen change fades in.
   return (
@@ -71,6 +77,7 @@ export function Shell() {
   const sessionRunning = useStore((s) => !!s.state?.session);
   const setScreen = useStore((s) => s.setScreen);
   const idle = useIdle(3000);
+  const role = useStore((s) => s.auth?.role);
 
   // The style frame is a review tool for between sessions.
   useEffect(() => {
@@ -110,6 +117,10 @@ export function Shell() {
       window.removeEventListener('blur', onBlur);
     };
   }, [toggleControls]);
+
+  // Send the stage to an audience window, if one is open.
+  useEffect(() => startStageBroadcast(replayKey), []);
+  const audienceOpen = useAudienceOpen();
 
   // Pick up changes after the laptop wakes or the connection returns.
   useEffect(() => {
@@ -154,15 +165,43 @@ export function Shell() {
   return (
     <div className="flex h-full flex-col border-[6px] border-amber bg-night" data-testid="facilitator-mode">
       <div className="flex items-center justify-between bg-amber px-4 py-1.5 text-[#1a1404]">
-        <span className="text-sm font-extrabold tracking-[0.18em]">FACILITATOR VIEW · PRIVATE</span>
-        <button
-          type="button"
-          className="focus-ring rounded-lg bg-[#1a1404] px-3 py-1 text-sm font-semibold text-[#ffd27a] hover:bg-black"
-          onClick={() => setMode('presentation')}
-          data-testid="go-presentation"
-        >
-          Start presenting ▸
-        </button>
+        <span className="text-sm font-extrabold tracking-[0.18em]" data-testid="view-label">{role === 'presenter' ? 'PRESENTER VIEW · PRIVATE' : 'FACILITATOR VIEW · PRIVATE'}</span>
+        <span className="flex items-center gap-2">
+          {audienceOpen ? (
+            <>
+              <span className="text-sm font-semibold" data-testid="audience-status">
+                ● Audience window open: share that window
+              </span>
+              <button
+                type="button"
+                className="focus-ring rounded-lg px-3 py-1 text-sm font-semibold hover:bg-black/10"
+                onClick={() => closeAudienceWindow()}
+                data-testid="close-audience"
+              >
+                Close it
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="focus-ring rounded-lg bg-[#1a1404] px-3 py-1 text-sm font-semibold text-[#ffd27a] hover:bg-black"
+              onClick={() => openAudienceWindow()}
+              title="Opens the stage in its own window for the audience; this window keeps the controls"
+              data-testid="go-audience"
+            >
+              Open audience window ▸
+            </button>
+          )}
+          <button
+            type="button"
+            className="focus-ring rounded-lg px-3 py-1 text-sm font-semibold hover:bg-black/10"
+            onClick={() => setMode('presentation')}
+            title="Shows only the stage in this window"
+            data-testid="go-presentation"
+          >
+            Present in this window
+          </button>
+        </span>
       </div>
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 p-4">

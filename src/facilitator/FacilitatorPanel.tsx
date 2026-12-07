@@ -7,18 +7,20 @@ import { Button } from '../components/Dialog';
 import { HoldButton } from '../components/HoldButton';
 import { SaveIndicator } from '../components/SaveIndicator';
 import { CONTENT_VERSION, PALETTE, paletteHex } from '../lib/content';
-import { useStore } from '../store';
+import { useIsFacilitator, useStore } from '../store';
 import type { AppState, TeamCard } from '../../shared/types';
 import { LessonPanel } from './LessonPanel';
 import { HistoryPanel } from './HistoryPanel';
 import { DataPanel, useExportPrompt } from './DataPanel';
 import { LookPicker, TeamsPanel } from './TeamsPanel';
+import { SignInPanel } from './SignInPanel';
 
 export function FacilitatorPanel() {
   const state = useStore((s) => s.state)!;
   const session = state.session;
   const sessionTeam = session ? state.teams.find((t) => t.id === session.teamId) : null;
   const screen = useStore((s) => s.screen);
+  const isFacilitator = useIsFacilitator();
 
   return (
     <div className="flex h-full flex-col gap-5 overflow-y-auto p-5" data-testid="facilitator-panel">
@@ -36,11 +38,21 @@ export function FacilitatorPanel() {
 
       <TeamHistory />
 
-      <IdentityEditor disabled={!!session} />
+      {isFacilitator ? (
+        <>
+          <IdentityEditor disabled={!!session} />
 
-      <TeamsPanel disabled={!!session} />
+          <TeamsPanel disabled={!!session} />
 
-      <DataPanel />
+          <DataPanel />
+
+          <SignInPanel />
+        </>
+      ) : (
+        <p className="rounded-2xl border border-white/10 bg-night-2 p-5 text-sm text-ink-soft" data-testid="presenter-note">
+          Signed in as <b className="text-ink">presenter</b>: run sessions and lessons. Team changes, data, bonuses, adjustments, voids and corrections are the facilitator's.
+        </p>
+      )}
 
       <section className="rounded-2xl border border-white/10 bg-night-2 p-5 text-sm text-ink-soft">
         <h2 className="text-lg font-bold text-ink">Shortcuts</h2>

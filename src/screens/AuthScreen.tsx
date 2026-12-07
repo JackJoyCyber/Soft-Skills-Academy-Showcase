@@ -1,4 +1,5 @@
-// First-time setup (needs the server's setup code) and facilitator sign-in.
+// First-time setup and a forgotten passphrase (both need the server's setup code), and sign-in with
+// the facilitator or the presenter passphrase.
 import { useState, type FormEvent } from 'react';
 import { api, ApiError } from '../api/client';
 import { Button } from '../components/Dialog';
@@ -8,7 +9,8 @@ export function AuthScreen() {
   const auth = useStore((s) => s.auth)!;
   const refreshAuth = useStore((s) => s.refreshAuth);
   const refreshState = useStore((s) => s.refreshState);
-  const setup = auth.setupRequired;
+  const [forgot, setForgot] = useState(false);
+  const setup = auth.setupRequired || forgot;
   const [setupCode, setSetupCode] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -24,7 +26,8 @@ export function AuthScreen() {
     }
     setBusy(true);
     try {
-      if (setup) await api('POST', '/api/auth/setup', { setupCode, passphrase });
+      if (forgot) await api('POST', '/api/auth/reset', { setupCode, passphrase });
+      else if (setup) await api('POST', '/api/auth/setup', { setupCode, passphrase });
       else await api('POST', '/api/auth/login', { passphrase });
       setPassphrase('');
       setConfirm('');
@@ -43,18 +46,20 @@ export function AuthScreen() {
   return (
     <div className="stage-bg flex min-h-full items-center justify-center p-6">
       <form onSubmit={submit} className="glass w-full max-w-md rounded-3xl p-8" data-testid="auth-form">
-        <div className="text-sm font-semibold uppercase tracking-[0.16em] text-amber">Facilitator</div>
+        <div className="text-sm font-semibold uppercase tracking-[0.16em] text-amber">{forgot ? 'Forgotten passphrase' : 'Facilitator'}</div>
         <h1 className="mt-1 text-3xl font-extrabold text-ink">Soft Skills Academy</h1>
         <p className="mt-2 text-ink-soft">
-          {setup
-            ? 'First-time setup. Enter the setup code configured on the server, then choose the facilitator passphrase.'
-            : 'Sign in with the facilitator passphrase.'}
+          {forgot
+            ? 'Enter the setup code (Vercel → this project → Settings → Environment Variables), then choose a new facilitator passphrase. Every browser is signed out; learning data is untouched.'
+            : setup
+              ? 'First-time setup. Enter the setup code configured on the server, then choose the facilitator passphrase.'
+              : 'Sign in with the facilitator passphrase, or the presenter passphrase if you were given one.'}
         </p>
 
         {setup && (
           <label className="mt-6 block text-sm font-semibold text-ink-soft">
             Setup code
-            <input className={input} type="password" autoComplete="off" value={setupCode} onChange={(e) => setSetupCode(e.target.value)} required />
+            <input className={input} type="password" autoComplete="off" value={setupCode} onChange={(e) => setSetupCode(e.target.value)} required data-testid="setup-code" />
           </label>
         )}
         <label className="mt-5 block text-sm font-semibold text-ink-soft">
@@ -73,7 +78,7 @@ export function AuthScreen() {
         {setup && (
           <label className="mt-5 block text-sm font-semibold text-ink-soft">
             Confirm passphrase
-            <input className={input} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+            <input className={input} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required data-testid="passphrase-confirm" />
           </label>
         )}
 
@@ -88,9 +93,24 @@ export function AuthScreen() {
           </div>
         )}
 
-        <div className="mt-7 flex justify-end">
+        <div className={`mt-7 flex items-center ${auth.setupRequired ? 'justify-end' : 'justify-between'}`}>
+          {!auth.setupRequired && (
+            <button
+              type="button"
+              className="focus-ring rounded-lg px-2 py-1 text-sm text-ink-soft hover:text-ink"
+              onClick={() => {
+                setForgot(!forgot);
+                setError(null);
+                setPassphrase('');
+                setConfirm('');
+              }}
+              data-testid="forgot-toggle"
+            >
+              {forgot ? '← Back to sign in' : 'Forgot the passphrase?'}
+            </button>
+          )}
           <Button type="submit" variant="primary" disabled={busy} data-testid="auth-submit">
-            {busy ? 'Please wait…' : setup ? 'Save passphrase and sign in' : 'Sign in'}
+            {busy ? 'Please wait…' : forgot ? 'Reset and sign in' : setup ? 'Save passphrase and sign in' : 'Sign in'}
           </Button>
         </div>
       </form>

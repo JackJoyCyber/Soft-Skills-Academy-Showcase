@@ -5,12 +5,13 @@ import { useState } from 'react';
 import { HoldButton } from '../components/HoldButton';
 import { CONTENT } from '../lib/content';
 import { useLesson } from '../lesson/store';
+import { useIsFacilitator } from '../store';
 import { proposeLesson, type Picks } from '../../shared/lessons';
 import { TRAITS } from '../../shared/constants';
 import { addTraits, checkAward, isEmptyAward, type Award, type AwardKind, type TraitMap } from '../../shared/progression';
 import type { ChoiceKey } from '../../shared/schema';
 
-const blank = (): Award => ({ xp: 0, traits: {}, reason: '' });
+export const blankAward = (): Award => ({ xp: 0, traits: {}, reason: '' });
 const label = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const signed = (n: number) => (n < 0 ? `−${Math.abs(n)}` : `+${n}`);
 const traitText = (t: TraitMap) =>
@@ -21,10 +22,11 @@ const traitText = (t: TraitMap) =>
 
 export function ApprovalForm() {
   const { lesson, attempt, decisions, awards, recoveryXp: pendingRecoveryXp } = useLesson();
+  const isFacilitator = useIsFacilitator();
   const [bonusOn, setBonusOn] = useState(false);
   const [adjustOn, setAdjustOn] = useState(false);
-  const [bonus, setBonus] = useState<Award>(blank);
-  const [adjustment, setAdjustment] = useState<Award>(blank);
+  const [bonus, setBonus] = useState<Award>(blankAward);
+  const [adjustment, setAdjustment] = useState<Award>(blankAward);
   if (!lesson || !attempt || attempt.status !== 'completed') return null;
   const replay = attempt.kind === 'replay';
   const p = CONTENT.progression;
@@ -66,16 +68,23 @@ export function ApprovalForm() {
         )}
       </div>
 
+      {!isFacilitator && (
+        <p className="text-xs text-ink-faint" data-testid="presenter-approval-note">
+          Signed in as presenter: approve as proposed, or leave it for the facilitator to add a bonus or an adjustment.
+        </p>
+      )}
+      {isFacilitator && (
       <Toggle on={bonusOn} onChange={setBonusOn} testId="toggle-bonus">
         {replay ? 'Add a replay bonus' : 'Add a discussion bonus'}
       </Toggle>
-      {bonusOn && <AwardEditor kind="bonus" value={bonus} onChange={setBonus} />}
-      {!replay && (
+      )}
+      {isFacilitator && bonusOn && <AwardEditor kind="bonus" value={bonus} onChange={setBonus} />}
+      {isFacilitator && !replay && (
         <Toggle on={adjustOn} onChange={setAdjustOn} testId="toggle-adjustment">
           Adjust (correction)
         </Toggle>
       )}
-      {!replay && adjustOn && <AwardEditor kind="adjustment" value={adjustment} onChange={setAdjustment} />}
+      {isFacilitator && !replay && adjustOn && <AwardEditor kind="adjustment" value={adjustment} onChange={setAdjustment} />}
 
       <div className="text-sm">
         <div className="text-ink-soft">To approve</div>
@@ -110,7 +119,7 @@ function Toggle({ on, onChange, children, testId }: { on: boolean; onChange: (v:
   );
 }
 
-function AwardEditor({ kind, value, onChange }: { kind: AwardKind; value: Award; onChange: (a: Award) => void }) {
+export function AwardEditor({ kind, value, onChange, idPrefix = kind }: { kind: AwardKind; value: Award; onChange: (a: Award) => void; idPrefix?: string }) {
   const p = CONTENT.progression;
   const xpMin = kind === 'bonus' ? 0 : -p.adjustmentLimits.xp;
   const xpMax = kind === 'bonus' ? p.bonus.maxXp : p.adjustmentLimits.xp;
@@ -120,7 +129,7 @@ function AwardEditor({ kind, value, onChange }: { kind: AwardKind; value: Award;
   const step = 'h-6 w-6 rounded-md border border-white/15 text-ink hover:bg-white/10 leading-none';
 
   return (
-    <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm" data-testid={`editor-${kind}`}>
+    <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm" data-testid={`editor-${idPrefix}`}>
       <label className="flex items-center justify-between gap-2 text-ink-soft">
         XP ({xpMin} to {signed(xpMax)})
         <input
@@ -130,7 +139,7 @@ function AwardEditor({ kind, value, onChange }: { kind: AwardKind; value: Award;
           value={value.xp}
           onChange={(e) => onChange({ ...value, xp: Math.round(Number(e.target.value) || 0) })}
           className="focus-ring w-20 rounded-lg border border-white/15 bg-night px-2 py-1 text-right text-ink"
-          data-testid={`${kind}-xp`}
+          data-testid={`${idPrefix}-xp`}
         />
       </label>
       <div className="text-ink-soft">{kind === 'bonus' ? `Trait points (up to ${p.bonus.maxTraitPoints} in total)` : `Traits (±${tMax} each)`}</div>
@@ -144,10 +153,10 @@ function AwardEditor({ kind, value, onChange }: { kind: AwardKind; value: Award;
                 <button type="button" className={step} onClick={() => setTrait(t, v - 1)} aria-label={`Less ${t}`}>
                   −
                 </button>
-                <span className="w-6 text-center tabular-nums text-ink" data-testid={`${kind}-${t}`}>
+                <span className="w-6 text-center tabular-nums text-ink" data-testid={`${idPrefix}-${t}`}>
                   {v}
                 </span>
-                <button type="button" className={step} onClick={() => setTrait(t, v + 1)} aria-label={`More ${t}`} data-testid={`${kind}-${t}-plus`}>
+                <button type="button" className={step} onClick={() => setTrait(t, v + 1)} aria-label={`More ${t}`} data-testid={`${idPrefix}-${t}-plus`}>
                   +
                 </button>
               </span>

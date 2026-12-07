@@ -1,7 +1,7 @@
 import { HttpError, type ApiRequest, type ApiResult, type Dispatch } from './http.js';
-import { authStatus, login, logout, requireAuth, setup } from './auth.js';
+import { authStatus, changePassphrase, login, logout, requireAuth, requireFacilitator, resetPassphrase, setPresenter, setup } from './auth.js';
 import { completeAttempt, getLesson, getTeamLesson, lockDecision, saveProgress, startAttempt, undoDecision } from './lessons.js';
-import { abandonAttempt, approveAttempt, getHistory, unlockWeek, voidDecision } from './progress.js';
+import { abandonAttempt, addCorrection, approveAttempt, getHistory, unlockWeek, voidDecision } from './progress.js';
 import { backupStatus, downloadExport, restoreExport } from './backup.js';
 import { endSession, getState, getTeam, health, startSession, updateIdentity } from './handlers.js';
 import { createTeam, removeTeam, restoreTeam } from './team-admin.js';
@@ -13,6 +13,8 @@ interface Route {
   pattern: RegExp;
   handler: Handler;
   public?: boolean;
+  /** Facilitator sign-in only; the presenter sign-in gets 403 facilitator_only. */
+  admin?: boolean;
 }
 
 const routes: Route[] = [
@@ -21,13 +23,16 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/auth\/setup$/, handler: setup, public: true },
   { method: 'POST', pattern: /^\/api\/auth\/login$/, handler: login, public: true },
   { method: 'POST', pattern: /^\/api\/auth\/logout$/, handler: logout, public: true },
+  { method: 'POST', pattern: /^\/api\/auth\/reset$/, handler: resetPassphrase, public: true },
+  { method: 'POST', pattern: /^\/api\/auth\/passphrase$/, handler: changePassphrase, admin: true },
+  { method: 'PUT', pattern: /^\/api\/auth\/presenter$/, handler: setPresenter, admin: true },
   { method: 'GET', pattern: /^\/api\/state$/, handler: () => getState() },
   { method: 'GET', pattern: /^\/api\/teams\/(\d+)$/, handler: getTeam },
-  { method: 'PUT', pattern: /^\/api\/teams\/(\d+)\/identity$/, handler: updateIdentity },
-  { method: 'POST', pattern: /^\/api\/teams$/, handler: createTeam },
-  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/remove$/, handler: removeTeam },
-  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/restore$/, handler: restoreTeam },
-  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/restart$/, handler: restartTeam },
+  { method: 'PUT', pattern: /^\/api\/teams\/(\d+)\/identity$/, handler: updateIdentity, admin: true },
+  { method: 'POST', pattern: /^\/api\/teams$/, handler: createTeam, admin: true },
+  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/remove$/, handler: removeTeam, admin: true },
+  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/restore$/, handler: restoreTeam, admin: true },
+  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/restart$/, handler: restartTeam, admin: true },
   { method: 'POST', pattern: /^\/api\/session\/start$/, handler: startSession },
   { method: 'POST', pattern: /^\/api\/session\/end$/, handler: endSession },
   { method: 'GET', pattern: /^\/api\/lessons\/(\d+)$/, handler: getLesson },
@@ -37,16 +42,17 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/attempts\/([0-9a-f-]{36})\/decisions$/, handler: lockDecision },
   { method: 'POST', pattern: /^\/api\/attempts\/([0-9a-f-]{36})\/complete$/, handler: completeAttempt },
   { method: 'POST', pattern: /^\/api\/decisions\/([0-9a-f-]{36})\/undo$/, handler: undoDecision },
-  { method: 'POST', pattern: /^\/api\/decisions\/([0-9a-f-]{36})\/void$/, handler: voidDecision },
+  { method: 'POST', pattern: /^\/api\/decisions\/([0-9a-f-]{36})\/void$/, handler: voidDecision, admin: true },
   { method: 'POST', pattern: /^\/api\/attempts\/([0-9a-f-]{36})\/approve$/, handler: approveAttempt },
-  { method: 'POST', pattern: /^\/api\/attempts\/([0-9a-f-]{36})\/abandon$/, handler: abandonAttempt },
-  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/unlocks$/, handler: unlockWeek },
+  { method: 'POST', pattern: /^\/api\/attempts\/([0-9a-f-]{36})\/abandon$/, handler: abandonAttempt, admin: true },
+  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/unlocks$/, handler: unlockWeek, admin: true },
   { method: 'GET', pattern: /^\/api\/teams\/(\d+)\/history$/, handler: getHistory },
-  { method: 'GET', pattern: /^\/api\/export$/, handler: downloadExport },
-  { method: 'POST', pattern: /^\/api\/import$/, handler: restoreExport },
-  { method: 'GET', pattern: /^\/api\/backups$/, handler: backupStatus },
-  { method: 'GET', pattern: /^\/api\/results$/, handler: getResults },
-  { method: 'POST', pattern: /^\/api\/reset$/, handler: resetAll },
+  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/corrections$/, handler: addCorrection, admin: true },
+  { method: 'GET', pattern: /^\/api\/export$/, handler: downloadExport, admin: true },
+  { method: 'POST', pattern: /^\/api\/import$/, handler: restoreExport, admin: true },
+  { method: 'GET', pattern: /^\/api\/backups$/, handler: backupStatus, admin: true },
+  { method: 'GET', pattern: /^\/api\/results$/, handler: getResults, admin: true },
+  { method: 'POST', pattern: /^\/api\/reset$/, handler: resetAll, admin: true },
 ];
 
 export const dispatch: Dispatch = async (req) => {
@@ -54,7 +60,8 @@ export const dispatch: Dispatch = async (req) => {
     if (r.method !== req.method) continue;
     const m = r.pattern.exec(req.path);
     if (!m) continue;
-    if (!r.public) await requireAuth(req);
+    if (r.admin) await requireFacilitator(req);
+    else if (!r.public) await requireAuth(req);
     return r.handler(req, ...m.slice(1));
   }
   throw new HttpError(404, 'not_found', 'No such endpoint.');

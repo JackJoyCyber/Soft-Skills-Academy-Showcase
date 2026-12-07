@@ -5,12 +5,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../api/client';
 import { WEEKS } from '../lib/content';
-import { useStore } from '../store';
+import { useIsFacilitator, useStore } from '../store';
 import { useLesson } from '../lesson/store';
 import { ratingLabel, RATING_COLOR } from '../lesson/LessonScreen';
 import type { HistoryAttempt, HistoryEvent, TeamCard, TeamHistory } from '../../shared/types';
 import type { Rating } from '../../shared/schema';
 import { ReasonDialog } from './ReasonDialog';
+import { AwardEditor, blankAward } from './ApprovalForm';
+import { HoldButton } from '../components/HoldButton';
+import { CONTENT } from '../lib/content';
+import { checkAward, isEmptyAward, REASON_MIN, type Award } from '../../shared/progression';
 
 const date = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '–');
 const signed = (n: number) => (n < 0 ? `−${Math.abs(n)}` : `+${n}`);
@@ -36,6 +40,8 @@ export function HistoryPanel({ team, canChange }: { team: TeamCard; canChange: b
   const [error, setError] = useState<string | null>(null);
   const stateVersion = useStore((s) => s.state);
   const [voiding, setVoiding] = useState<{ id: string; label: string } | null>(null);
+  const isFacilitator = useIsFacilitator();
+  const canVoid = canChange && isFacilitator;
 
   const load = useCallback(async () => {
     setError(null);
@@ -75,8 +81,11 @@ export function HistoryPanel({ team, canChange }: { team: TeamCard; canChange: b
           )}
           {history && history.attempts.length === 0 && <p>No lessons yet.</p>}
           {history?.attempts.map((a) => (
-            <AttemptRow key={a.id} attempt={a} canChange={canChange} onVoid={(id, label) => setVoiding({ id, label })} />
+            <AttemptRow key={a.id} attempt={a} canChange={canVoid} onVoid={(id, label) => setVoiding({ id, label })} />
           ))}
+          {history && (history.corrections.length > 0 || (canChange && isFacilitator)) && (
+            <Corrections history={history} team={team} canAdd={canChange && isFacilitator} onSaved={load} />
+          )}
           {history && history.unlocks.length > 0 && (
             <div>
               <h3 className="font-semibold text-ink">Opened early</h3>
@@ -182,6 +191,75 @@ function AttemptRow({ attempt: a, canChange, onVoid }: { attempt: HistoryAttempt
             </tr>
           </tbody>
         </table>
+      )}
+    </div>
+  );
+}
+
+/** Facilitator corrections outside a lesson: listed always, added during the team's session. */
+function Corrections({ history, team, canAdd, onSaved }: { history: TeamHistory; team: TeamCard; canAdd: boolean; onSaved: () => Promise<void> }) {
+  const refreshState = useStore((s) => s.refreshState);
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState<Award>(blankAward);
+  const [error, setError] = useState<string | null>(null);
+  const problem = isEmptyAward(draft)
+    ? 'Enter XP or trait points.'
+    : checkAward(CONTENT.progression, 'adjustment', draft)?.replace('The adjustment', 'The correction') ?? (draft.reason.trim().length < REASON_MIN ? 'Give a short reason.' : null);
+
+  const save = async () => {
+    setError(null);
+    try {
+      await api('POST', `/api/teams/${team.id}/corrections`, { id: crypto.randomUUID(), xp: draft.xp, traits: draft.traits, reason: draft.reason.trim() });
+      setDraft(blankAward());
+      setAdding(false);
+      await refreshState();
+      await onSaved();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Not saved. Check the connection.');
+    }
+  };
+
+  return (
+    <div data-testid="history-corrections">
+      <h3 className="font-semibold text-ink">Corrections</h3>
+      {history.corrections.length === 0 && <p className="text-xs text-ink-faint">None. A correction changes XP or traits outside a lesson, with a private reason.</p>}
+      <ul className="mt-1 space-y-0.5 text-xs">
+        {history.corrections.map((c) => (
+          <li key={c.id} data-testid="history-correction">
+            {date(c.at)} · <b className="text-ink">{signed(c.xp)} XP</b>
+            {traitText(c.traits) ? ` · ${traitText(c.traits)}` : ''} · <i>{c.reason}</i>
+          </li>
+        ))}
+      </ul>
+      {canAdd && !adding && (
+        <button type="button" className="focus-ring mt-2 rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10 hover:text-ink" onClick={() => setAdding(true)} data-testid="add-correction">
+          Add a correction…
+        </button>
+      )}
+      {canAdd && adding && (
+        <div className="mt-2 space-y-2">
+          <AwardEditor kind="adjustment" idPrefix="correction" value={draft} onChange={setDraft} />
+          {(problem || error) && (
+            <p className="text-xs text-[#ffb4aa]" role="alert" data-testid="correction-problem">
+              {error ?? problem}
+            </p>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <button type="button" className="focus-ring rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10" onClick={() => setAdding(false)}>
+              Cancel
+            </button>
+            <HoldButton
+              label="Save correction"
+              onConfirm={() => {
+                if (!problem) void save();
+              }}
+              testId="save-correction"
+              className={`rounded-xl bg-[#ffd27a] px-3 py-2 text-xs font-semibold text-[#1a1404] ${problem ? 'pointer-events-none opacity-40' : ''}`}
+            >
+              Hold to save correction
+            </HoldButton>
+          </div>
+        </div>
       )}
     </div>
   );
