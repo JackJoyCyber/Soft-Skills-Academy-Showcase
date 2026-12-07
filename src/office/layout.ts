@@ -3,6 +3,14 @@
 // 3 x 3 grid of 4 x 4 slots: Week 1 at the front, Week 8 at the back, an open hub in the middle.
 import { iso } from './iso';
 
+/** What a person in the office is doing there (drawn by SoftCharacter's `seated` and `action`). */
+export interface OfficePose {
+  seated?: boolean;
+  action?: 'typing' | 'tablet' | 'phone' | 'point';
+  /** Height of the floor they stand on (the stage platform), world units. */
+  z?: number;
+}
+
 export type LocationId = 'desk' | 'collab' | 'board' | 'comms' | 'lounge' | 'meeting' | 'lab' | 'stage';
 
 export interface ZoneLayout {
@@ -10,12 +18,15 @@ export interface ZoneLayout {
   slot: [number, number];
   /** Rug colour for the zone. */
   rug: string;
-  /** Where a character stands, relative to the slot's back corner (world units). Kept clear of the
-   *  hotspot, which floats above the zone centre (tests/office.test.ts checks the spacing). */
+  /** Where the team's character is when this is the next destination, relative to the slot's back
+   *  corner (world units; the feet, or the feet in front of the seat), and what it is doing there.
+   *  Kept clear of the hotspot, which floats above the zone centre (tests/office.test.ts). */
   stand: [number, number];
-  /** Coworker who usually works here (office pose). */
+  pose?: OfficePose;
+  /** Coworker who works here, where, and doing what. */
   coworker?: 'priya' | 'marcus' | 'dana';
   coworkerStand?: [number, number];
+  coworkerPose?: OfficePose;
   /** Where the earned-ability pennant stands, relative to the slot's back corner: a clear spot
    *  away from the furniture (tests/office.test.ts checks it against markers and people). */
   emblem: [number, number];
@@ -28,23 +39,33 @@ export interface ZoneLayout {
 
 export const SLOT = 4;
 /** Figure heights on the office floor (px at stage scale) and the shared 300 x 560 art frame. */
-export const CHAR_H = 230;
-export const COWORKER_H = 220;
+export const CHAR_H = 134;
+export const COWORKER_H = 130;
 export const FRAME_RATIO = 300 / 560;
 export const FEET = 540 / 560;
+/** How much lower a seated figure's head is, as a share of the frame (SoftCharacter's SEAT_DROP). */
+export const SEATED_DROP = 86 / 560;
 /** Hotspot marker: height above the zone centre (world units) and radius (px). */
 export const PIN_Z = 2.5;
 export const PIN_R = 31;
 
 export const OFFICE_LAYOUT: Record<LocationId, ZoneLayout> = {
-  desk: { slot: [2, 2], rug: '#2d6f73', stand: [3.6, 1.4], emblem: [3.5, 0.7], prop: [2.6, 2.15, 0.76] },
-  collab: { slot: [1, 2], rug: '#6b4d8a', stand: [3.6, 1.2], coworker: 'priya', coworkerStand: [1.0, 3.3], emblem: [3.5, 1.4], prop: [2.65, 1.95, 0.76] },
-  board: { slot: [2, 1], rug: '#7a5a2a', stand: [3.6, 1.4], emblem: [3.5, 2.6], prop: [2.4, 2.6, 1.05] },
-  comms: { slot: [0, 2], rug: '#2c5a8f', stand: [3.6, 1.4], coworker: 'dana', coworkerStand: [1.2, 3.6], emblem: [2.6, 2.9], prop: [1.4, 2.2, 0.75] },
-  lounge: { slot: [2, 0], rug: '#3f6b4c', stand: [1.2, 3.6], emblem: [2.6, 3.2], prop: [3.4, 1.9, 0.6] },
-  meeting: { slot: [0, 1], rug: '#7d3f4f', stand: [1.0, 3.7], emblem: [3.2, 3.5], prop: [2.5, 1.2, 0.74] },
-  lab: { slot: [1, 0], rug: '#36507a', stand: [3.8, 1.6], coworker: 'marcus', coworkerStand: [1.2, 3.3], emblem: [2.6, 3.5], prop: [0.85, 0.7, 2.3] },
-  stage: { slot: [0, 0], rug: '#8a6a2c', stand: [3.6, 1.4], emblem: [2.9, 3.2], emblemBase: 0.22, prop: [0.8, 1.5, 0.22] },
+  // Week 1: at the desk, typing (the desk faces the room, the character sits behind it).
+  desk: { slot: [2, 2], rug: '#2d6f73', stand: [2.7, 1.55], pose: { seated: true, action: 'typing' }, emblem: [2.0, 3.5], prop: [3.2, 2.35, 0.76] },
+  // Week 2: at the round table with Priya, who sits behind it with her tablet and a mug.
+  collab: { slot: [1, 2], rug: '#6b4d8a', stand: [2.9, 0.25], pose: { seated: true }, coworker: 'priya', coworkerStand: [2.2, 0.95], coworkerPose: { seated: true, action: 'tablet' }, emblem: [1.5, 3.5], prop: [3.42, 0.97, 0.76] },
+  // Week 3: beside the board, pointing at it.
+  board: { slot: [2, 1], rug: '#7a5a2a', stand: [3.75, 1.6], pose: { action: 'point' }, emblem: [3.5, 2.9], prop: [2.4, 2.6, 1.05] },
+  // Week 4: on a call at the comms desk; Dana on the phone at its end.
+  comms: { slot: [0, 2], rug: '#2c5a8f', stand: [1.9, 0.6], pose: { action: 'phone' }, coworker: 'dana', coworkerStand: [1.2, 3.6], coworkerPose: { action: 'phone' }, emblem: [2.6, 2.9], prop: [1.4, 2.2, 0.75] },
+  // Week 5: sitting on the sofa.
+  lounge: { slot: [2, 0], rug: '#3f6b4c', stand: [2.85, 1.4], pose: { seated: true }, emblem: [1.4, 3.3], prop: [3.4, 1.9, 0.6] },
+  // Week 6: in a chair at the meeting table.
+  meeting: { slot: [0, 1], rug: '#7d3f4f', stand: [1.55, 2.6], pose: { seated: true }, emblem: [3.2, 3.5], prop: [2.5, 1.2, 0.74] },
+  // Week 7: checking the server rack with a tablet while Marcus types at the lab desk.
+  lab: { slot: [1, 0], rug: '#36507a', stand: [1.1, 2.5], pose: { action: 'tablet' }, coworker: 'marcus', coworkerStand: [2.75, 0.95], coworkerPose: { seated: true, action: 'typing' }, emblem: [2.6, 3.5], prop: [0.85, 0.7, 2.3] },
+  // Week 8: at the lectern on the stage.
+  stage: { slot: [0, 0], rug: '#8a6a2c', stand: [3.0, 1.35], pose: { z: 0.22 }, emblem: [2.9, 3.2], emblemBase: 0.22, prop: [0.8, 1.5, 0.22] },
 };
 
 /** Ability pennant: pole height (world units) and the flag hanging from its top (px). */

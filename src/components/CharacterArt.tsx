@@ -8,7 +8,7 @@
 import { resolveCharacterArt, resolveCoworkerArt, type ArtEffect, type ArtImage, type CoworkerPose, type Reaction } from '../../shared/art';
 import { ART } from '../../shared/generated/art';
 import { CharacterFigure } from './CharacterFigure';
-import { SoftCharacter, hasSoftLook, type Cue } from './SoftCharacter';
+import { SoftCharacter, hasSoftLook, type Action, type Cue } from './SoftCharacter';
 
 interface Props {
   characterId: string;
@@ -23,9 +23,12 @@ interface Props {
   cue?: Cue | null;
   /** How far the look is from where it should be, 0–3 (drawn figure; images show the concern effect). */
   mess?: number;
+  /** Office pose of the drawn figure (images keep their standing pose). */
+  seated?: boolean;
+  action?: Action;
 }
 
-export function CharacterArt({ characterId, accent, stage = 1, expression = 'neutral', className = '', title, silhouette, cue, mess = 0 }: Props) {
+export function CharacterArt({ characterId, accent, stage = 1, expression = 'neutral', className = '', title, silhouette, cue, mess = 0, seated, action }: Props) {
   const soft = hasSoftLook(characterId);
   const label = title ?? 'Character';
   if (silhouette) {
@@ -52,7 +55,7 @@ export function CharacterArt({ characterId, accent, stage = 1, expression = 'neu
       {r.kind === 'image' ? (
         <ArtImg image={r.image} label={label} accent={accent} />
       ) : soft ? (
-        <SoftCharacter characterId={characterId} accent={accent} stage={stage} expression={expression} cue={cue} mess={mess} className="h-full w-full" title={label} />
+        <SoftCharacter characterId={characterId} accent={accent} stage={stage} expression={expression} cue={cue} mess={mess} seated={seated} action={action} className="h-full w-full" title={label} />
       ) : (
         <CharacterFigure
           characterId={characterId}
@@ -68,7 +71,7 @@ export function CharacterArt({ characterId, accent, stage = 1, expression = 'neu
   );
 }
 
-export function CoworkerArt({ coworkerId, accent, pose, className = '', title }: { coworkerId: string; accent: string; pose: CoworkerPose; className?: string; title?: string }) {
+export function CoworkerArt({ coworkerId, accent, pose, className = '', title, seated, action }: { coworkerId: string; accent: string; pose: CoworkerPose; className?: string; title?: string; seated?: boolean; action?: Action }) {
   const image = resolveCoworkerArt(ART, coworkerId, pose);
   const label = title ?? 'Coworker';
   return (
@@ -76,7 +79,7 @@ export function CoworkerArt({ coworkerId, accent, pose, className = '', title }:
       {image ? (
         <ArtImg image={image} label={label} accent={accent} />
       ) : hasSoftLook(coworkerId) ? (
-        <SoftCharacter characterId={coworkerId} accent={accent} className="h-full w-full" title={label} />
+        <SoftCharacter characterId={coworkerId} accent={accent} seated={seated} action={action} className="h-full w-full" title={label} />
       ) : (
         <CharacterFigure characterId={coworkerId} accent={accent} silhouette="#5b6884" className="h-full w-full" title={label} />
       )}

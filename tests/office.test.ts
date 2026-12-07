@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTENT } from '../shared/generated/content.js';
 import { iso, FLOOR } from '../src/office/iso.js';
-import { CHAR_H, COWORKER_H, emblemFlag, propBox, FEET, FRAME_RATIO, isLocationId, OFFICE_LAYOUT, PIN_R, PIN_Z, SLOT, zoneCenter, zonePoint, type LocationId } from '../src/office/layout.js';
+import { CHAR_H, COWORKER_H, emblemFlag, propBox, FEET, FRAME_RATIO, SEATED_DROP, isLocationId, OFFICE_LAYOUT, PIN_R, PIN_Z, SLOT, zoneCenter, zonePoint, type LocationId } from '../src/office/layout.js';
 import { destinationStatus, nextWeek, stepWeek } from '../src/office/model.js';
 import { earnedEmblems } from '../src/office/Emblems.js';
 import type { TeamProgressSummary } from '../shared/types.js';
@@ -23,10 +23,10 @@ describe('office layout', () => {
   });
 
   it('keeps everyone on the floor, with no hotspot marker over a head or torso', () => {
-    const people: { who: string; at: [number, number]; h: number }[] = [];
+    const people: { who: string; at: [number, number]; h: number; seated: boolean }[] = [];
     for (const [id, z] of Object.entries(OFFICE_LAYOUT) as [LocationId, (typeof OFFICE_LAYOUT)[LocationId]][]) {
-      people.push({ who: `team@${id}`, at: zonePoint(id, z.stand), h: CHAR_H });
-      if (z.coworkerStand) people.push({ who: `${z.coworker}@${id}`, at: zonePoint(id, z.coworkerStand), h: COWORKER_H });
+      people.push({ who: `team@${id}`, at: zonePoint(id, z.stand), h: CHAR_H, seated: !!z.pose?.seated });
+      if (z.coworkerStand) people.push({ who: `${z.coworker}@${id}`, at: zonePoint(id, z.coworkerStand), h: COWORKER_H, seated: !!z.coworkerPose?.seated });
     }
     const pins = (Object.keys(OFFICE_LAYOUT) as LocationId[]).map((id) => {
       const [x, y] = zoneCenter(id);
@@ -36,7 +36,9 @@ describe('office layout', () => {
       const [x, y] = person.at;
       expect(x > 0 && x < FLOOR && y > 0 && y < FLOOR, person.who).toBe(true);
       const feet = iso(x, y);
-      const box = { left: feet.x - (person.h * FRAME_RATIO) / 2 + 12, right: feet.x + (person.h * FRAME_RATIO) / 2 - 12, top: feet.y - person.h * FEET, bottom: feet.y - person.h * FEET * 0.4 };
+      // A seated head is lower by SEATED_DROP of the frame.
+      const top = feet.y - person.h * FEET + (person.seated ? person.h * SEATED_DROP : 0);
+      const box = { left: feet.x - (person.h * FRAME_RATIO) / 2 + 12, right: feet.x + (person.h * FRAME_RATIO) / 2 - 12, top, bottom: feet.y - person.h * FEET * 0.4 };
       // A marker from a zone nearer the viewer may float in front of someone's legs; never their head or torso.
       for (const pin of pins) {
         const overlaps = pin.p.x + PIN_R > box.left && pin.p.x - PIN_R < box.right && pin.p.y + PIN_R > box.top && pin.p.y - PIN_R < box.bottom;

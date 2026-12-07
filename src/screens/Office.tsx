@@ -14,7 +14,7 @@ import { iso, UNIT, type Pt } from '../office/iso';
 import { CHAR_H, COWORKER_H, FEET, FRAME_RATIO, isLocationId, OFFICE_LAYOUT, PIN_R, PIN_Z, zoneCenter, zonePoint, type LocationId } from '../office/layout';
 import { destinationStatus, nextWeek, STATUS_LABEL, type DestinationStatus } from '../office/model';
 import { OfficeEmblems } from '../office/Emblems';
-import { OfficeScene } from '../office/OfficeScene';
+import { OFFICE_FRONT, OfficeScene } from '../office/OfficeScene';
 import { useStore } from '../store';
 import type { WeekInfo } from '../../shared/schema';
 import type { TeamCard } from '../../shared/types';
@@ -66,17 +66,24 @@ export function OfficeView({ team, focusWeek, onFocus, onBack, onlyWeeks }: View
     return `translate(${FOCUS_TARGET.x - ZOOM * p.x}px, ${FOCUS_TARGET.y - ZOOM * p.y}px) scale(${ZOOM})`;
   }, [focusLoc]);
 
-  // Characters on the floor, drawn back to front.
+  // People in the office, each doing what that place is for (sitting at the desk, pointing at the
+  // board, on the phone…), drawn back to front together with the furniture they sit behind.
   const figures = useMemo(() => {
-    const list: { key: string; x: number; y: number; node: (h: number) => React.ReactNode; h: number }[] = [];
-    const standAt = upNextWeek ? zonePoint(locationOf(upNextWeek), OFFICE_LAYOUT[locationOf(upNextWeek)].stand) : ([6.6, 6.9] as [number, number]);
+    const list: { key: string; x: number; y: number; z: number; seated: boolean; node: (h: number) => React.ReactNode; h: number }[] = [];
+    const nextZone = upNextWeek ? OFFICE_LAYOUT[locationOf(upNextWeek)] : null;
+    const standAt = upNextWeek ? zonePoint(locationOf(upNextWeek), nextZone!.stand) : ([6.6, 6.9] as [number, number]);
+    const pose = nextZone?.pose ?? {};
     list.push({
       key: 'team',
       x: standAt[0],
       y: standAt[1],
+      z: pose.z ?? 0,
+      seated: !!pose.seated,
       h: CHAR_H,
       node: (h) => (
         <CharacterArt
+          seated={pose.seated}
+          action={pose.action}
           characterId={team.characterId}
           accent={accent}
           stage={progress?.stage ?? 1}
@@ -92,16 +99,27 @@ export function OfficeView({ team, focusWeek, onFocus, onBack, onlyWeeks }: View
       const cw = CONTENT.cast.coworkers.find((c) => c.id === z.coworker);
       if (!cw) continue;
       const [x, y] = zonePoint(loc, z.coworkerStand);
+      const cp = z.coworkerPose ?? {};
       list.push({
         key: cw.id,
         x,
         y,
+        z: cp.z ?? 0,
+        seated: !!cp.seated,
         h: COWORKER_H,
-        node: (h) => <CoworkerArt coworkerId={cw.id} accent={cw.accent} pose="office" title={`${cw.name}, ${cw.role}`} className="h-full w-full" />,
+        node: () => <CoworkerArt coworkerId={cw.id} accent={cw.accent} pose="office" seated={cp.seated} action={cp.action} title={`${cw.name}, ${cw.role}`} className="h-full w-full" />,
       });
     }
-    return list.sort((a, b) => a.x + a.y - (b.x + b.y));
+    return list;
   }, [team, accent, progress, focus, upNextWeek]);
+  const layers = useMemo(
+    () =>
+      [
+        ...figures.map((f) => ({ depth: f.x + f.y, figure: f, front: null })),
+        ...OFFICE_FRONT.map((front) => ({ depth: front.depth, figure: null, front })),
+      ].sort((a, b) => a.depth - b.depth),
+    [figures],
+  );
 
   return (
     <div className="absolute inset-0 overflow-hidden" data-testid="office" data-team-id={team.id}>
@@ -113,21 +131,34 @@ export function OfficeView({ team, focusWeek, onFocus, onBack, onlyWeeks }: View
         data-focus={focusLoc ?? ''}
       >
         <OfficeScene highlight={highlight} accent={accent} />
-        <OfficeEmblems weeks={weeks} abilities={progress?.abilities} accent={accent} />
-        {figures.map((f) => {
-          const p = iso(f.x, f.y);
-          const w = f.h * FRAME_RATIO;
+        <OfficeEmblems weeks={weeks} abilities={progress?.abilities} accent={accent} part="pennants" />
+        {layers.map(({ figure: f, front }) => {
+          if (front)
+            return (
+              <svg key={front.key} viewBox="0 0 1920 1080" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" data-front={front.key}>
+                {front.node}
+              </svg>
+            );
+          const p = iso(f!.x, f!.y, f!.z);
+          const w = f!.h * FRAME_RATIO;
           return (
             <div
-              key={f.key}
+              key={f!.key}
               className="pointer-events-none absolute"
-              style={{ left: p.x - w / 2, top: p.y - f.h * FEET, width: w, height: f.h }}
-              data-testid={`office-figure-${f.key}`}
+              style={{ left: p.x - w / 2, top: p.y - f!.h * FEET, width: w, height: f!.h }}
+              data-testid={`office-figure-${f!.key}`}
+              data-seated={f!.seated || undefined}
             >
-              {f.node(f.h)}
+              {/* contact shadow on the floor (or the stage) under the feet */}
+              <div
+                className="absolute left-1/2 -translate-x-1/2 rounded-[50%]"
+                style={{ top: f!.h * FEET - 7, width: w * 0.62, height: 14, background: 'radial-gradient(closest-side, rgba(4,8,20,0.55), rgba(4,8,20,0))' }}
+              />
+              <div className="relative h-full w-full">{f!.node(f!.h)}</div>
             </div>
           );
         })}
+        <OfficeEmblems weeks={weeks} abilities={progress?.abilities} accent={accent} part="props" />
         {visibleWeeks.map((w) => (
           <Hotspot
             key={w.week}

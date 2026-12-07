@@ -39,7 +39,9 @@ function Pennant({ week, id, accent }: { week: WeekInfo; id: LocationId; accent:
   );
 }
 
-export const OfficeEmblems = memo(function OfficeEmblems({ weeks, abilities, accent }: { weeks: WeekInfo[]; abilities: string[] | undefined; accent: string }) {
+/** `part`: the pennants stand on the floor behind the people; the props sit on surfaces, some of them in
+ *  front of someone seated, so they are drawn after the people and the front furniture. */
+export const OfficeEmblems = memo(function OfficeEmblems({ weeks, abilities, accent, part }: { weeks: WeekInfo[]; abilities: string[] | undefined; accent: string; part: 'pennants' | 'props' }) {
   const earned = earnedEmblems(weeks, abilities);
   // Back to front, so a nearer pennant overlaps a farther one.
   const ordered = earned
@@ -50,15 +52,14 @@ export const OfficeEmblems = memo(function OfficeEmblems({ weeks, abilities, acc
       return ax + ay - (bx + by);
     });
   return (
-    <svg viewBox="0 0 1920 1080" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" data-testid="office-emblems" data-count={earned.length}>
-      {[...ordered]
+    <svg viewBox="0 0 1920 1080" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" data-testid={part === 'pennants' ? 'office-emblems' : 'office-props'} data-count={earned.length}>
+      {part === 'props' &&
+        [...ordered]
         .sort((a, b) => propBase(a.id).y - propBase(b.id).y)
         .map(({ w, id }) => (
           <AbilityProp key={`prop${w.week}`} week={w} id={id} accent={accent} />
         ))}
-      {ordered.map(({ w, id }) => (
-        <Pennant key={w.week} week={w} id={id} accent={accent} />
-      ))}
+      {part === 'pennants' && ordered.map(({ w, id }) => <Pennant key={w.week} week={w} id={id} accent={accent} />)}
     </svg>
   );
 });

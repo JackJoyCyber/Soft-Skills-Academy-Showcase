@@ -162,7 +162,6 @@ function StageZone() {
       <polyline points={points(iso(0.4, 3.6, 0.22), iso(3.6, 3.6, 0.22), iso(3.6, 0.4, 0.22))} fill="none" stroke="#ffd27a" strokeOpacity="0.8" strokeWidth="3" />
       <Cylinder x={1.3} y={2.5} z={0.22} r={0.3} h={0.45} color="#e0a526" />
       <Cylinder x={2.5} y={2.6} z={0.22} r={0.3} h={0.45} color="#4a7bea" />
-      <Cylinder x={2.6} y={1.4} z={0.22} r={0.3} h={0.45} color="#2bb3a8" />
     </g>
   );
 }
@@ -182,10 +181,7 @@ function LabZone() {
           <FrontRect y={1.152} x1={4.55} x2={4.65} z1={z + 0.05} z2={z + 0.11} fill={i % 3 === 1 ? '#f5a623' : '#3bdc8a'} />
         </g>
       ))}
-      <Box x={5.7} y={0.3} w={2.0} d={1.0} h={0.85} color="#5f6f8f" />
-      <Monitor x={6.1} y={0.4} z={0.85} w={1.1} />
-      <Box x={6.9} y={0.95} z={0.85} w={0.5} d={0.3} h={0.04} color="#c8cfdc" />
-      <Chair x={6.4} y={1.6} back="up" />
+      <Chair x={6.45} y={0.25} back="up" />
     </g>
   );
 }
@@ -195,9 +191,8 @@ function LoungeZone() {
     <g>
       <Box x={8.7} y={0.3} w={2.9} d={0.35} h={1.0} color="#4f7a63" />
       <Box x={8.7} y={0.65} w={2.9} d={0.85} h={0.45} color="#5d8c73" />
-      <Box x={11.2} y={0.65} w={0.4} d={2.2} h={0.6} color="#4f7a63" />
-      <Box x={10.4} y={1.5} w={0.8} d={1.35} h={0.45} color="#5d8c73" />
       <Box x={9.0} y={0.75} z={0.45} w={0.6} d={0.5} h={0.3} color="#e8d6b0" />
+      {/* the seat's front face and the arm: OFFICE_FRONT (lounge-sofa), so they hide the legs of whoever sits here */}
       <Cylinder x={9.6} y={2.5} r={0.55} h={0.38} color="#c9a87c" />
       <Box x={9.4} y={2.35} z={0.38} w={0.35} d={0.25} h={0.05} color="#f4f6fb" />
       <Plant x={11.3} y={3.4} size={1.2} />
@@ -226,9 +221,7 @@ function MeetingZone() {
         )}
       </WallRect>
       <Chair x={0.9} y={5.0} back="left" color="#7d3f4f" />
-      <Chair x={0.9} y={6.4} back="left" color="#7d3f4f" />
-      <Box x={1.6} y={4.8} w={1.5} d={2.5} h={0.74} color="#8b6f55" />
-      <Box x={2.0} y={5.4} z={0.74} w={0.45} d={0.32} h={0.03} color="#c8cfdc" />
+      <Chair x={0.95} y={6.3} back="left" color="#7d3f4f" />
       <Chair x={3.25} y={5.0} back="up" color="#7d3f4f" />
       <Chair x={3.25} y={6.3} back="up" color="#7d3f4f" />
     </g>
@@ -294,11 +287,9 @@ function CollabZone() {
     <g>
       <Box x={4.4} y={8.6} w={0.8} d={2.6} h={0.42} color="#6b4d8a" />
       <Box x={4.4} y={8.6} w={0.25} d={2.6} h={0.85} color="#5c4178" />
-      <Cylinder x={6.3} y={9.6} r={0.1} h={0.7} color="#9aa6bd" />
-      <Cylinder x={6.3} y={9.6} z={0.7} r={0.85} h={0.06} color="#e8d6b0" />
-      <Cylinder x={7.4} y={10.5} r={0.32} h={0.42} color="#f2715a" />
-      <Cylinder x={6.6} y={11.0} r={0.32} h={0.42} color="#2bb3a8" />
-      <Box x={5.9} y={9.4} z={0.76} w={0.4} d={0.3} h={0.03} color="#f4f6fb" />
+      <Chair x={5.9} y={8.35} back="up" color="#f2715a" />
+      <Chair x={6.6} y={7.65} back="up" color="#2bb3a8" />
+      <Cylinder x={6.6} y={11.0} r={0.32} h={0.42} color="#ffd27a" />
     </g>
   );
 }
@@ -312,16 +303,104 @@ function DeskZone() {
         <FrontRect key={i} y={8.681} x1={8.75 + i * 0.55} x2={9.2 + i * 0.55} z1={1.85} z2={2.45} fill={i === 0 ? '#2bb3a8' : '#dfe6f1'} />
       ))}
       <Box x={10.9} y={8.7} w={0.1} d={0.1} h={1.7} color="#9aa6bd" />
-      <Box x={8.7} y={9.2} w={2.7} d={1.15} h={0.76} color="#d8cfc0" />
-      <Monitor x={9.5} y={9.3} z={0.76} w={1.1} />
-      <Box x={9.6} y={9.85} z={0.76} w={0.8} d={0.25} h={0.03} color="#2a2f3d" />
-      <Cylinder x={11.0} y={9.7} z={0.76} r={0.12} h={0.2} color="#2bb3a8" />
-      <Box x={8.85} y={9.4} z={0.76} w={0.45} d={0.6} h={0.12} color="#f4f6fb" />
-      <Chair x={9.8} y={10.6} back="up" color="#2d6f73" />
+      <Chair x={10.4} y={8.95} back="up" color="#2d6f73" />
       <Plant x={8.5} y={11.4} size={0.8} />
     </g>
   );
 }
+
+/** A monitor seen from behind (it faces the person sitting at the desk). */
+function MonitorBack({ x, y, z, w = 0.9 }: { x: number; y: number; z: number; w?: number }) {
+  return (
+    <g>
+      <Box x={x + w / 2 - 0.05} y={y - 0.06} z={z} w={0.1} d={0.08} h={0.22} color="#2a2f3d" />
+      <Box x={x} y={y} z={z + 0.22} w={w} d={0.07} h={0.55} color="#2a3142" />
+      <FrontRect y={y + 0.071} x1={x + w / 2 - 0.12} x2={x + w / 2 + 0.12} z1={z + 0.42} z2={z + 0.56} fill="#1c2130" />
+    </g>
+  );
+}
+
+/** Furniture that people sit behind. It is drawn in the office's front layer, sorted by depth with the
+ *  people (Office.tsx), so a desk or table hides the legs of whoever sits behind it. `depth` is x + y of
+ *  the point that separates "behind" from "in front". */
+export const OFFICE_FRONT: { key: string; depth: number; node: ReactNode }[] = [
+  {
+    key: 'lounge-sofa',
+    depth: 12.9,
+    node: (
+      <g>
+        <polygon
+          points={points(iso(8.7, 1.5, 0), iso(11.6, 1.5, 0), iso(11.6, 1.5, 0.45), iso(8.7, 1.5, 0.45))}
+          fill={shade('#5d8c73', 0.82)}
+          stroke={shade('#5d8c73', 0.55)}
+          strokeWidth="1"
+          strokeLinejoin="round"
+        />
+        <Box x={11.2} y={0.65} w={0.4} d={2.2} h={0.6} color="#4f7a63" />
+      </g>
+    ),
+  },
+  {
+    key: 'lab-desk',
+    depth: 7.9,
+    node: (
+      <g>
+        <Box x={5.8} y={1.05} w={1.8} d={0.8} h={0.76} color="#5f6f8f" />
+        {/* laptop open toward Marcus: its lid seen from behind, a coffee cup beside it */}
+        <Box x={6.45} y={1.2} z={0.76} w={0.55} d={0.38} h={0.025} color="#c8cfdc" />
+        <Box x={6.45} y={1.17} z={0.76} w={0.55} d={0.04} h={0.36} color="#b8c0cf" />
+        <Cylinder x={7.3} y={1.4} z={0.76} r={0.07} h={0.13} color="#f4f6fb" />
+      </g>
+    ),
+  },
+  {
+    key: 'collab-table',
+    depth: 15.6,
+    node: (
+      <g>
+        <Cylinder x={6.925} y={8.975} r={0.1} h={0.7} color="#9aa6bd" />
+        <Cylinder x={6.925} y={8.975} z={0.7} r={0.85} h={0.06} color="#e8d6b0" />
+        <Box x={6.65} y={9.25} z={0.76} w={0.4} d={0.3} h={0.03} color="#f4f6fb" />
+        {/* Priya's mug */}
+        <Cylinder x={6.35} y={9.2} z={0.76} r={0.08} h={0.14} color="#2d6f73" />
+      </g>
+    ),
+  },
+  {
+    key: 'desk',
+    depth: 20.8,
+    node: (
+      <g>
+        <Box x={8.9} y={9.75} w={2.6} d={1.0} h={0.76} color="#d8cfc0" />
+        <MonitorBack x={9.0} y={9.85} z={0.76} w={1.0} />
+        <Box x={10.2} y={9.95} z={0.76} w={0.72} d={0.25} h={0.03} color="#2a2f3d" />
+        <Box x={9.1} y={10.25} z={0.76} w={0.45} d={0.4} h={0.1} color="#f4f6fb" />
+        <Cylinder x={11.25} y={10.0} z={0.76} r={0.1} h={0.18} color="#2bb3a8" />
+      </g>
+    ),
+  },
+  {
+    key: 'meeting-table',
+    depth: 8.3,
+    node: (
+      <g>
+        <Box x={1.6} y={4.8} w={1.5} d={2.5} h={0.74} color="#8b6f55" />
+        <Box x={2.0} y={5.4} z={0.74} w={0.45} d={0.32} h={0.03} color="#c8cfdc" />
+      </g>
+    ),
+  },
+  {
+    key: 'stage-lectern',
+    depth: 4.8,
+    node: (
+      <g>
+        <Box x={2.95} y={1.65} z={0.22} w={0.5} d={0.36} h={0.95} color="#6b4a2e" />
+        <Box x={2.9} y={1.61} z={1.17} w={0.6} d={0.44} h={0.05} color="#8a6440" />
+        <Cylinder x={3.2} y={1.83} z={1.22} r={0.03} h={0.18} color="#2a2f3d" />
+      </g>
+    ),
+  },
+];
 
 export const OfficeScene = memo(function OfficeScene({ highlight, accent }: { highlight: LocationId | null; accent: string }) {
   const ids = Object.keys(OFFICE_LAYOUT) as LocationId[];

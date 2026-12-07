@@ -30,6 +30,7 @@ import { limb, type P } from './svgShapes';
 
 export type Expression = 'neutral' | 'thinking' | 'pleased' | 'concerned';
 export type CueKind = 'nod' | 'cheer' | 'ponder';
+export type Action = 'typing' | 'tablet' | 'phone' | 'point';
 export interface Cue {
   kind: CueKind;
   /** Changes for every new cue, so the same kind can play again. */
@@ -154,9 +155,9 @@ class Defs {
     const id = `${this.uid}s${c.slice(1)}${Math.round(strength * 10)}`;
     return this.add(id, () => (
       <radialGradient key={id} id={id} cx="0.4" cy="0.32" r="0.82" fx="0.3" fy="0.2">
-        <stop offset="0" stopColor={lit(c, 0.26 * strength)} />
+        <stop offset="0" stopColor={lit(c, 0.15 * strength)} />
         <stop offset="0.5" stopColor={c} />
-        <stop offset="1" stopColor={dim(c, 0.34 * strength)} />
+        <stop offset="1" stopColor={dim(c, 0.28 * strength)} />
       </radialGradient>
     ));
   }
@@ -165,7 +166,7 @@ class Defs {
     const id = `${this.uid}t${c.slice(1)}`;
     return this.add(id, () => (
       <linearGradient key={id} id={id} x1="0" y1="0.2" x2="1" y2="0.35">
-        <stop offset="0" stopColor={lit(c, 0.2)} />
+        <stop offset="0" stopColor={lit(c, 0.12)} />
         <stop offset="0.38" stopColor={c} />
         <stop offset="1" stopColor={dim(c, 0.38)} />
       </linearGradient>
@@ -215,7 +216,7 @@ function vol(D: Defs, name: string, d: string, fill: string, opts: { rim?: numbe
       {needsClip && (
         <g clipPath={clip}>
           {opts.inner}
-          {opts.rim !== 0 && <path d={d} fill="none" stroke={D.rim()} strokeWidth={(opts.rim ?? 1) * 4} opacity="0.6" />}
+          {opts.rim !== 0 && <path d={d} fill="none" stroke={D.rim()} strokeWidth={(opts.rim ?? 1) * 3} opacity="0.32" />}
         </g>
       )}
     </g>
@@ -268,8 +269,17 @@ function scatter(seed: number, n: number, inside: (x: number, y: number) => bool
   return out;
 }
 
+// ---------- proportions ----------
+// The head, torso and arms are drawn in their own coordinates and fitted onto long legs: the upper
+// body is scaled to UPPER (the crotch at y 390 lands on y 330, shoulders a little broader than the
+// scale alone), and the head is scaled again on its neck so the figure stands about six and a half heads tall.
+const UPPER_FIT = 'translate(150 330) scale(0.86 0.82) translate(-150 -390)';
+/** How far the upper body drops when sitting (seat height instead of standing hips). */
+const SEAT_DROP = 86;
+const HEAD_FIT = 'translate(150 157) scale(0.81 0.85) translate(-150 -158)';
+
 // ---------- head geometry ----------
-const HEAD = 'M150 54 C177 54 195 73 195 101 C195 123 187 139 173 149 C165 155 158 158 150 158 C142 158 135 155 127 149 C113 139 105 123 105 101 C105 73 123 54 150 54Z';
+const HEAD = 'M150 54 C177 54 195 73 195 101 C195 121 191 134 183 144 C174 154 162 159 150 159 C138 159 126 154 117 144 C109 134 105 121 105 101 C105 73 123 54 150 54Z';
 const EYE_Y = 111;
 const EYES: [number, number] = [131, 169];
 
@@ -335,15 +345,17 @@ function adjustFace(base: Face, expression: Expression, tier: number, mess: numb
 }
 
 function eye(D: Defs, cx: number, f: Face, side: 'l' | 'r', look: SoftLook, blink: boolean): ReactNode {
-  const rx = 9.6 + f.wide * 0.4;
-  const ry = 10.6 + f.wide;
+  // Almond-shaped eyes, a little wider than tall; the inner corner sits slightly lower.
+  const rx = 9 + f.wide * 0.3;
+  const ry = 6.4 + f.wide * 0.8;
   const cy = EYE_Y;
-  const sclera = `M${cx - rx} ${cy} A${rx} ${ry} 0 0 1 ${cx + rx} ${cy} A${rx} ${ry} 0 0 1 ${cx - rx} ${cy}Z`;
+  const inner = side === 'l' ? 1 : -1;
+  const sclera = `M${cx - rx} ${cy + (inner > 0 ? 0 : 0.8)} C${cx - rx * 0.5} ${cy - ry * 1.3} ${cx + rx * 0.5} ${cy - ry * 1.3} ${cx + rx} ${cy + (inner > 0 ? 0.8 : 0)} C${cx + rx * 0.5} ${cy + ry * 1.05} ${cx - rx * 0.5} ${cy + ry * 1.05} ${cx - rx} ${cy + (inner > 0 ? 0 : 0.8)}Z`;
   const clip = D.clip(`eye${side}${f.wide}`, sclera);
-  const ix = cx + f.gaze[0];
-  const iy = cy + f.gaze[1];
-  // Upper lid edge: a curve whose apex sits `lid` px below the top of the eye.
-  const e = cy + f.lid;
+  const ix = cx + f.gaze[0] * 0.6;
+  const iy = cy + f.gaze[1] * 0.6;
+  // Upper lid edge: a curve whose apex sits `lid` (scaled to the eye) below the top of the eye.
+  const e = cy + f.lid * 0.6;
   const lidEdge = `M${cx - rx - 1} ${e + 1} Q${cx} ${e - 2 * ry + 0.5} ${cx + rx + 1} ${e + 1}`;
   const outer = side === 'l' ? -1 : 1;
   const lash = dim(look.hair, 0.4);
@@ -353,7 +365,7 @@ function eye(D: Defs, cx: number, f: Face, side: 'l' | 'r', look: SoftLook, blin
     return (
       <g key={`eye${side}`}>
         {blob(D, cx, cy - 2, rx + 5, ry, 0.18)}
-        <path d={`M${cx - rx} ${cy + 3} Q${cx} ${cy - 12} ${cx + rx} ${cy + 3}`} fill="none" stroke={lash} strokeWidth="3.4" strokeLinecap="round" />
+        <path d={`M${cx - rx} ${cy + 2} Q${cx} ${cy - 7} ${cx + rx} ${cy + 2}`} fill="none" stroke={lash} strokeWidth="2.6" strokeLinecap="round" />
         <path d={`M${cx + outer * (rx - 0.5)} ${cy + 2.5} q${outer * 3.2} -0.6 ${outer * 5} -3.6`} fill="none" stroke={lash} strokeWidth="2.2" strokeLinecap="round" />
         <path d={`M${cx - rx + 2} ${cy + 8} Q${cx} ${cy + 3} ${cx + rx - 2} ${cy + 8}`} fill="none" stroke={dim(look.skin, 0.3)} strokeWidth="1.5" strokeLinecap="round" opacity="0.55" />
       </g>
@@ -361,24 +373,23 @@ function eye(D: Defs, cx: number, f: Face, side: 'l' | 'r', look: SoftLook, blin
   }
   return (
     <g key={`eye${side}`}>
-      {blob(D, cx, cy - 4, rx + 6, ry + 3, 0.22)}
+      {blob(D, cx, cy - 3, rx + 5, ry + 4, 0.18)}
       <path d={sclera} fill="#fbfaf7" />
       <g clipPath={clip}>
         <ellipse cx={cx} cy={cy - ry * 0.55} rx={rx * 1.2} ry={ry * 0.7} fill={SHADOW} opacity="0.16" />
-        <circle cx={ix} cy={iy} r={7.2} fill={D.soft('#5a3622', 1.4)} />
-        <circle cx={ix} cy={iy} r={7.2} fill="none" stroke="#24140c" strokeWidth="1.2" opacity="0.7" />
-        <circle cx={ix} cy={iy} r={3.6} fill="#120a06" />
-        <circle cx={ix - 2.6} cy={iy - 2.8} r={2.3} fill="#ffffff" />
-        <circle cx={ix + 2.4} cy={iy + 2.4} r={1.05} fill="#ffffff" opacity="0.75" />
+        <circle cx={ix} cy={iy} r={5} fill={D.soft('#5a3622', 1)} />
+        <circle cx={ix} cy={iy} r={5} fill="none" stroke="#24140c" strokeWidth="0.9" opacity="0.6" />
+        <circle cx={ix} cy={iy} r={2.2} fill="#120a06" />
+        <circle cx={ix - 1.6} cy={iy - 1.8} r={1.2} fill="#ffffff" opacity="0.85" />
         <path d={`${lidEdge} L${cx + rx + 2} ${cy - ry - 3} L${cx - rx - 2} ${cy - ry - 3}Z`} fill={skinLid} />
       </g>
       {/* lash line with a small flick at the outer corner */}
-      <path d={lidEdge} fill="none" stroke={lash} strokeWidth="2.8" strokeLinecap="round" />
+      <path d={lidEdge} fill="none" stroke={lash} strokeWidth="2.2" strokeLinecap="round" />
       <path
-        d={`M${cx + outer * (rx + 0.5)} ${e + 0.5} q${outer * 3.2} -1.6 ${outer * 4.6} -4.2`}
+        d={`M${cx + outer * (rx + 0.5)} ${e + 0.8} q${outer * 2.4} -0.8 ${outer * 3.4} -2.6`}
         fill="none"
         stroke={lash}
-        strokeWidth="2.2"
+        strokeWidth="1.6"
         strokeLinecap="round"
       />
       {/* blink: a lid that closes over the whole eye */}
@@ -963,6 +974,11 @@ interface Props {
   cue?: Cue | null;
   /** Turn off the idle motion (blink, breathing, sway), e.g. for still review sheets. */
   still?: boolean;
+  /** Sitting (office): the body drops to seat height and the legs bend toward the viewer. */
+  seated?: boolean;
+  /** What the hands are doing (office): typing on a keyboard, holding a tablet in both hands, on the
+   *  phone, or pointing to the viewer's left (at a board). Without it, the stage's own carry pose. */
+  action?: Action;
   /**
    * How far the character is from where it should be (shared/progression.ts, `messFor`):
    * 0 on pace; 1 one step behind (loose strands, shirt tail out, crooked badge); 2 further behind
@@ -972,7 +988,7 @@ interface Props {
   mess?: number;
 }
 
-export function SoftCharacter({ characterId, accent, stage = 1, expression = 'neutral', className, title, silhouette, cue, still, mess = 0 }: Props) {
+export function SoftCharacter({ characterId, accent, stage = 1, expression = 'neutral', className, title, silhouette, cue, still, mess = 0, seated = false, action }: Props) {
   const uid = `sc${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const coworker = COWORKER_LOOKS[characterId];
   const look = LOOKS[characterId] ?? coworker ?? LOOKS.avery;
@@ -1003,7 +1019,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
   const style = { '--char-delay': `${-(seed % 7) * 0.73}s` } as CSSProperties;
 
   // ---- legs and shoes ----
-  const trousers = 'M103.5 330 L196.5 330 C198.5 362 196.5 402 191.5 442 L186 517 L155.5 517 L152.5 390 C151.5 381 148.5 381 147.5 390 L144.5 517 L114 517 L108.5 442 C103.5 402 101.5 362 103.5 330Z';
+  const trousers = 'M110 276 L190 276 C192.5 296 192 318 188.5 340 C185.5 375 183 415 181.5 445 L180 517 L157 517 L153 352 C152.4 338 147.6 338 147 352 L143 517 L120 517 L118.5 445 C117 415 114.5 375 111.5 340 C108 318 107.5 296 110 276Z';
   const shoe = (x: number, dir: 1 | -1, key: string) => {
     const d = `M${x - 14 * dir} 514 C${x - 15 * dir} 506 ${x + 13 * dir} 505 ${x + 15 * dir} 513 L${x + 19 * dir} 527 C${x + 25 * dir} 530 ${x + 26 * dir} 540 ${x + 16 * dir} 540 L${x - 15 * dir} 540 C${x - 20 * dir} 540 ${x - 20 * dir} 532 ${x - 17 * dir} 527Z`;
     if (leather)
@@ -1030,36 +1046,57 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
         tube: true,
         inner: (
           <>
-            {blob(D, 150, 400, 10, 40, 0.75)}
-            {blob(D, 150, 334, 60, 12, 0.7)}
-            <path d="M128 360 C126 410 127 460 129 514" fill="none" stroke={lit(TR, 0.25)} strokeWidth="2" opacity="0.5" />
-            <path d="M172 360 C174 410 173 460 171 514" fill="none" stroke={dim(TR, 0.4)} strokeWidth="2" opacity="0.6" />
-            {blob(D, 129, 512, 18, 7, 0.55)}
-            {blob(D, 171, 512, 18, 7, 0.55)}
+            {blob(D, 150, 390, 7, 45, 0.75)}
+            {blob(D, 150, 282, 50, 10, 0.7)}
+            <path d="M131 320 C130 390 131 450 132 514" fill="none" stroke={lit(TR, 0.2)} strokeWidth="1.6" opacity="0.45" />
+            <path d="M169 320 C170 390 169 450 168 514" fill="none" stroke={dim(TR, 0.4)} strokeWidth="1.6" opacity="0.55" />
+            {blob(D, 132, 420, 9, 4, 0.25)}
+            {blob(D, 168, 420, 9, 4, 0.25)}
+            {blob(D, 132, 512, 14, 6, 0.55)}
+            {blob(D, 168, 512, 14, 6, 0.55)}
           </>
         ),
       })}
       {level >= 3 && (
-        <g data-part="spill">
+        <g data-part="spill" transform="translate(-2 -24)">
           <path d="M160 418 C166 412 176 414 178 421 C180 428 172 433 166 431 C162 436 156 431 160 426 C155 424 156 419 160 418Z" fill="#6b4226" opacity="0.6" />
           <circle cx="170" cy="440" r="2.2" fill="#6b4226" opacity="0.5" />
         </g>
       )}
       {level >= 2 && (
         // wrinkled trouser legs
-        <path d="M120 470 l10 -4 M118 486 l12 -2 M170 462 l10 4 M168 480 l12 2" stroke={dim(TR, 0.45)} strokeWidth="1.6" strokeLinecap="round" opacity="0.8" />
+        <path d="M124 452 l10 -4 M123 470 l12 -2 M160 446 l10 4 M159 464 l12 2" stroke={dim(TR, 0.45)} strokeWidth="1.6" strokeLinecap="round" opacity="0.8" />
       )}
-      {shoe(129, -1, 'shoeL')}
-      {shoe(171, 1, 'shoeR')}
+      <g transform="translate(132 540) scale(0.86) translate(-132 -540)">{shoe(132, -1, 'shoeL')}</g>
+      <g transform="translate(168 540) scale(0.86) translate(-168 -540)">{shoe(168, 1, 'shoeR')}</g>
       {level >= 2 && (
         // an untied lace trailing on the floor
-        <path data-part="lace" d="M176 515 C184 520 181 530 189 535 C195 539 204 537 210 540" fill="none" stroke={leather ? '#c9b89c' : '#e3e6ee'} strokeWidth="2" strokeLinecap="round" />
+        <path data-part="lace" d="M172 516 C180 521 177 530 185 535 C191 539 200 537 206 540" fill="none" stroke={leather ? '#c9b89c' : '#e3e6ee'} strokeWidth="2" strokeLinecap="round" />
       )}
     </g>
   );
 
+  // Sitting, seen from the front: the lap toward the viewer, shins down to the floor.
+  const seatedLegs = (
+    <g key="legs-seated" data-part="seated">
+      {vol(D, 'lap', 'M108 382 L192 382 C195 402 195 428 191 444 C182 452 160 452 153 446 L147 446 C140 452 118 452 109 444 C105 428 105 402 108 382Z', TR, {
+        inner: (
+          <>
+            {blob(D, 150, 392, 46, 9, 0.5)}
+            {blob(D, 150, 440, 6, 12, 0.6)}
+            <path d="M131 400 C131 420 131 432 131 442 M169 400 C169 420 169 432 169 442" stroke={lit(TR, 0.18)} strokeWidth="1.4" opacity="0.4" />
+          </>
+        ),
+      })}
+      {vol(D, 'shinL', 'M119 438 L145 438 L143 520 L122 520Z', dim(TR, 0.08), { tube: true, inner: blob(D, 132, 444, 14, 8, 0.55) })}
+      {vol(D, 'shinR', 'M155 438 L181 438 L178 520 L157 520Z', dim(TR, 0.12), { tube: true, inner: blob(D, 168, 444, 14, 8, 0.55) })}
+      <g transform="translate(132 540) scale(0.86) translate(-132 -540)">{shoe(132, -1, 'shoeL')}</g>
+      <g transform="translate(168 540) scale(0.86) translate(-168 -540)">{shoe(168, 1, 'shoeR')}</g>
+    </g>
+  );
+
   // ---- neck ----
-  const neck = 'M133 138 L133.5 171 C133.5 179 128 184 121 186 L179 186 C172 184 166.5 179 166.5 171 L167 138Z';
+  const neck = 'M130 136 L130.5 172 C130.5 180 124.5 184 117 186 L183 186 C175.5 184 169.5 180 169.5 172 L170 136Z';
   const neckEl = vol(D, 'neck', neck, dim(skin, 0.08), { rim: 0.5, inner: <>{blob(D, 150, 150, 26, 16, 0.75)}{blob(D, 164, 170, 6, 18, 0.35)}</> });
 
   // ---- torso and outfit ----
@@ -1307,10 +1344,11 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
   const sleeve = dress ? (dress.cut === 'shirt' ? SHIRT : J) : developing ? JACKET : KNIT;
   const rolled = dress?.cut === 'shirt';
   const hand = (key: string, x: number, y: number, angle: number, flip: 1 | -1) => (
-    <g key={key} transform={`translate(${x} ${y}) rotate(${angle}) scale(${flip} 1)`}>
-      {vol(D, `${key}palm`, 'M-8.5 -2 C-9.5 8 -7 17 0 18.5 C7 17 9.5 8 8.5 -2 C5 -4.5 -5 -4.5 -8.5 -2Z', skin, { rim: 0.5, inner: blob(D, 0, -1, 10, 5, 0.45) })}
-      <path d="M-8 3 C-12 7 -11.5 13 -8 15" fill="none" stroke={dim(skin, 0.22)} strokeWidth="5.2" strokeLinecap="round" />
-      <path d="M-2 12 v5 M2.5 12 v5" stroke={dim(skin, 0.3)} strokeWidth="1" strokeLinecap="round" opacity="0.6" />
+    // A relaxed hand: palm, four fingers curled a little, and the thumb along the side.
+    <g key={key} transform={`translate(${x} ${y}) rotate(${angle}) scale(${flip * 1.05} 1.25)`}>
+      {vol(D, `${key}palm`, 'M-8.5 -2 C-9.5 6 -9 12 -7.5 16 L-6.5 25 C-5.5 28 -3 28 -2.5 25 L-1.8 27 C-1 30 2 30 2.4 27 L3 26 C3.8 29 6.5 28.6 6.8 25.5 L7.2 22 C8.2 24 10 23 9.6 20 L8.8 13 C9.8 8 9.4 3 8.5 -2 C5 -4.5 -5 -4.5 -8.5 -2Z', skin, { rim: 0.4, inner: blob(D, 0, -1, 10, 5, 0.4) })}
+      <path d="M-8 3 C-12 8 -12 15 -9 19" fill="none" stroke={dim(skin, 0.16)} strokeWidth="5" strokeLinecap="round" />
+      <path d="M-2.4 16 v8 M2.2 16 v9 M6.4 15 v8" stroke={dim(skin, 0.32)} strokeWidth="0.9" strokeLinecap="round" opacity="0.6" />
     </g>
   );
   const cuff = (key: string, x: number, y: number, angle: number) => (
@@ -1377,70 +1415,70 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
   let arms: ReactNode;
   if (!developing) {
     // Viewer-left arm holds the notebook to the chest; the other arm hangs relaxed.
-    const upperL: P[] = [[107, 200], [97, 236], [100, 268]];
-    const foreL: P[] = [[100, 268], [128, 268], [158, 257]];
-    const armR: P[] = [[194, 201], [205, 238], [208, 272], [209, 302], [207, 324]];
+    const upperL: P[] = [[107, 200], [96, 245], [99, 288]];
+    const foreL: P[] = [[99, 288], [128, 283], [158, 264]];
+    const armR: P[] = [[194, 201], [206, 248], [209, 296], [208, 345], [204, 392]];
     arms = (
       <>
         {papers('papersN', 150, 206, -7)}
-        {notebook('notebook', 148, 244, -7, 62, 80, 'top')}
+        {notebook('notebook', 148, 250, -7, 62, 80, 'top')}
         {vol(D, 'upperL', limb(upperL, [14, 12.8, 11.8]), sleeve, { tube: true, inner: blob(D, 108, 210, 10, 16, 0.3) })}
-        <circle cx="100" cy="268" r="11.8" fill={D.tube(sleeve)} />
-        {vol(D, 'foreL', limb(foreL, [11.8, 10.8, 9.4]), sleeve, { tube: true, inner: blob(D, 104, 268, 12, 10, 0.35) })}
-        {cuff('cuffL', 158, 257, -20 + 90)}
-        {hand('handL', 167, 253, -105, 1)}
+        <circle cx="99" cy="288" r="11.8" fill={D.tube(sleeve)} />
+        {vol(D, 'foreL', limb(foreL, [11.8, 10.8, 9.4]), sleeve, { tube: true, inner: blob(D, 103, 288, 12, 10, 0.35) })}
+        {cuff('cuffL', 158, 264, -30 + 90)}
+        {hand('handL', 167, 259, -112, 1)}
         {vol(D, 'armR', limb(armR, [14, 12.8, 11.8, 10.6, 9.4]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.35) })}
-        {cuff('cuffR', 207, 324, 0)}
-        {hand('handR', 207, 328, 4, -1)}
+        {cuff('cuffR', 204, 392, 4)}
+        {hand('handR', 204, 396, 6, -1)}
       </>
     );
   } else {
     // Notebook tucked under the viewer-left arm, smartwatch on the other wrist, shoulders back.
-    const armL: P[] = [[106, 199], [95, 236], [92, 270], [95, 300], [101, 323]];
-    const armR: P[] = [[194, 199], [206, 236], [209, 270], [210, 300], [208, 323]];
+    const armL: P[] = [[106, 199], [94, 247], [91, 295], [95, 345], [101, 390]];
+    const armR: P[] = [[194, 199], [206, 247], [209, 295], [206, 345], [200, 390]];
     arms = (
       <>
-        {papers('papersN', 112, 242, 7)}
-        {carried(112, 284, 7)}
+        {papers('papersN', 113, 252, 6)}
+        {carried(113, 296, 6)}
         {rolled ? (
           // sleeves rolled to the elbow, bare forearms
           <>
             {vol(D, 'foreL', limb(armL.slice(1), [11.8, 11.2, 10.6, 9.4]), skin, { tube: true, rim: 0.4 })}
             {vol(D, 'armL', limb(armL.slice(0, 3), [14.5, 13, 12.4]), sleeve, { tube: true, inner: blob(D, 106, 210, 10, 16, 0.3) })}
-            <rect x="80" y="263" width="24" height="11" rx="5" fill={dim(sleeve, 0.08)} transform="rotate(-6 92 268)" />
-            <path d="M82 267 h20" stroke={dim(sleeve, 0.22)} strokeWidth="1.2" transform="rotate(-6 92 268)" />
+            <rect x="79" y="290" width="24" height="11" rx="5" fill={dim(sleeve, 0.08)} transform="rotate(-4 91 295)" />
+            <path d="M81 294 h20" stroke={dim(sleeve, 0.22)} strokeWidth="1.2" transform="rotate(-4 91 295)" />
           </>
         ) : (
           <>
             {vol(D, 'armL', limb(armL, [14.5, 13, 12, 10.8, 9.6]), sleeve, { tube: true, inner: blob(D, 106, 210, 10, 16, 0.3) })}
-            {cuff('cuffL', 101, 323, -12)}
+            {cuff('cuffL', 101, 390, -10)}
           </>
         )}
-        {hand('handL', 102, 327, -10, 1)}
+        {hand('handL', 102, 394, -8, 1)}
         {rolled ? (
           <>
             {vol(D, 'foreR', limb(armR.slice(1), [11.8, 11.2, 10.6, 9.4]), dim(skin, 0.05), { tube: true, rim: 0.4 })}
             {vol(D, 'armR', limb(armR.slice(0, 3), [14.5, 13, 12.4]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.4) })}
-            <rect x="197" y="263" width="24" height="11" rx="5" fill={dim(sleeve, 0.12)} transform="rotate(4 209 268)" />
-            <path d="M199 267 h20" stroke={dim(sleeve, 0.25)} strokeWidth="1.2" transform="rotate(4 209 268)" />
+            <rect x="197" y="290" width="24" height="11" rx="5" fill={dim(sleeve, 0.12)} transform="rotate(4 209 295)" />
+            <path d="M199 294 h20" stroke={dim(sleeve, 0.25)} strokeWidth="1.2" transform="rotate(4 209 295)" />
           </>
         ) : (
           <>
             {vol(D, 'armR', limb(armR, [14.5, 13, 12, 10.8, 9.6]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.4) })}
-            {cuff('cuffR', 208, 323, 0)}
+            {cuff('cuffR', 200, 390, 8)}
           </>
         )}
-        {hand('handR', 208, 327, 4, -1)}
+        {hand('handR', 199, 394, 8, -1)}
         {dress?.phone && (
-          <g key="phone" data-part="phone" transform="rotate(10 211 338)">
+          <g key="phone" data-part="phone" transform="translate(-9 66) rotate(10 211 338)">
             <rect x="203" y="322" width="15.5" height="28" rx="3.2" fill="#1d2230" />
             <rect x="204.8" y="324.6" width="11.9" height="22" rx="2" fill={accent} opacity="0.6" />
             <rect x="206" y="326" width="5" height="6" rx="1.2" fill="#ffffff" opacity="0.5" />
           </g>
         )}
-        {dress?.phone && <path d="M199.5 333 C201 337 203.5 339 206.5 339" fill="none" stroke={dim(skin, 0.15)} strokeWidth="5" strokeLinecap="round" />}
+        {dress?.phone && <path transform="translate(-9 66)" d="M199.5 333 C201 337 203.5 339 206.5 339" fill="none" stroke={dim(skin, 0.15)} strokeWidth="5" strokeLinecap="round" />}
         {/* smartwatch */}
-        <g key="watch" transform="rotate(4 208 316)">
+        <g key="watch" transform="translate(-6 66) rotate(8 208 316)">
           <rect x="198" y="312" width="20" height="8" rx="3" fill="#1d2230" />
           <rect x="201.5" y="309" width="13" height="14" rx="4" fill="#2a3142" />
           <rect x="203.5" y="311" width="9" height="10" rx="2.5" fill={accent} opacity="0.9" />
@@ -1448,6 +1486,92 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
         </g>
       </>
     );
+  }
+
+  // Office actions replace the stage's carry pose. Points are in the upper body's own coordinates.
+  let overHead: ReactNode = null;
+  if (action) {
+    const skinArm = dim(skin, 0.05);
+    const upper = (key: string, pts: P[], shadeBy = 0) =>
+      vol(D, key, limb(pts, [14.5, 13, 12.2]), dim(sleeve, shadeBy), { tube: true, inner: blob(D, pts[0][0], pts[0][1] + 10, 10, 16, 0.3) });
+    const fore = (key: string, pts: P[], shadeBy = 0) =>
+      vol(D, key, limb(pts, [12.2, 11, 9.6]), rolled ? skinArm : dim(sleeve, shadeBy), { tube: true, rim: 0.4 });
+    const elbow = (x: number, y: number, shadeBy = 0) => <circle key={`elbow${x}`} cx={x} cy={y} r="12.2" fill={D.tube(rolled ? skinArm : dim(sleeve, shadeBy))} />;
+    const wrist = (key: string, x: number, y: number, angle: number) => (rolled ? null : cuff(key, x, y, angle));
+    if (action === 'typing') {
+      // Elbows by the sides, forearms toward the viewer, hands resting on the keys.
+      arms = (
+        <>
+          {upper('upL', [[106, 199], [97, 246], [98, 292]])}
+          {upper('upR', [[194, 199], [203, 246], [202, 292]], 0.05)}
+          {elbow(98, 292)}
+          {elbow(202, 292, 0.05)}
+          {fore('foreL', [[98, 292], [108, 310], [120, 326]])}
+          {fore('foreR', [[202, 292], [192, 310], [180, 326]], 0.05)}
+          {wrist('cuffL', 120, 326, -35)}
+          {wrist('cuffR', 180, 326, 35)}
+          {hand('handL', 124, 330, -40, 1)}
+          {hand('handR', 176, 330, 40, -1)}
+        </>
+      );
+    } else if (action === 'tablet') {
+      // A tablet held in both hands in front of the body, screen toward the face.
+      arms = (
+        <>
+          {upper('upL', [[106, 199], [97, 246], [99, 290]])}
+          {upper('upR', [[194, 199], [203, 246], [201, 290]], 0.05)}
+          {elbow(99, 290)}
+          {elbow(201, 290, 0.05)}
+          {fore('foreL', [[99, 290], [110, 298], [122, 300]])}
+          {fore('foreR', [[201, 290], [190, 298], [178, 300]], 0.05)}
+          <g key="held-tablet" data-part="held-tablet" transform="rotate(-4 150 298)">
+            <rect x="112" y="276" width="76" height="50" rx="5" fill={SHADOW} opacity="0.25" />
+            <rect x="110" y="273" width="80" height="52" rx="5" fill={D.soft('#2a2f3c', 1)} />
+            <rect x="114" y="276.5" width="72" height="45" rx="2.5" fill={D.soft(accent, 0.6)} opacity="0.35" />
+          </g>
+          {hand('handL', 116, 296, -75, 1)}
+          {hand('handR', 184, 296, 75, -1)}
+        </>
+      );
+    } else if (action === 'phone') {
+      // Viewer-left hand holds the phone to the ear (drawn over the head); the other arm hangs.
+      arms = (
+        <>
+          {upper('upL', [[106, 199], [90, 232], [84, 262]])}
+          {elbow(84, 262)}
+          {vol(D, 'armR', limb([[194, 199], [206, 247], [209, 295], [206, 345], [200, 390]], [14.5, 13, 12, 10.8, 9.6]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.4) })}
+          {wrist('cuffR', 200, 390, 8)}
+          {hand('handR', 199, 394, 8, -1)}
+        </>
+      );
+      overHead = (
+        <g key="phone-arm" data-part="phone-call">
+          {fore('foreL', [[84, 262], [92, 214], [108, 176]])}
+          {wrist('cuffL', 108, 176, 25 + 180)}
+          <rect x="104" y="118" width="13" height="30" rx="3" fill="#1d2230" transform="rotate(-12 110 133)" />
+          {hand('handL', 112, 168, 160, -1)}
+        </g>
+      );
+    } else {
+      // Pointing to the viewer's left (at a board); the other arm keeps what it carries.
+      arms = (
+        <>
+          {upper('upL', [[106, 199], [82, 222], [60, 238]])}
+          {elbow(60, 238)}
+          {fore('foreL', [[60, 238], [40, 240], [22, 236]])}
+          {wrist('cuffL', 22, 236, 85)}
+          <g key="pointing" transform="translate(16 236) rotate(95) scale(1.05 1.25)">
+            <path d="M-7 -1 C-8 6 -6 11 0 12 C6 11 8 6 7 -1 C4 -3.5 -4 -3.5 -7 -1Z" fill={D.soft(skin, 0.6)} />
+            <path d="M-2.5 9 L-2.5 26" stroke={skin} strokeWidth="5" strokeLinecap="round" />
+            <path d="M-6 4 C-10 7 -9 11 -6 12" fill="none" stroke={dim(skin, 0.16)} strokeWidth="4.4" strokeLinecap="round" />
+          </g>
+          {carried(196, 296, -6)}
+          {vol(D, 'armR', limb([[194, 199], [206, 247], [209, 295], [206, 345], [200, 390]], [14.5, 13, 12, 10.8, 9.6]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.4) })}
+          {wrist('cuffR', 200, 390, 8)}
+          {hand('handR', 199, 394, 8, -1)}
+        </>
+      );
+    }
   }
 
   // ---- head ----
@@ -1469,8 +1593,8 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
             {blob(D, 124, 126, 13, 9, 0.22, '#fff1e0')}
             {blob(D, 176, 128, 12, 9, 0.12, '#fff1e0')}
             {blob(D, 186, 132, 12, 26, 0.28)}
-            {blob(D, 124, 128, 11, 6.5, f.blush, '#ff6f6f')}
-            {blob(D, 176, 128, 11, 6.5, f.blush * 0.85, '#ff6f6f')}
+            {blob(D, 124, 128, 11, 6.5, f.blush * 0.55, '#e8766e')}
+            {blob(D, 176, 128, 11, 6.5, f.blush * 0.45, '#e8766e')}
             {blob(D, 150, 160, 30, 9, 0.35)}
           </>
         ),
@@ -1497,7 +1621,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
       {eye(D, EYES[0], f, 'l', look, motion)}
       {eye(D, EYES[1], f, 'r', look, motion)}
       {f.brows.map((pts, i) => (
-        <path key={`brow${i}`} d={limb(pts, [2.9, 2.6, 1.6])} fill={dim(look.hair, 0.15)} />
+        <path key={`brow${i}`} d={limb(pts.map(([x, y]) => [x, y + 3] as P), [2.4, 2.1, 1.2])} fill={dim(look.hair, 0.15)} />
       ))}
       {messy && roughFace(D, look, level)}
       {mouth(D, f, look)}
@@ -1516,7 +1640,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
   const bodyCue = motion && cue?.kind === 'cheer' ? 'char-cheer' : '';
   const cueKey = cue?.id ?? 'none';
   const headGroup = (content: ReactNode, key: string) => (
-    <g key={key} transform={tilt}>
+    <g key={key} transform={`${tilt} ${HEAD_FIT}`}>
       <g key={cueKey} className={headCue}>
         {content}
       </g>
@@ -1525,8 +1649,9 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
 
   const body = (
     <>
-      {legs}
+      {seated ? seatedLegs : legs}
       <g transform={lean}>
+      <g transform={seated ? `translate(0 ${SEAT_DROP}) ${UPPER_FIT}` : UPPER_FIT}>
       <g className={motion ? 'char-breathe' : undefined}>
         {headGroup(back, 'back')}
         <g data-part="body">
@@ -1538,6 +1663,8 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
           {arms}
         </g>
         {headGroup(head, 'head')}
+        {overHead}
+      </g>
       </g>
       </g>
     </>
@@ -1557,12 +1684,12 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
       </defs>
       {!silhouette && !messy && !dress && tier >= 3 && (
         // a warm glow behind a Capable / Leader character on pace
-        <ellipse data-part="glow" cx="150" cy="250" rx={tier >= 4 ? 140 : 120} ry={tier >= 4 ? 240 : 215} fill={D.blob(tier >= 4 ? '#ffd98a' : '#a8dcff')} opacity={tier >= 4 ? 0.3 : 0.18} />
+        <ellipse data-part="glow" cx="150" cy="300" rx={tier >= 4 ? 125 : 108} ry={tier >= 4 ? 250 : 228} fill={D.blob(tier >= 4 ? '#ffd98a' : '#a8dcff')} opacity={tier >= 4 ? 0.3 : 0.18} />
       )}
-      {!silhouette && <ellipse cx="150" cy="541" rx="80" ry="12" fill={D.blob('#000000')} opacity="0.5" />}
+      {!silhouette && <ellipse cx="150" cy="541" rx="58" ry="10" fill={D.blob('#000000')} opacity="0.5" />}
       {level >= 3 && (
         // a frazzled scribble over the head
-        <path data-part="frazzle" transform="translate(222 46) scale(1.6) translate(-226 -40)" d="M226 40 c-4 -9 8 -14 12 -7 c4 7 -8 12 -10 4 c-2 -9 12 -12 15 -4 c3 8 -9 11 -10 3 c-1 -8 13 -9 14 -1 c1 6 -6 9 -9 5" fill="none" stroke="#9aa3b8" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
+        <path data-part="frazzle" transform="translate(196 66) scale(1.3) translate(-226 -40)" d="M226 40 c-4 -9 8 -14 12 -7 c4 7 -8 12 -10 4 c-2 -9 12 -12 15 -4 c3 8 -9 11 -10 3 c-1 -8 13 -9 14 -1 c1 6 -6 9 -9 5" fill="none" stroke="#9aa3b8" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
       )}
       <g className={motion ? 'char-sway' : undefined}>
         <g key={`body-${cueKey}`} className={bodyCue} filter={silhouette ? `url(#${uid}sil)` : undefined}>

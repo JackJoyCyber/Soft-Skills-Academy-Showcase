@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
-import { SoftCharacter } from '../src/components/SoftCharacter';
+import { SoftCharacter, type Action } from '../src/components/SoftCharacter';
 import { CONTENT } from '../shared/generated/content';
 import { lookFor, type Outcome } from '../shared/progression';
 
@@ -21,11 +21,30 @@ const STAGE_NAME: Record<number, string> = { 1: 'Stage 1 · New Hire', 2: 'Stage
 
 const growthId = process.argv[4] ?? 'avery';
 const chars = CONTENT.cast.characters.filter((c) => WHO === 'all' || WHO === 'rough' || c.id === (WHO === 'growth' || WHO === 'setback' ? growthId : WHO));
-const figure = (id: string, accent: string, stage: number, e: (typeof EXPRESSIONS)[number], label: string, mess = 0) =>
-  `<figure><div class="f">${renderToStaticMarkup(<SoftCharacter characterId={id} accent={accent} stage={stage} expression={e} mess={mess} still />)}</div><figcaption>${label}</figcaption></figure>`;
+const figure = (id: string, accent: string, stage: number, e: (typeof EXPRESSIONS)[number], label: string, mess = 0, pose: { seated?: boolean; action?: Action } = {}) =>
+  `<figure><div class="f">${renderToStaticMarkup(<SoftCharacter characterId={id} accent={accent} stage={stage} expression={e} mess={mess} still {...pose} />)}</div><figcaption>${label}</figcaption></figure>`;
 
+const POSES: [string, { seated?: boolean; action?: Action }][] = [
+  ['standing', {}],
+  ['seated, typing', { seated: true, action: 'typing' }],
+  ['seated, tablet', { seated: true, action: 'tablet' }],
+  ['on the phone', { action: 'phone' }],
+  ['pointing', { action: 'point' }],
+];
 const rows =
-  WHO === 'coworkers'
+  WHO === 'poses'
+    ? [
+        `<h2>${chars[0]?.defaultName ?? 'Avery'} · office poses (Stage 1 and Stage 3)</h2><div class="row">${POSES.map(([l, p]) => figure(growthId, CONTENT.cast.characters.find((c) => c.id === growthId)!.accent, 1, 'neutral', l, 0, p)).join('')}</div>`,
+        `<div class="row">${POSES.map(([l, p]) => figure(growthId, CONTENT.cast.characters.find((c) => c.id === growthId)!.accent, 3, 'neutral', l, 0, p)).join('')}</div>`,
+        `<h2>Coworkers at work</h2><div class="row">${[
+          ['marcus', 'Marcus · typing', { seated: true, action: 'typing' as Action }],
+          ['priya', 'Priya · tablet', { seated: true, action: 'tablet' as Action }],
+          ['dana', 'Dana · on the phone', { action: 'phone' as Action }],
+        ]
+          .map(([id, l, p]) => figure(id as string, CONTENT.cast.coworkers.find((c) => c.id === id)!.accent, 1, 'neutral', l as string, 0, p as { seated?: boolean; action?: Action }))
+          .join('')}</div>`,
+      ]
+    : WHO === 'coworkers'
     ? CONTENT.cast.coworkers.map(
         (c) => `<h2>${c.name} · ${c.role}</h2><div class="row">${EXPRESSIONS.map((e) => figure(c.id, c.accent, 1, e, e)).join('')}</div>`,
       )
@@ -71,7 +90,7 @@ const file = `${OUT}/${WHO}.html`;
 writeFileSync(file, html);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-const page = await browser.newPage({ viewport: { width: WHO === 'all' || WHO === 'rough' ? 1880 : 1520, height: 800 }, deviceScaleFactor: 2 });
+const page = await browser.newPage({ viewport: { width: WHO === 'all' || WHO === 'rough' || WHO === 'poses' ? 1880 : 1520, height: 800 }, deviceScaleFactor: 2 });
 await page.goto(`file://${file}`);
 await page.screenshot({ path: `${OUT}/${WHO}.png`, fullPage: true });
 await browser.close();
