@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { AppState, TeamCard } from '../shared/types';
 import { holdTestId } from './hold';
+import { closeAdmin, openAdmin } from './admin';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:47800';
 const OUT = process.argv[3] ?? 'test-results/day6';
@@ -78,7 +79,8 @@ await page.evaluate(() => {
   localStorage.setItem('ssa-last-team', '1');
 });
 await page.reload();
-await page.getByTestId('teams-panel').waitFor();
+await page.getByTestId('facilitator-mode').waitFor();
+await openAdmin(page, 'teams');
 await wait(800);
 check('the Teams panel shows 5 of 10 teams', (await count()) === '5 of 10', await count());
 const before = await state();
@@ -91,7 +93,7 @@ await page.getByTestId('add-team-form').waitFor();
 const takenLooks = await page.getByTestId('new-team-look').locator('button[disabled]').evaluateAll((els) => els.map((e) => e.getAttribute('data-look')));
 check('the look picker shows the five looks in use as taken', JSON.stringify(takenLooks) === JSON.stringify(['avery', 'theo', 'sam', 'elena', 'kai']), takenLooks.join(','));
 check('the look picker offers ten looks', (await page.getByTestId('new-team-look').locator('[data-look]').count()) === 10);
-await axeScan('Facilitator Mode with the add-team form open');
+await axeScan('Admin with the add-team form open');
 await page.getByRole('button', { name: 'Cancel' }).click();
 await addTeam('Team Lantern', 'maya');
 check('the new team is on the ring and in front', (await frontId()) === '6', await frontId());
@@ -99,7 +101,9 @@ check('the count reads 6 of 10', (await count()) === '6 of 10');
 check('the ring shows the new character with the default name', (await page.getByTestId('carousel-item-6').innerText()).includes('Maya'));
 check('the new look is drawn on the ring', (await page.getByTestId('carousel-item-6').locator('svg[data-figure="soft"]').count()) === 1);
 check('the new team starts like every team (level 1, 0 XP)', JSON.stringify((await state()).teams.find((t) => t.id === 6)!.progress?.xp) === '0');
+await closeAdmin(page);
 await page.screenshot({ path: `${OUT}/01-ring-six-teams.png` });
+await openAdmin(page, 'teams');
 
 // ---------- Fill up to ten ----------
 await addTeam('Team Orchard', 'jordan');
@@ -112,6 +116,7 @@ check('adding an eleventh team is not offered', await page.getByTestId('add-team
 const looks = (await state()).teams.map((t) => t.characterId);
 check('every team has its own look', new Set(looks).size === 10, looks.join(','));
 // Turn the ring with the keyboard through all ten.
+await closeAdmin(page);
 await page.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => undefined);
 const seen = new Set<string>();
 for (let i = 0; i < 10; i++) {
@@ -120,6 +125,7 @@ for (let i = 0; i < 10; i++) {
   seen.add((await frontId()) ?? '');
 }
 check('the arrow keys visit all ten teams', seen.size === 10, [...seen].join(','));
+await openAdmin(page, 'teams');
 await page.getByTestId('team-row-1').click();
 await wait(1000);
 check('clicking a team in the panel brings it to the front', (await frontId()) === '1');
@@ -130,7 +136,8 @@ await wait(1200);
 await page.screenshot({ path: `${OUT}/02-ring-ten-teams-presentation.png` });
 await page.evaluate(() => sessionStorage.setItem('ssa-mode', 'facilitator'));
 await page.reload();
-await page.getByTestId('teams-panel').waitFor();
+await page.getByTestId('facilitator-mode').waitFor();
+await openAdmin(page, 'teams');
 await wait(800);
 
 // ---------- Removing: no history → deleted ----------
@@ -182,19 +189,24 @@ check('the Removed teams list is empty again', (await page.getByTestId('archived
 check('the ring brings the returning team to the front', (await frontId()) === '1');
 
 // ---------- No team changes during a session ----------
+await closeAdmin(page);
 await page.getByRole('radiogroup', { name: 'Team for this session' }).getByText('Team Orchard').click();
 await holdTestId(page, 'start-session');
 await page.getByTestId('running-session').waitFor();
 await wait(900);
 check('a session can start for an added team', (await state()).session?.teamId === 7);
+await openAdmin(page, 'teams');
 check('during a session the Teams panel offers no add or remove', (await page.getByTestId('add-team').count()) === 0 && (await page.getByTestId('remove-team').count()) === 0);
+await closeAdmin(page);
 check('the ring is on the session team', (await frontId()) === '7');
 const others = (await state()).teams.filter((t: TeamCard) => t.id !== 7);
 check('other teams carry identity only during the session', others.every((t) => t.progress === null));
 await holdTestId(page, 'end-session');
 await page.getByTestId('running-session').waitFor({ state: 'detached' });
 await wait(600);
+await openAdmin(page, 'teams');
 check('after the session the Teams panel is back', (await page.getByTestId('add-team').count()) === 1);
+await closeAdmin(page);
 await axeScan('Facilitator Mode home with ten teams');
 
 check('no console errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));

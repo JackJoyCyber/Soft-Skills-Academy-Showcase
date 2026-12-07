@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getPool, query, tx } from './db.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
+import { requireFacilitator } from './auth.js';
 import { assertNoActiveSession, assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
 import { loadArchived, loadIdentities, loadProgress } from './teams.js';
 import { MAX_TEAM_ID } from '../shared/constants.js';
@@ -34,12 +35,14 @@ export async function getTeam(req: ApiRequest, idRaw: string): Promise<ApiResult
   return { status: 200, body: { team: { ...identity, progress } } };
 }
 
-const startSchema = z.object({ id: uuid, teamId: z.number().int().min(1).max(MAX_TEAM_ID) });
+const startSchema = z.object({ id: uuid, teamId: z.number().int().min(1).max(MAX_TEAM_ID), purpose: z.enum(['training', 'corrections']).default('training') });
 
 export async function startSession(req: ApiRequest): Promise<ApiResult> {
   const parsed = startSchema.safeParse(req.body);
   if (!parsed.success) throw new HttpError(400, 'invalid', 'Choose a team to start the session.');
-  const { id, teamId } = parsed.data;
+  const { id, teamId, purpose } = parsed.data;
+  // Correcting a team's record is the facilitator's; a presenter only runs training sessions.
+  if (purpose === 'corrections') await requireFacilitator(req);
   return tx(async (c) => {
     const active = await getActiveSession(c);
     if (active) {
@@ -48,7 +51,7 @@ export async function startSession(req: ApiRequest): Promise<ApiResult> {
     }
     const team = await query(c, 'select 1 from teams where id = $1 and archived_at is null', [teamId]);
     if (!team.length) throw new HttpError(409, 'team_archived', 'That team is not on the ring. Bring it back first.');
-    await query(c, 'insert into training_sessions (id, team_id) values ($1, $2)', [id, teamId]);
+    await query(c, 'insert into training_sessions (id, team_id, purpose) values ($1, $2, $3)', [id, teamId, purpose]);
     return { status: 200, body: { session: await getActiveSession(c) } };
   });
 }

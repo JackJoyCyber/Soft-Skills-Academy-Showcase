@@ -18,6 +18,7 @@ import { loadProgress, toIdentity } from './teams.js';
 import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
 import { MAX_TEAM_ID } from '../shared/constants.js';
+import { isCorrection } from '../shared/progression.js';
 import type { CohortResults, ResultsLesson, ResultsTeam } from '../shared/types.js';
 
 /** Every table that holds learning history, children first (the order a reset deletes them in). */
@@ -58,7 +59,8 @@ export async function buildResults(db: Db): Promise<CohortResults> {
   const teams = await query<Parameters<typeof toIdentity>[0] & { archived_at: Date | null }>(db, 'select * from teams order by archived_at nulls first, id');
   const ids = teams.map((t) => Number(t.id));
   const progress = await loadProgress(db, ids);
-  const sessions = await query<{ team_id: number; started_at: Date; ended_at: Date | null }>(db, 'select team_id, started_at, ended_at from training_sessions order by started_at');
+  // Sessions opened only to correct a record are not training sessions.
+  const sessions = await query<{ team_id: number; started_at: Date; ended_at: Date | null }>(db, `select team_id, started_at, ended_at from training_sessions where purpose = 'training' order by started_at`);
   const attempts = await query<{
     id: string;
     team_id: number;
@@ -92,7 +94,7 @@ export async function buildResults(db: Db): Promise<CohortResults> {
       .filter((a) => Number(a.team_id) === id)
       .map((a): ResultsLesson => {
         const lesson = lessonOf(Number(a.week));
-        const mine = events.filter((e) => e.attempt_id === a.id);
+        const mine = events.filter((e) => e.attempt_id === a.id && !isCorrection(e)); // corrections are listed on their own
         return {
           week: Number(a.week),
           title: lesson?.title ?? `Week ${a.week}`,
@@ -132,8 +134,11 @@ export async function buildResults(db: Db): Promise<CohortResults> {
       lessons,
       openedEarly: unlocks.filter((u) => Number(u.team_id) === id).map((u) => ({ week: Number(u.week), reason: u.reason })),
       corrections: events
-        .filter((e) => Number(e.team_id) === id && e.attempt_id === null && e.kind === 'adjustment')
-        .map((e) => ({ id: e.id, xp: e.xp, traits: e.traits, reason: e.reason ?? '', at: e.created_at.toISOString() })),
+        .filter((e) => Number(e.team_id) === id && isCorrection(e))
+        .map((e) => {
+          const week = e.attempt_id ? attempts.find((a) => a.id === e.attempt_id)?.week : undefined;
+          return { id: e.id, xp: e.xp, traits: e.traits, reason: e.reason ?? '', at: e.created_at.toISOString(), attemptId: e.attempt_id, week: week ? Number(week) : null };
+        }),
     });
   }
   return {

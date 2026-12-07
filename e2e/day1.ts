@@ -3,6 +3,7 @@
 import { chromium, type Page } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 import { holdTestId } from './hold';
+import { closeAdmin, openAdmin } from './admin';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:47800';
 const OUT = process.argv[3] ?? 'test-results/day1';
@@ -92,15 +93,18 @@ for (let i = 0; i < 5 && (await front(page)) !== 'carousel-item-1'; i++) {
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(700);
 }
+await openAdmin(page, 'teams');
 await page.getByTestId('edit-character-name').fill('Avery Test');
 await page.getByRole('button', { name: 'Rose' }).click();
 await page.getByTestId('save-identity').click();
 await page.getByText('Saved.').waitFor();
+await closeAdmin(page);
 await page.waitForTimeout(500);
 check('identity saved and shown on the stage', await page.getByTestId('team-details').getByText('Avery Test').isVisible());
 await page.reload();
 await page.getByTestId('facilitator-mode').waitFor();
 check('identity persists after reload', await page.getByTestId('team-details').getByText('Avery Test').isVisible());
+await openAdmin(page, 'teams');
 await page.getByTestId('edit-character-name').fill('Avery');
 await page.getByRole('button', { name: 'Teal' }).click();
 await page.getByTestId('save-identity').click();
@@ -120,6 +124,7 @@ check('queued change saved after reconnecting', (await page.getByTestId('save-in
 await page.getByTestId('edit-team-name').fill('Team Harbor');
 await page.getByTestId('save-identity').click();
 await page.getByText('Saved.').waitFor();
+await closeAdmin(page);
 
 // 5. Start a session for Team Grove (hold to confirm)
 await page.getByRole('radiogroup', { name: 'Team for this session' }).getByText('Team Grove').click();
@@ -142,7 +147,9 @@ check('ring moved to the session team', (await front(page)) === 'carousel-item-4
 await page.keyboard.press('ArrowRight');
 await page.waitForTimeout(700);
 check('ring stays locked during the session', (await front(page)) === 'carousel-item-4');
+await openAdmin(page, 'teams');
 check('identity editor locked during session', await page.getByTestId('edit-team-name').isDisabled());
+await closeAdmin(page);
 check('other teams marked not in session', (await page.getByText("Not in today's session").count()) === 4);
 await shot(page, '05-session-running');
 

@@ -14,6 +14,7 @@ import { loadEnv } from '../scripts/env';
 import { compareExports, verifyExport, type ExportFile } from '../server/backup-core';
 import type { BackupStatus, TeamCard, TeamHistory } from '../shared/types';
 import { holdTestId } from './hold';
+import { closeAdmin, openAdmin } from './admin';
 
 loadEnv();
 const BASE = process.argv[2] ?? 'http://127.0.0.1:47800';
@@ -101,8 +102,10 @@ await page.evaluate(() => {
 });
 await page.reload();
 await page.getByTestId('facilitator-mode').waitFor();
-await page.getByTestId('data-panel').waitFor();
-check('the Data panel is in Facilitator Mode', true);
+await openAdmin(page, 'data');
+check('the Data panel is in Admin', await page.getByTestId('data-panel').isVisible());
+await axeScan(page, 'Admin, Data');
+await closeAdmin(page);
 await axeScan(page, 'Facilitator Mode home');
 await page.getByTestId('nav-office').click();
 await page.getByTestId('office').waitFor();
@@ -113,20 +116,26 @@ await axeScan(page, 'Facilitator Guide');
 await page.goto(BASE);
 await page.evaluate(() => sessionStorage.setItem('ssa-screen', 'home'));
 await page.reload();
-await page.getByTestId('data-panel').waitFor();
+await page.getByTestId('facilitator-mode').waitFor();
+await openAdmin(page, 'data');
 check('the nightly backup shows as not set up yet', (await page.getByTestId('last-nightly').innerText()).includes('not set up yet'));
+await closeAdmin(page);
 
 // ---------- Closed during a session; offered when it ends ----------
 await page.getByRole('radiogroup', { name: 'Team for this session' }).getByText('Team Harbor').click();
 await holdOn(/start session/i);
 await page.getByTestId('running-session').waitFor();
 await wait(600);
+await openAdmin(page, 'data');
 check('during a session the Data panel has no export or restore', (await page.getByTestId('data-locked').count()) === 1 && (await page.getByTestId('download-export').count()) === 0);
 check('the export is refused by the server during a session (S3)', (await api(page, 'GET', '/api/export')).status === 409);
 await shotPanel(page, '01-data-during-session');
+await closeAdmin(page);
 await holdTestId(page, 'end-session');
 await page.getByTestId('export-offer').waitFor();
 check('ending the session offers an export', (await page.getByTestId('export-offer').innerText()).includes('Download a copy'));
+await page.getByTestId('export-offer-open').click();
+await page.getByTestId('download-export').waitFor();
 
 // ---------- Download all data ----------
 const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-export').click()]);
@@ -191,7 +200,7 @@ try {
   await p2.getByLabel('Confirm passphrase').fill(PASS);
   await p2.getByTestId('auth-submit').click();
   await p2.getByTestId('facilitator-mode').waitFor();
-  await p2.getByTestId('data-panel').waitFor();
+  await openAdmin(p2, 'data');
   await wait(600, p2);
   await p2.getByTestId('restore-file').setInputFiles(exportPath);
   await p2.getByRole('dialog').waitFor();
@@ -209,9 +218,11 @@ try {
   check("Team Harbor's card is identical after the restore", JSON.stringify(restored1) === JSON.stringify(original1), `XP ${restored1.progress?.xp} vs ${original1.progress?.xp}`);
   check("Team Harbor's history is identical after the restore", JSON.stringify(restoredHistory1) === JSON.stringify(originalHistory1));
   check('all five teams on the ring are identical', JSON.stringify(restoredTeams) === JSON.stringify(originalTeams));
+  await closeAdmin(p2);
   await p2.getByTestId('nav-home').click();
   await wait(600, p2);
   await p2.screenshot({ path: `${OUT}/05-restored-ring.png` });
+  await openAdmin(p2, 'data');
 
   const [dl2] = await Promise.all([p2.waitForEvent('download'), p2.getByTestId('download-export').click()]);
   const reexportPath = `${OUT}/reexport.json`;

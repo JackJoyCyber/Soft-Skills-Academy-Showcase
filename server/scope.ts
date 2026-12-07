@@ -8,12 +8,12 @@ import type { ActiveSessionInfo } from '../shared/types.js';
 import { MAX_TEAM_ID } from '../shared/constants.js';
 
 export async function getActiveSession(db: Db): Promise<ActiveSessionInfo | null> {
-  const rows = await query<{ id: string; team_id: number; started_at: Date }>(
+  const rows = await query<{ id: string; team_id: number; started_at: Date; purpose: 'training' | 'corrections' }>(
     db,
-    'select id, team_id, started_at from training_sessions where ended_at is null limit 1',
+    'select id, team_id, started_at, purpose from training_sessions where ended_at is null limit 1',
   );
   if (!rows.length) return null;
-  return { id: rows[0].id, teamId: Number(rows[0].team_id), startedAt: rows[0].started_at.toISOString() };
+  return { id: rows[0].id, teamId: Number(rows[0].team_id), startedAt: rows[0].started_at.toISOString(), purpose: rows[0].purpose };
 }
 
 /** Throws 403 if a session is active for a different team. */

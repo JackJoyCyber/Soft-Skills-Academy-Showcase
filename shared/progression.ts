@@ -6,7 +6,7 @@ export type TraitMap = Partial<Record<Trait, number>>;
 
 export interface LedgerEvent {
   id: string;
-  kind: 'decision' | 'completion' | 'focus' | 'ability' | 'bonus' | 'adjustment' | 'recovery' | 'void';
+  kind: 'decision' | 'completion' | 'focus' | 'ability' | 'bonus' | 'adjustment' | 'recovery' | 'correction' | 'void';
   xp: number;
   traits: TraitMap;
   ability: string | null;
@@ -263,3 +263,6 @@ function clean(t: TraitMap): TraitMap {
 export function sumEntries(entries: { xp: number; traits: TraitMap }[]) {
   return entries.reduce((acc, e) => ({ xp: acc.xp + e.xp, traits: addTraits(acc.traits, e.traits) }), { xp: 0, traits: {} as TraitMap });
 }
+
+/** A facilitator correction: its own kind since 009; before that an adjustment with no lesson. */
+export const isCorrection = (e: { kind: string; attempt_id: string | null }) => e.kind === 'correction' || (e.kind === 'adjustment' && e.attempt_id === null);

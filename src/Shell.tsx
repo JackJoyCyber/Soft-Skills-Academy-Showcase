@@ -7,6 +7,7 @@ import { Button, Dialog } from './components/Dialog';
 import { OperatorPill } from './components/OperatorPill';
 import { Stage } from './components/Stage';
 import { FacilitatorPanel } from './facilitator/FacilitatorPanel';
+import { AdminScreen, useAdmin } from './facilitator/AdminScreen';
 import { stepWeek } from './office/model';
 import { Home, rotateCarousel } from './screens/Home';
 import { Office } from './screens/Office';
@@ -81,6 +82,9 @@ export function Shell() {
   const setScreen = useStore((s) => s.setScreen);
   const idle = useIdle(3000);
   const role = useStore((s) => s.auth?.role);
+  const adminOpen = useAdmin((s) => s.open);
+  const showAdmin = useAdmin((s) => s.show);
+  const closeAdmin = useAdmin((s) => s.close);
 
   // The style frame is a review tool for between sessions.
   useEffect(() => {
@@ -91,7 +95,8 @@ export function Shell() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e) || document.querySelector('[role="dialog"]')) return;
+      // Stage keys rest while a dialog or the Admin screen is open (Esc there closes Admin).
+      if (isTyping(e) || document.querySelector('[role="dialog"]') || useAdmin.getState().open) return;
       const s = useStore.getState();
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
@@ -200,6 +205,18 @@ export function Shell() {
               Open audience window ▸
             </button>
           )}
+          {role !== 'presenter' && (
+            <button
+              type="button"
+              className="focus-ring rounded-lg px-3 py-1 text-sm font-semibold hover:bg-black/10"
+              onClick={() => (adminOpen ? closeAdmin() : showAdmin())}
+              aria-pressed={adminOpen}
+              title="Teams, history and corrections, data, sign-in"
+              data-testid="go-admin"
+            >
+              {adminOpen ? 'Back to the stage' : 'Admin'}
+            </button>
+          )}
           <button
             type="button"
             className="focus-ring rounded-lg px-3 py-1 text-sm font-semibold hover:bg-black/10"
@@ -211,7 +228,8 @@ export function Shell() {
           </button>
         </span>
       </div>
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
+        <AdminScreen />
         <div className="min-w-0 flex-1 p-4">
           <div className="h-full overflow-hidden rounded-xl border border-white/10">
             <Stage>

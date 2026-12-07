@@ -14,6 +14,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { AppState, TeamHistory, TeamLessonState } from '../shared/types';
 import { holdTestId } from './hold';
+import { closeAdmin, openAdmin } from './admin';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:47800';
 const OUT = process.argv[3] ?? 'test-results/day8';
@@ -75,6 +76,7 @@ await page.evaluate(() => {
 await page.reload();
 await page.getByTestId('facilitator-mode').waitFor();
 check('the facilitator view is labelled as such', (await page.getByTestId('view-label').innerText()).includes('FACILITATOR VIEW'));
+await openAdmin(page, 'signin');
 await page.getByTestId('signin-toggle').click();
 check('the presenter sign-in starts off', (await page.getByTestId('presenter-state').innerText()).includes('off'));
 await page.getByTestId('presenter-new').fill(PASS);
@@ -99,7 +101,8 @@ await page.getByTestId('save-passphrase').click();
 await page.getByTestId('change-passphrase').getByRole('status').waitFor();
 check('the facilitator passphrase changes and this browser stays signed in', (await getJson<{ signedIn: boolean }>('/api/auth/status')).signedIn);
 await page.getByTestId('signin-panel').screenshot({ path: `${OUT}/01-signin-panel.png` });
-await axeScan(page, 'Facilitator Mode with the Sign-in panel open');
+await axeScan(page, 'Admin with the Sign-in panel open');
+await closeAdmin(page);
 
 // ---------- Correction outside a lesson ----------
 await page.getByRole('radiogroup', { name: 'Team for this session' }).getByText('Team Harbor').click();
@@ -238,14 +241,15 @@ check(
   (await pres.getByTestId('identity-editor').count()) === 0 &&
     (await pres.getByTestId('data-panel').count()) === 0 &&
     (await pres.getByTestId('signin-panel').count()) === 0 &&
-    (await pres.getByTestId('presenter-note').count()) === 1,
+    (await pres.getByTestId('presenter-note').count()) === 1 &&
+    (await pres.getByTestId('go-admin').count()) === 0,
 );
 const refused = await Promise.all(['/api/export', '/api/backups', '/api/results'].map((u) => status(u, pres)));
 check('the server refuses facilitator-only requests from the presenter', refused.every((s) => s === 403), refused.join(', '));
 await wait(900, pres);
 await pres.screenshot({ path: `${OUT}/05-presenter-view.png` });
 
-await page.getByTestId('signin-toggle').scrollIntoViewIfNeeded();
+await openAdmin(page, 'signin');
 if ((await page.getByTestId('presenter-off').count()) === 0) await page.getByTestId('signin-toggle').click();
 await holdTestId(page, 'presenter-off');
 await page.getByTestId('presenter-passphrase').getByRole('status').waitFor();
@@ -258,8 +262,22 @@ await pres.getByTestId('auth-submit').click();
 await pres.getByTestId('auth-form').getByRole('alert').waitFor();
 check('the old presenter passphrase no longer works', (await pres.getByTestId('auth-form').getByRole('alert').innerText()).includes('not correct'));
 await presenterContext.close();
+await closeAdmin(page);
 
 // ---------- End the session, sign out, forgotten passphrase ----------
+// Finish and approve the Week 1 lesson started above (through the API), so there is a past lesson to
+// correct later on.
+const finished = await page.evaluate(async () => {
+  const headers = { 'Content-Type': 'application/json' };
+  const attemptId = (await (await fetch('/api/teams/1/lesson')).json()).attempt.id as string;
+  for (const [k, c] of [['d2', 'D'], ['d3', 'C']])
+    await fetch(`/api/attempts/${attemptId}/decisions`, { method: 'POST', headers, body: JSON.stringify({ id: crypto.randomUUID(), decisionKey: k, choiceKey: c }) });
+  const done = await fetch(`/api/attempts/${attemptId}/complete`, { method: 'POST', headers, body: '{}' });
+  const approved = await fetch(`/api/attempts/${attemptId}/approve`, { method: 'POST', headers, body: '{}' });
+  return done.ok && approved.ok;
+});
+check('the Week 1 lesson is finished and approved', finished);
+const beforeReset = (await state()).teams.find((t) => t.id === 1)!.progress!.xp;
 await page.getByTestId('panel-exit-lesson').click().catch(() => undefined);
 await holdTestId(page, 'end-session');
 await page.getByTestId('running-session').waitFor({ state: 'detached' });
@@ -284,7 +302,43 @@ await page.getByTestId('passphrase').fill(PASS);
 await page.getByTestId('auth-submit').click();
 await page.getByTestId('facilitator-mode').waitFor();
 check('the reset passphrase signs in again; the changed one is gone', true);
-check('the team’s learning data is untouched by the reset', (await state()).teams.find((t) => t.id === 1)!.progress!.xp === afterCorrection.xp);
+check('the team’s learning data is untouched by the reset', (await state()).teams.find((t) => t.id === 1)!.progress!.xp === beforeReset);
+
+// ---------- Correct a past lesson: Admin → History & corrections ----------
+type Results = { teams: { id: number; sessions: number }[] };
+const sessionsBefore = (await getJson<Results>('/api/results')).teams.find((t) => t.id === 1)!.sessions;
+await openAdmin(page, 'history');
+await page.getByTestId('history-team').filter({ hasText: 'Team Harbor' }).click();
+await page.getByTestId('history-attempt').first().waitFor();
+check(
+  'between sessions any team’s record can be read in Admin, but not changed',
+  (await page.getByTestId('history-void').count()) === 0 && (await page.getByTestId('correct-lesson').count()) === 0 && (await page.getByTestId('open-corrections').count()) === 1,
+);
+await holdTestId(page, 'open-corrections');
+await page.getByTestId('corrections-open').waitFor();
+const opened = await state();
+check('holding opens Team Harbor’s record for corrections only', opened.session?.teamId === 1 && opened.session?.purpose === 'corrections');
+const lessonRefused = await page.evaluate(async () => (await fetch('/api/teams/1/attempts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: crypto.randomUUID(), week: 2, replay: false }) })).status);
+check('no lesson starts while the record is open for corrections', lessonRefused === 409);
+const xpBeforeLesson = opened.teams.find((t) => t.id === 1)!.progress!.xp;
+const approvedRow = page.locator('[data-testid="history-attempt"][data-status="Approved"]').first();
+await approvedRow.getByTestId('correct-lesson').click();
+await approvedRow.getByTestId('correction-form').waitFor();
+await approvedRow.locator('[data-testid$="-xp"]').fill('-5');
+await approvedRow.getByTestId('correction-form').getByPlaceholder(/./).fill('Counted twice in the room');
+await holdTestId(page, 'save-correction');
+await approvedRow.getByTestId('lesson-corrections').waitFor();
+check('the correction is listed under that lesson', (await approvedRow.getByTestId('lesson-corrections').innerText()).includes('Counted twice in the room'));
+check('…and moves the team’s XP once', (await state()).teams.find((t) => t.id === 1)!.progress!.xp === xpBeforeLesson - 5);
+const linked = (await getJson<TeamHistory>('/api/teams/1/history')).corrections.find((c) => c.reason === 'Counted twice in the room');
+check('the server links it to that lesson', !!linked?.attemptId && linked.week === Number((await approvedRow.innerText()).match(/Week (\d)/)?.[1]));
+await page.getByTestId('admin-panel-history').screenshot({ path: `${OUT}/07-correct-a-lesson.png` });
+await axeScan(page, 'Admin, History & corrections');
+await holdTestId(page, 'finish-corrections');
+await page.getByTestId('open-corrections').waitFor();
+check('finishing closes the record again', (await state()).session === null);
+check('the corrections session is not counted as a training session', (await getJson<Results>('/api/results')).teams.find((t) => t.id === 1)!.sessions === sessionsBefore);
+await closeAdmin(page);
 
 // ---------- One facilitator tab owns the audience link; the waiting card ----------
 const tab2 = await context.newPage();
@@ -313,6 +367,7 @@ const expected = [
   'presenter GET /api/state 401', // signed out after the presenter sign-in was turned off
   'presenter POST /api/auth/login 401', // the old presenter passphrase
   'facilitator POST /api/auth/reset 401', // wrong setup code
+  'facilitator POST /api/teams/1/attempts 409', // no lesson in a session opened for corrections
 ];
 const unexpected = httpErrors.filter((e) => !expected.includes(e));
 check('no unexpected failed requests', unexpected.length === 0, unexpected.slice(0, 5).join(', '));

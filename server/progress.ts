@@ -10,7 +10,7 @@ import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
 import { lessonFor, liveDecisions, lockAttempt, pendingRecoverySteps, requireSessionTeam, teamLessonState, uuid } from './lessons.js';
 import { CONTENT } from '../shared/generated/content.js';
-import { REASON_MAX, REASON_MIN, approvalEntries, checkAward, developmentFrom, isEmptyAward, type Award } from '../shared/progression.js';
+import { REASON_MAX, REASON_MIN, approvalEntries, checkAward, developmentFrom, isCorrection, isEmptyAward, type Award } from '../shared/progression.js';
 import { approvedOutcomes } from './teams.js';
 import type { HistoryAttempt, HistoryDecision, HistoryEvent, TeamHistory } from '../shared/types.js';
 
@@ -149,7 +149,7 @@ export async function reconcileRecovery(c: Db, teamId: number, attemptId: string
 // Correction outside a lesson: a facilitator adjustment (same limits, reason required) at any time
 // during the team's session. An add-only ledger row with no lesson; a later correction undoes it.
 // ---------------------------------------------------------------------------
-const correctionSchema = z.object({ id: uuid, xp: awardSchema.shape.xp, traits: awardSchema.shape.traits, reason: reasonSchema });
+const correctionSchema = z.object({ id: uuid, xp: awardSchema.shape.xp, traits: awardSchema.shape.traits, reason: reasonSchema, attemptId: uuid.nullish() });
 
 export async function addCorrection(req: ApiRequest, teamRaw: string): Promise<ApiResult> {
   const teamId = parseTeamId(teamRaw);
@@ -161,13 +161,21 @@ export async function addCorrection(req: ApiRequest, teamRaw: string): Promise<A
   if (isEmptyAward(award)) throw new HttpError(400, 'invalid', 'The correction changes nothing. Enter XP or trait points.');
   const problem = checkAward(CONTENT.progression, 'adjustment', award);
   if (problem) throw new HttpError(400, 'invalid', problem.replace('The adjustment', 'The correction'));
+  const attemptId = parsed.data.attemptId ?? null;
   return tx(async (c) => {
     await requireSessionTeam(c, teamId);
+    if (attemptId) {
+      // A correction to a lesson: the team's own lesson, approved (an unapproved one is corrected
+      // at approval, with an adjustment).
+      const rows = await query<{ team_id: number; approved_at: Date | null }>(c, 'select team_id, approved_at from attempts where id = $1', [attemptId]);
+      if (!rows.length || Number(rows[0].team_id) !== teamId) throw new HttpError(404, 'no_attempt', 'Lesson not found.');
+      if (!rows[0].approved_at) throw new HttpError(409, 'not_approved', 'This lesson is waiting for approval: correct it there, with an adjustment.');
+    }
     await query(
       c,
-      `insert into progression_events (id, team_id, attempt_id, kind, xp, traits, reason) values ($1, $2, null, 'adjustment', $3, $4, $5)
+      `insert into progression_events (id, team_id, attempt_id, kind, xp, traits, reason) values ($1, $2, $3, 'correction', $4, $5, $6)
        on conflict (id) do nothing`,
-      [id, teamId, xp, JSON.stringify(traits), reason],
+      [id, teamId, attemptId, xp, JSON.stringify(traits), reason],
     );
     return { status: 200, body: { ok: true } };
   });
@@ -273,7 +281,7 @@ export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<Api
             }),
           ),
         events: events
-          .filter((e) => e.attempt_id === a.id)
+          .filter((e) => e.attempt_id === a.id && e.kind !== 'correction')
           .map(
             (e): HistoryEvent => ({
               id: e.id,
@@ -290,9 +298,15 @@ export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<Api
       }),
     ),
     unlocks: unlocks.map((u) => ({ week: Number(u.week), reason: u.reason, at: u.created_at.toISOString() })),
-    corrections: events
-      .filter((e) => e.attempt_id === null && e.kind === 'adjustment')
-      .map((e) => ({ id: e.id, xp: e.xp, traits: e.traits, reason: e.reason ?? '', at: e.created_at.toISOString() })),
+    corrections: events.filter(isCorrection).map((e) => ({
+      id: e.id,
+      xp: e.xp,
+      traits: e.traits,
+      reason: e.reason ?? '',
+      at: e.created_at.toISOString(),
+      attemptId: e.attempt_id,
+      week: e.attempt_id ? Number(attempts.find((a) => a.id === e.attempt_id)?.week ?? 0) || null : null,
+    })),
   };
   return { status: 200, body: history };
 }

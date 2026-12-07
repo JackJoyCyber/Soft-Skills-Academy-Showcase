@@ -2,13 +2,13 @@
 // its decisions (voided ones struck through, with the reason) and its ledger entries: the
 // original proposal, any bonus, adjustment or void, side by side. Totals always come from the
 // ledger. During a session only the session team can be opened (the server enforces this).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../api/client';
 import { WEEKS } from '../lib/content';
 import { useIsFacilitator, useStore } from '../store';
 import { useLesson } from '../lesson/store';
 import { ratingLabel, RATING_COLOR } from '../lesson/LessonScreen';
-import type { HistoryAttempt, HistoryEvent, TeamCard, TeamHistory } from '../../shared/types';
+import type { CorrectionRecord, HistoryAttempt, HistoryEvent, TeamCard, TeamHistory } from '../../shared/types';
 import type { Rating } from '../../shared/schema';
 import { ReasonDialog } from './ReasonDialog';
 import { AwardEditor, blankAward } from './ApprovalForm';
@@ -31,11 +31,16 @@ const KIND_LABEL: Record<HistoryEvent['kind'], string> = {
   bonus: 'Bonus',
   adjustment: 'Adjustment',
   recovery: 'Back on pace (streak)',
+  correction: 'Correction',
   void: 'Void',
 };
 
-export function HistoryPanel({ team, canChange }: { team: TeamCard; canChange: boolean }) {
-  const [open, setOpen] = useState(false);
+/** `alwaysOpen`: in the Admin screen the history is the whole page, so there is no Show/Hide. */
+export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: TeamCard; canChange: boolean; alwaysOpen?: boolean }) {
+  const [openState, setOpen] = useState(alwaysOpen);
+  const open = alwaysOpen || openState;
+  // Which correction form is open: a lesson's (its attempt id), the team's ('team'), or none.
+  const [correcting, setCorrecting] = useState<string | null>(null);
   const [history, setHistory] = useState<TeamHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const stateVersion = useStore((s) => s.state);
@@ -59,10 +64,14 @@ export function HistoryPanel({ team, canChange }: { team: TeamCard; canChange: b
   const p = team.progress;
   return (
     <section className="rounded-2xl border border-white/10 bg-night-2 p-5" data-testid="history-panel">
-      <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="history-toggle">
+      {alwaysOpen ? (
         <h2 className="text-lg font-bold text-ink">History · {team.teamName}</h2>
-        <span className="text-sm text-ink-soft">{open ? 'Hide' : 'Show'}</span>
-      </button>
+      ) : (
+        <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="history-toggle">
+          <h2 className="text-lg font-bold text-ink">History · {team.teamName}</h2>
+          <span className="text-sm text-ink-soft">{open ? 'Hide' : 'Show'}</span>
+        </button>
+      )}
       {open && (
         <div className="mt-3 space-y-4 text-sm text-ink-soft">
           {p && (
@@ -81,10 +90,43 @@ export function HistoryPanel({ team, canChange }: { team: TeamCard; canChange: b
           )}
           {history && history.attempts.length === 0 && <p>No lessons yet.</p>}
           {history?.attempts.map((a) => (
-            <AttemptRow key={a.id} attempt={a} canChange={canVoid} onVoid={(id, label) => setVoiding({ id, label })} />
+            <AttemptRow
+              key={a.id}
+              attempt={a}
+              canChange={canVoid}
+              onVoid={(id, label) => setVoiding({ id, label })}
+              corrections={history.corrections.filter((c) => c.attemptId === a.id)}
+              correction={
+                canVoid && a.approvedAt && a.status !== 'abandoned' ? (
+                  correcting === a.id ? (
+                    <CorrectionForm team={team} attemptId={a.id} onDone={() => setCorrecting(null)} onSaved={load} />
+                  ) : (
+                    <button
+                      type="button"
+                      className="focus-ring mt-2 rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10 hover:text-ink"
+                      onClick={() => setCorrecting(a.id)}
+                      data-testid="correct-lesson"
+                    >
+                      Correct this lesson…
+                    </button>
+                  )
+                ) : null
+              }
+            />
           ))}
-          {history && (history.corrections.length > 0 || (canChange && isFacilitator)) && (
-            <Corrections history={history} team={team} canAdd={canChange && isFacilitator} onSaved={load} />
+          {history && (history.corrections.some((c) => !c.attemptId) || canVoid) && (
+            <div data-testid="history-corrections">
+              <h3 className="font-semibold text-ink">{history.attempts.length ? 'Other corrections' : 'Corrections'}</h3>
+              <CorrectionList items={history.corrections.filter((c) => !c.attemptId)} empty="None. A correction changes XP or traits, with a private reason. To correct a lesson, use Correct this lesson… above." />
+              {canVoid &&
+                (correcting === 'team' ? (
+                  <CorrectionForm team={team} attemptId={null} onDone={() => setCorrecting(null)} onSaved={load} />
+                ) : (
+                  <button type="button" className="focus-ring mt-2 rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10 hover:text-ink" onClick={() => setCorrecting('team')} data-testid="add-correction">
+                    Add a correction…
+                  </button>
+                ))}
+            </div>
           )}
           {history && history.unlocks.length > 0 && (
             <div>
@@ -117,7 +159,19 @@ export function HistoryPanel({ team, canChange }: { team: TeamCard; canChange: b
   );
 }
 
-function AttemptRow({ attempt: a, canChange, onVoid }: { attempt: HistoryAttempt; canChange: boolean; onVoid: (id: string, label: string) => void }) {
+function AttemptRow({
+  attempt: a,
+  canChange,
+  onVoid,
+  corrections,
+  correction,
+}: {
+  attempt: HistoryAttempt;
+  canChange: boolean;
+  onVoid: (id: string, label: string) => void;
+  corrections: CorrectionRecord[];
+  correction: ReactNode;
+}) {
   const week = WEEKS.find((w) => w.week === a.week);
   const voided = new Set(a.events.filter((e) => e.kind === 'void').map((e) => e.refEventId));
   const counted = a.events.filter((e) => e.kind !== 'void' && !voided.has(e.id));
@@ -192,19 +246,40 @@ function AttemptRow({ attempt: a, canChange, onVoid }: { attempt: HistoryAttempt
           </tbody>
         </table>
       )}
+      {corrections.length > 0 && (
+        <div className="mt-2" data-testid="lesson-corrections">
+          <div className="text-xs font-semibold text-ink">Corrections to this lesson</div>
+          <CorrectionList items={corrections} />
+        </div>
+      )}
+      {correction}
     </div>
   );
 }
 
-/** Facilitator corrections outside a lesson: listed always, added during the team's session. */
-function Corrections({ history, team, canAdd, onSaved }: { history: TeamHistory; team: TeamCard; canAdd: boolean; onSaved: () => Promise<void> }) {
+function CorrectionList({ items, empty }: { items: CorrectionRecord[]; empty?: string }) {
+  if (!items.length) return empty ? <p className="text-xs text-ink-faint">{empty}</p> : null;
+  return (
+    <ul className="mt-1 space-y-0.5 text-xs">
+      {items.map((c) => (
+        <li key={c.id} data-testid="history-correction">
+          {date(c.at)} · <b className="text-ink">{signed(c.xp)} XP</b>
+          {traitText(c.traits) ? ` · ${traitText(c.traits)}` : ''} · <i>{c.reason}</i>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A correction, to one lesson (attemptId) or to the team's record. Saved during the team's session
+ *  (a training session or one opened for corrections). */
+function CorrectionForm({ team, attemptId, onDone, onSaved }: { team: TeamCard; attemptId: string | null; onDone: () => void; onSaved: () => Promise<void> }) {
   const refreshState = useStore((s) => s.refreshState);
-  const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<Award>(blankAward);
   const [error, setError] = useState<string | null>(null);
   // One id per correction until it is confirmed (or cancelled): a retry after a lost answer is the
-  // same write, so the server adds it once.
-  const [writeId, setWriteId] = useState(() => crypto.randomUUID());
+  // same write, so the server adds it once. The form is new each time it opens, so is the id.
+  const [writeId] = useState(() => crypto.randomUUID());
   const problem = isEmptyAward(draft)
     ? 'Enter XP or trait points.'
     : checkAward(CONTENT.progression, 'adjustment', draft)?.replace('The adjustment', 'The correction') ?? (draft.reason.trim().length < REASON_MIN ? 'Give a short reason.' : null);
@@ -212,10 +287,8 @@ function Corrections({ history, team, canAdd, onSaved }: { history: TeamHistory;
   const save = async () => {
     setError(null);
     try {
-      await api('POST', `/api/teams/${team.id}/corrections`, { id: writeId, xp: draft.xp, traits: draft.traits, reason: draft.reason.trim() });
-      setWriteId(crypto.randomUUID());
-      setDraft(blankAward());
-      setAdding(false);
+      await api('POST', `/api/teams/${team.id}/corrections`, { id: writeId, xp: draft.xp, traits: draft.traits, reason: draft.reason.trim(), attemptId });
+      onDone();
       await refreshState();
       await onSaved();
     } catch (e) {
@@ -224,50 +297,29 @@ function Corrections({ history, team, canAdd, onSaved }: { history: TeamHistory;
   };
 
   return (
-    <div data-testid="history-corrections">
-      <h3 className="font-semibold text-ink">Corrections</h3>
-      {history.corrections.length === 0 && <p className="text-xs text-ink-faint">None. A correction changes XP or traits outside a lesson, with a private reason.</p>}
-      <ul className="mt-1 space-y-0.5 text-xs">
-        {history.corrections.map((c) => (
-          <li key={c.id} data-testid="history-correction">
-            {date(c.at)} · <b className="text-ink">{signed(c.xp)} XP</b>
-            {traitText(c.traits) ? ` · ${traitText(c.traits)}` : ''} · <i>{c.reason}</i>
-          </li>
-        ))}
-      </ul>
-      {canAdd && !adding && (
-        <button type="button" className="focus-ring mt-2 rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10 hover:text-ink" onClick={() => setAdding(true)} data-testid="add-correction">
-          Add a correction…
+    <div className="mt-2 space-y-2 rounded-xl border border-[#ffd27a]/30 p-3" data-testid="correction-form">
+      <div className="text-xs font-semibold text-ink">{attemptId ? 'Correct this lesson' : "Correct the team's record"}</div>
+      <AwardEditor kind="adjustment" idPrefix={attemptId ? `correction-${attemptId.slice(0, 8)}` : 'correction'} value={draft} onChange={setDraft} />
+      {(problem || error) && (
+        <p className="text-xs text-[#ffb4aa]" role="alert" data-testid="correction-problem">
+          {error ?? problem}
+        </p>
+      )}
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" className="focus-ring rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10" onClick={onDone} data-testid="cancel-correction">
+          Cancel
         </button>
-      )}
-      {canAdd && adding && (
-        <div className="mt-2 space-y-2">
-          <AwardEditor kind="adjustment" idPrefix="correction" value={draft} onChange={setDraft} />
-          {(problem || error) && (
-            <p className="text-xs text-[#ffb4aa]" role="alert" data-testid="correction-problem">
-              {error ?? problem}
-            </p>
-          )}
-          <div className="flex items-center justify-between gap-2">
-            <button type="button" className="focus-ring rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10" onClick={() => {
-                setAdding(false);
-                setWriteId(crypto.randomUUID());
-              }}>
-              Cancel
-            </button>
-            <HoldButton
-              label="Save correction"
-              onConfirm={() => {
-                if (!problem) void save();
-              }}
-              testId="save-correction"
-              className={`rounded-xl bg-[#ffd27a] px-3 py-2 text-xs font-semibold text-[#1a1404] ${problem ? 'pointer-events-none opacity-40' : ''}`}
-            >
-              Hold to save correction
-            </HoldButton>
-          </div>
-        </div>
-      )}
+        <HoldButton
+          label="Save correction"
+          onConfirm={() => {
+            if (!problem) void save();
+          }}
+          testId="save-correction"
+          className={`rounded-xl bg-[#ffd27a] px-3 py-2 text-xs font-semibold text-[#1a1404] ${problem ? 'pointer-events-none opacity-40' : ''}`}
+        >
+          Hold to save correction
+        </HoldButton>
+      </div>
     </div>
   );
 }

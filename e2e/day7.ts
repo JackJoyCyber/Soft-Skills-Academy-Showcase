@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type { AppState, BackupStatus } from '../shared/types';
 import { holdTestId } from './hold';
+import { closeAdmin, openAdmin } from './admin';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:47800';
 const OUT = process.argv[3] ?? 'test-results/day7';
@@ -78,6 +79,7 @@ await page.evaluate(() => {
 });
 await page.reload();
 await page.getByTestId('facilitator-mode').waitFor();
+await openAdmin(page, 'data');
 await page.getByTestId('finish-group').waitFor();
 
 const before = await state();
@@ -112,6 +114,7 @@ await reportPage.pdf?.({ path: `${OUT}/02-results-report.pdf`, format: 'A4' }).c
 await reportPage.close();
 
 // ---------- Start one team over ----------
+await openAdmin(page, 'teams');
 await page.getByTestId('team-row-1').click();
 await wait(900);
 check('a team with progress offers "Start over"', (await page.getByTestId('restart-team').count()) === 1);
@@ -127,6 +130,7 @@ check('the fresh team is at the front and offers no "Start over"', (await page.l
 await page.getByTestId('teams-panel').screenshot({ path: `${OUT}/03-started-over.png` });
 
 // ---------- The reset waits for a full download ----------
+await openAdmin(page, 'data');
 check('starting over is a change, so the reset stays closed', await page.getByTestId('reset-open').isDisabled());
 const exported = await downloadBy('download-export');
 await wait(600);
@@ -155,24 +159,33 @@ check('the panel reports the reset', /Reset done: \d+ history rows cleared/.test
 const kept = await state();
 check('the same ten teams stay with their names and looks', kept.teams.length === 10 && kept.teams.every((t) => afterRestart.teams.some((a) => a.id === t.id && a.teamName === t.teamName && a.characterId === t.characterId)));
 check('every team is back to zero', kept.teams.every((t) => t.progress?.xp === 0 && t.progress.lessonsCompleted === 0 && t.progress.abilities.length === 0 && t.progress.awaitingApproval.length === 0));
+await openAdmin(page, 'teams');
 check('removed teams are gone', kept.archivedTeams.length === 0 && (await page.getByTestId('archived-teams').count()) === 0);
+check('no team offers "Start over"', (await page.getByTestId('teams-panel').count()) === 1 && (await page.getByTestId('restart-team').count()) === 0);
+await openAdmin(page, 'data');
 const st = await backups();
 check('the data record notes the reset with the fingerprint of the download', st.lastReset?.sha256 === JSON.parse(exported.text).sha256 && (await page.getByTestId('last-reset').count()) === 1);
 check('with nothing saved the reset needs no new download', st.resetReady && st.lastChangeAt === null);
-check('no team offers "Start over"', (await page.getByTestId('restart-team').count()) === 0);
 await page.reload();
-await page.getByTestId('finish-group').waitFor();
+await page.getByTestId('facilitator-mode').waitFor();
+await openAdmin(page, 'teams');
+await page.getByTestId('teams-panel').waitFor();
 check('a refresh shows the empty app too', (await page.getByTestId('archived-teams').count()) === 0);
+await openAdmin(page, 'data');
 await shotFinish('05-after-reset');
 
 // ---------- The next group starts normally ----------
+await closeAdmin(page);
 await page.getByRole('radiogroup', { name: 'Team for this session' }).getByText('Team Orchard').click();
 await holdTestId(page, 'start-session');
 await page.getByTestId('running-session').waitFor();
 check('a session starts for the next group', (await state()).session?.teamId === 7);
-check('during a session the results and the reset are hidden', (await page.getByTestId('finish-group').count()) === 0);
+await openAdmin(page, 'data');
+check('during a session the results and the reset are hidden', (await page.getByTestId('data-panel').count()) === 1 && (await page.getByTestId('finish-group').count()) === 0);
+await closeAdmin(page);
 await holdTestId(page, 'end-session');
 await page.getByTestId('running-session').waitFor({ state: 'detached' });
+await openAdmin(page, 'data');
 await page.getByTestId('finish-group').waitFor();
 await wait(600);
 check('the session is a change, so the reset is closed again', await page.getByTestId('reset-open').isDisabled());
@@ -189,6 +202,7 @@ await dataMessage();
 await wait(900);
 const defaults = await state();
 check('the five starting teams are back', defaults.teams.map((t) => `${t.id} ${t.teamName}`).join(', ') === '1 Team Harbor, 2 Team Summit, 3 Team Ember, 4 Team Grove, 5 Team Comet');
+await closeAdmin(page);
 check('the ring shows five teams', (await page.locator('[data-testid^="carousel-item-"]').count()) === 5);
 await axeScan(page, 'Facilitator Mode home after the reset');
 

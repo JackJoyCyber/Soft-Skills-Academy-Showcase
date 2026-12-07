@@ -11,9 +11,9 @@ import { useIsFacilitator, useStore } from '../store';
 import type { AppState, TeamCard } from '../../shared/types';
 import { LessonPanel } from './LessonPanel';
 import { HistoryPanel } from './HistoryPanel';
-import { DataPanel, useExportPrompt } from './DataPanel';
-import { LookPicker, TeamsPanel } from './TeamsPanel';
-import { SignInPanel } from './SignInPanel';
+import { useExportPrompt } from './DataPanel';
+import { LookPicker } from './TeamsPanel';
+import { useAdmin } from './AdminScreen';
 
 export function FacilitatorPanel() {
   const state = useStore((s) => s.state)!;
@@ -39,15 +39,7 @@ export function FacilitatorPanel() {
       <TeamHistory />
 
       {isFacilitator ? (
-        <>
-          <IdentityEditor disabled={!!session} />
-
-          <TeamsPanel disabled={!!session} />
-
-          <DataPanel />
-
-          <SignInPanel />
-        </>
+        <AdminCard />
       ) : (
         <p className="rounded-2xl border border-white/10 bg-night-2 p-5 text-sm text-ink-soft" data-testid="presenter-note">
           Signed in as <b className="text-ink">presenter</b>: run sessions and lessons. Team changes, data, bonuses, adjustments, voids and corrections are the facilitator's.
@@ -209,7 +201,32 @@ function StartSession({ teams }: { teams: TeamCard[] }) {
   );
 }
 
+/** The way into Admin, and the offer to download the day's data after a session ends. */
+function AdminCard() {
+  const show = useAdmin((s) => s.show);
+  const session = useStore((s) => s.state?.session ?? null);
+  const { offer } = useExportPrompt();
+  return (
+    <section className="rounded-2xl border border-white/10 bg-night-2 p-5 text-sm text-ink-soft" data-testid="admin-card">
+      <h2 className="text-lg font-bold text-ink">Admin</h2>
+      {offer && !session && (
+        <div className="mt-3 rounded-xl border border-[#ffd27a]/40 bg-[#ffd27a]/10 p-3 text-ink" data-testid="export-offer">
+          Session ended. Download a copy of today's data and keep it somewhere other than GitHub and Neon.
+          <button type="button" className="focus-ring mt-2 block rounded-lg bg-[#ffd27a] px-3 py-1.5 font-semibold text-[#1a1404]" onClick={() => show('data')} data-testid="export-offer-open">
+            Download today's data ▸
+          </button>
+        </div>
+      )}
+      <p className="mt-2">Teams, history and corrections to past lessons, data and backups, finishing a group, sign-in.</p>
+      <button type="button" className="focus-ring mt-3 rounded-xl border border-white/15 bg-white/10 px-4 py-2 font-semibold text-ink hover:bg-white/15" onClick={() => show()} data-testid="open-admin">
+        Open Admin ▸
+      </button>
+    </section>
+  );
+}
+
 function RunningSession({ team, startedAt }: { team: TeamCard; startedAt: string }) {
+  const corrections = useStore((s) => s.state?.session?.purpose === 'corrections');
   const refreshState = useStore((s) => s.refreshState);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -237,7 +254,9 @@ function RunningSession({ team, startedAt }: { team: TeamCard; startedAt: string
           <div className="text-sm text-ink-faint">Started {new Date(startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div>
         </div>
       </div>
-      <p className="mt-3 text-sm text-ink-soft">Other teams' progress stays closed until this session ends.</p>
+      <p className="mt-3 text-sm text-ink-soft" data-testid="session-purpose">
+        {corrections ? 'Open for corrections only (Admin → History & corrections). No lesson runs in it. ' : ''}Other teams' progress stays closed until this session ends.
+      </p>
       {team.progress && team.progress.awaitingApproval.length > 0 && (
         <p className="mt-3 rounded-xl border border-[#ffd27a]/40 bg-[#ffd27a]/10 p-3 text-sm text-ink" data-testid="approval-reminder">
           Reminder: Week {team.progress.awaitingApproval.join(', ')} is waiting for approval. Open it from the office to approve, or abandon it with a reason.
@@ -250,7 +269,7 @@ function RunningSession({ team, startedAt }: { team: TeamCard; startedAt: string
         testId="end-session"
         className="mt-4 w-full rounded-xl border border-white/15 bg-white/10 px-4 py-3 font-semibold text-ink hover:bg-white/15"
       >
-        Hold to end session
+        {corrections ? 'Hold to finish corrections' : 'Hold to end session'}
       </HoldButton>
       <p className="mt-2 text-xs text-ink-faint">Everything saved so far stays saved.</p>
       {error && (
@@ -262,7 +281,7 @@ function RunningSession({ team, startedAt }: { team: TeamCard; startedAt: string
   );
 }
 
-function IdentityEditor({ disabled }: { disabled: boolean }) {
+export function IdentityEditor({ disabled }: { disabled: boolean }) {
   const state = useStore((s) => s.state)!;
   const setState = useStore((s) => s.setState);
   const selectedTeamId = useStore((s) => s.selectedTeamId);

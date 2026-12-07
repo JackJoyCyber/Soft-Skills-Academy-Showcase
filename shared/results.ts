@@ -148,7 +148,7 @@ ${t.removedAt ? `<p class="note">Removed from the ring on ${day(t.removedAt)}; i
 <p class="small muted">Every trait starts at 10.</p>
 <h3>Lessons</h3>
 ${lessonRows(t)}
-${t.corrections.length ? `<h3>Corrections</h3>${t.corrections.map((c) => `<div class="small">${day(c.at)}: ${signed(c.xp)} XP${traitText(c.traits)}: ${esc(c.reason)}</div>`).join('')}` : ''}
+${t.corrections.length ? `<h3>Corrections</h3>${t.corrections.map((c) => `<div class="small">${day(c.at)}${c.week ? ` · Week ${c.week}` : ''}: ${signed(c.xp)} XP${traitText(c.traits)}: ${esc(c.reason)}</div>`).join('')}` : ''}
 ${t.openedEarly.length ? `<p class="small muted">Opened early: ${t.openedEarly.map((u) => `week ${u.week}${u.reason ? ` (${esc(u.reason)})` : ''}`).join('; ')}</p>` : ''}
 </section>`;
 }

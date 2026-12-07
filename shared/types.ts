@@ -49,6 +49,8 @@ export interface ActiveSessionInfo {
   id: string;
   teamId: number;
   startedAt: string;
+  /** 'corrections': opened only to correct the team's record; no lessons run in it. */
+  purpose: 'training' | 'corrections';
 }
 
 export interface AppState {
@@ -142,7 +144,7 @@ export interface HistoryDecision {
 
 export interface HistoryEvent {
   id: string;
-  kind: 'decision' | 'completion' | 'focus' | 'ability' | 'bonus' | 'adjustment' | 'recovery' | 'void';
+  kind: 'decision' | 'completion' | 'focus' | 'ability' | 'bonus' | 'adjustment' | 'recovery' | 'correction' | 'void';
   xp: number;
   traits: Partial<Record<Trait, number>>;
   ability: string | null;
@@ -179,6 +181,9 @@ export interface CorrectionRecord {
   traits: Partial<Record<Trait, number>>;
   reason: string;
   at: string;
+  /** The lesson it corrects, if any. */
+  attemptId: string | null;
+  week: number | null;
 }
 
 // Day 5: exports, restores and nightly backups

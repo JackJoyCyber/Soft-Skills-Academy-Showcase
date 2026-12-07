@@ -175,6 +175,7 @@ export async function startAttempt(req: ApiRequest, idRaw: string): Promise<ApiR
       if (Number(existing[0].team_id) !== teamId) throw new HttpError(409, 'conflict', 'That change conflicts with existing data.');
       return { status: 200, body: await teamLessonState(c, teamId) }; // retried request
     }
+    if (session.purpose === 'corrections') throw new HttpError(409, 'corrections_session', 'This session is open for corrections only. Finish it and start a training session to play a lesson.');
     const lesson = lessonFor(week);
     if (!lesson || lesson.status !== 'published') throw new HttpError(409, 'not_published', 'This lesson is not open yet.');
     const active = await query<{ week: number }>(c, `select week from attempts where team_id = $1 and status = 'active'`, [teamId]);

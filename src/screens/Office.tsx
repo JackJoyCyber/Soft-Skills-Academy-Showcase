@@ -267,6 +267,7 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
   const step = useLesson((s) => s.progress.step);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const correctionsOnly = useStore((s) => s.state?.session?.purpose === 'corrections');
   const [unlocking, setUnlocking] = useState(false);
 
   useEffect(() => {
@@ -315,6 +316,7 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
   if (!team.inSession) {
     return note(status === 'completed' ? `${team.characterName} completed this destination.` : `Start a session for ${team.teamName} to play this lesson.`);
   }
+  if (correctionsOnly) return note('Lessons start in a training session.');
   const mine = loadedTeam === team.id ? attempt : null;
   if (mine && mine.week === week.week && mine.status === 'active') {
     return (

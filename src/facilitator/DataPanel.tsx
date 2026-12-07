@@ -50,7 +50,7 @@ export function DataPanel() {
   const session = useStore((s) => s.state?.session ?? null);
   const refreshState = useStore((s) => s.refreshState);
   const setState = useStore((s) => s.setState);
-  const { offer, setOffer } = useExportPrompt();
+  const { setOffer } = useExportPrompt();
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -169,11 +169,6 @@ export function DataPanel() {
   return (
     <section className="rounded-2xl border border-white/10 bg-night-2 p-5 text-sm" data-testid="data-panel">
       <h2 className="text-lg font-bold text-ink">Data</h2>
-      {offer && !session && (
-        <div className="mt-3 rounded-xl border border-[#ffd27a]/40 bg-[#ffd27a]/10 p-3 text-ink" data-testid="export-offer">
-          Session ended. Download a copy of today's data and keep it somewhere other than GitHub and Neon.
-        </div>
-      )}
       <dl className="mt-3 space-y-1.5 text-ink-soft" data-testid="backup-status">
         <div className="flex justify-between gap-3">
           <dt>Last download</dt>
