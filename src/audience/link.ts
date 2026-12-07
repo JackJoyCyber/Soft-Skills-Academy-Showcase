@@ -9,6 +9,7 @@ import { create } from 'zustand';
 import { useStore } from '../store';
 import { useLesson } from '../lesson/store';
 import type { Lesson } from '../../shared/schema';
+import type { AwardRecord } from '../../shared/types';
 
 export const CHANNEL = 'ssa-stage';
 export const AUDIENCE_HASH = '#/audience';
@@ -61,6 +62,8 @@ export function snapshot(): StagePatch {
   // Same lesson object as last time → same stripped copy (snapshots go out on every change).
   if (full !== lastLesson.from) lastLesson = { from: full, to: full ? stageLesson(full) : null };
   lesson.lesson = lastLesson.to;
+  // Bonus and adjustment reasons are private: the stage shows amounts only.
+  lesson.awards = ((lesson.awards ?? []) as AwardRecord[]).map((a) => ({ ...a, reason: '' }));
   return { store: pick(useStore.getState(), STORE_KEYS), lesson };
 }
 
@@ -90,7 +93,11 @@ export function openAudienceWindow() {
 export function closeAudienceWindow() {
   const { win } = useAudienceLink.getState();
   if (win && !win.closed) win.close();
-  else new BroadcastChannel(CHANNEL).postMessage({ type: 'bye', close: true } satisfies LinkMessage);
+  else {
+    const ch = new BroadcastChannel(CHANNEL);
+    ch.postMessage({ type: 'bye', close: true } satisfies LinkMessage);
+    ch.close();
+  }
   useAudienceLink.setState({ win: null, lastSeen: 0 });
 }
 

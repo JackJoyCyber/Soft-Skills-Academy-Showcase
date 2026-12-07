@@ -93,8 +93,8 @@ the `SETUP_CODE` once to choose a facilitator passphrase, and start a session fo
 ## Tests
 
 ```bash
-npm test                     # content check + 155 unit and API tests (needs TEST_DATABASE_URL, wiped by the tests)
-npx tsx e2e/day1.ts          # browser walkthroughs day1 … day8 (345 checks), on a fresh database with npm run local running
+npm test                     # content check + 156 unit and API tests (needs TEST_DATABASE_URL, wiped by the tests)
+npx tsx e2e/day1.ts          # browser walkthroughs day1 … day8 (349 checks), on a fresh database with npm run local running
 ```
 
 The walkthroughs drive a real Chromium through setup, sessions, both demo lessons, approval,

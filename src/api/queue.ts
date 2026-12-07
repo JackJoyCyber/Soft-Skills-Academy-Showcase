@@ -15,6 +15,11 @@ interface QueueItem {
 type Listener = (s: { status: SaveStatus; pending: number; lastError: string | null }) => void;
 
 const STORAGE_KEY = 'ssa-write-queue';
+/**
+ * The audience window (#/audience, see src/audience/link.ts) shares this browser storage but only
+ * displays: it must never send the facilitator window's queued writes or write the queue back.
+ */
+const DISPLAY_ONLY = typeof window !== 'undefined' && window.location.hash === '#/audience';
 let items: QueueItem[] = load();
 let status: SaveStatus = items.length ? 'saving' : 'saved';
 let lastError: string | null = null;
@@ -33,6 +38,7 @@ function load(): QueueItem[] {
   }
 }
 function persist() {
+  if (DISPLAY_ONLY) return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
   } catch {
@@ -69,7 +75,7 @@ export function whenIdle(timeoutMs = 5000): Promise<void> {
 }
 
 async function run() {
-  if (running) return;
+  if (running || DISPLAY_ONLY) return;
   running = true;
   try {
     while (items.length) {
@@ -118,7 +124,7 @@ function scheduleRetry() {
   }, backoff);
 }
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && !DISPLAY_ONLY) {
   window.addEventListener('online', () => void run());
   if (items.length) void run();
 }

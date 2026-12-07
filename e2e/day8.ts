@@ -112,23 +112,48 @@ check('a correction needs a change and a reason before it can be saved', (await 
 await page.getByTestId('correction-xp').fill('10');
 await page.getByTestId('correction-empathy-plus').click();
 await page.getByTestId('editor-correction').getByPlaceholder(/./).fill('Led the debrief for the whole room');
+// The first save reaches the server but its answer is lost on the way back (a Wi-Fi drop).
+let correctionPosts = 0;
+await page.route('**/api/teams/1/corrections', async (route) => {
+  correctionPosts++;
+  await route.fetch();
+  await route.abort('connectionfailed');
+});
 await holdTestId(page, 'save-correction');
-await page.getByTestId('history-correction').waitFor();
+await page.getByTestId('correction-problem').filter({ hasText: 'No answer' }).waitFor();
+check('a lost answer says so and asks to hold again', correctionPosts === 1);
+await page.unroute('**/api/teams/1/corrections');
+await holdTestId(page, 'save-correction');
+await page.getByTestId('history-correction').first().waitFor();
+await wait(500);
+check('the retried correction is listed once', (await page.getByTestId('history-correction').count()) === 1);
 const afterCorrection = (await state()).teams.find((t) => t.id === 1)!.progress!;
-check('the correction adds XP and the trait point at once', afterCorrection.xp === xpBefore + 10 && afterCorrection.traits.empathy === 11, `${xpBefore} → ${afterCorrection.xp} XP, empathy ${afterCorrection.traits.empathy}`);
-check('the history lists it with its reason', (await page.getByTestId('history-correction').innerText()).includes('Led the debrief'));
+check('the correction adds XP and the trait point once, though it was sent twice', afterCorrection.xp === xpBefore + 10 && afterCorrection.traits.empathy === 11, `${xpBefore} → ${afterCorrection.xp} XP, empathy ${afterCorrection.traits.empathy}`);
+check('the history lists it with its reason', (await page.getByTestId('history-correction').first().innerText()).includes('Led the debrief'));
 const history = await getJson<TeamHistory>('/api/teams/1/history');
 check('the server records it as a correction outside any lesson', history.corrections.length === 1 && history.attempts.every((a) => a.events.every((e) => e.reason !== 'Led the debrief for the whole room')));
 await page.getByTestId('history-panel').screenshot({ path: `${OUT}/02-correction.png` });
 await page.getByTestId('history-toggle').click();
 
 // ---------- Audience window ----------
+// A write waiting in this browser's queue must be sent by the facilitator window only, never by the
+// audience window (they share browser storage): plant a harmless probe and watch for it.
+const probeRequests: string[] = [];
+context.on('request', (r) => r.url().includes('probe=audience') && probeRequests.push(r.url()));
+const savedQueue = await page.evaluate(() => {
+  const old = localStorage.getItem('ssa-write-queue');
+  localStorage.setItem('ssa-write-queue', JSON.stringify([{ key: 'probe', method: 'GET', path: '/api/health?probe=audience' }]));
+  return old;
+});
 const [audience] = await Promise.all([context.waitForEvent('page'), page.getByTestId('go-audience').click()]);
 watch(audience, 'audience');
 await audience.setViewportSize({ width: 1280, height: 720 });
 await audience.getByTestId('audience-view').waitFor();
 await audience.locator('[data-testid="audience-view"][data-connected="true"]').waitFor({ timeout: 8000 });
 check('the audience window opens and links to the facilitator window', true);
+await wait(1500, audience);
+check('the audience window sends nothing from the shared write queue', probeRequests.length === 0, `${probeRequests.length} probe requests`);
+await page.evaluate((old) => (old === null ? localStorage.removeItem('ssa-write-queue') : localStorage.setItem('ssa-write-queue', old)), savedQueue);
 // Record every snapshot the audience window receives, to check what it holds (not only what it draws).
 await audience.evaluate(() => {
   const w = window as unknown as { __snaps: string[] };
@@ -160,6 +185,15 @@ check('arrow keys in the audience window step the lesson in both windows', (awai
 await page.keyboard.press('2');
 await wait(400);
 check('a choice selected in the facilitator window shows in the audience window', (await audience.getByTestId('lesson-present').getAttribute('data-selected')) === 'B');
+// While someone types in the facilitator window, keys from the audience window do nothing.
+await page.getByTestId('history-toggle').click();
+await page.getByTestId('add-correction').click();
+await page.getByTestId('editor-correction').getByPlaceholder(/./).focus();
+await audience.keyboard.press('3');
+await wait(400);
+check('a key from the audience window does nothing while a field in the facilitator window has focus', (await page.getByTestId('lesson-present').getAttribute('data-selected')) === 'B');
+await page.getByTestId('history-corrections').getByRole('button', { name: 'Cancel' }).click();
+await page.getByTestId('history-toggle').click();
 await audience.keyboard.down('Enter');
 await wait(1100);
 await audience.keyboard.up('Enter');

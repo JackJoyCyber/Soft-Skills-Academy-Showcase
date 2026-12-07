@@ -18,6 +18,9 @@ import { closeAudienceWindow, openAudienceWindow, startStageBroadcast, useAudien
 
 /** Keys pressed in the audience window act here, as if pressed in this window. */
 function replayKey(m: KeyMessage) {
+  // Not while someone types in this window (a reason, a passphrase): the key would act on the stage.
+  const el = document.activeElement as HTMLElement | null;
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
   window.dispatchEvent(new KeyboardEvent(m.phase === 'down' ? 'keydown' : 'keyup', { key: m.key, code: m.code, shiftKey: m.shiftKey, repeat: m.repeat, cancelable: true }));
 }
 

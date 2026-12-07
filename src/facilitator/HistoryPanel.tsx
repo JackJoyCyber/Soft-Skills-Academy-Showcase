@@ -202,6 +202,9 @@ function Corrections({ history, team, canAdd, onSaved }: { history: TeamHistory;
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<Award>(blankAward);
   const [error, setError] = useState<string | null>(null);
+  // One id per correction until it is confirmed (or cancelled): a retry after a lost answer is the
+  // same write, so the server adds it once.
+  const [writeId, setWriteId] = useState(() => crypto.randomUUID());
   const problem = isEmptyAward(draft)
     ? 'Enter XP or trait points.'
     : checkAward(CONTENT.progression, 'adjustment', draft)?.replace('The adjustment', 'The correction') ?? (draft.reason.trim().length < REASON_MIN ? 'Give a short reason.' : null);
@@ -209,13 +212,14 @@ function Corrections({ history, team, canAdd, onSaved }: { history: TeamHistory;
   const save = async () => {
     setError(null);
     try {
-      await api('POST', `/api/teams/${team.id}/corrections`, { id: crypto.randomUUID(), xp: draft.xp, traits: draft.traits, reason: draft.reason.trim() });
+      await api('POST', `/api/teams/${team.id}/corrections`, { id: writeId, xp: draft.xp, traits: draft.traits, reason: draft.reason.trim() });
+      setWriteId(crypto.randomUUID());
       setDraft(blankAward());
       setAdding(false);
       await refreshState();
       await onSaved();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Not saved. Check the connection.');
+      setError(e instanceof ApiError ? e.message : 'No answer from the server. Check the connection and hold again: it is added only once.');
     }
   };
 
@@ -245,7 +249,10 @@ function Corrections({ history, team, canAdd, onSaved }: { history: TeamHistory;
             </p>
           )}
           <div className="flex items-center justify-between gap-2">
-            <button type="button" className="focus-ring rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10" onClick={() => setAdding(false)}>
+            <button type="button" className="focus-ring rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10" onClick={() => {
+                setAdding(false);
+                setWriteId(crypto.randomUUID());
+              }}>
               Cancel
             </button>
             <HoldButton
