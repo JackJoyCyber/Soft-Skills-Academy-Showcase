@@ -15,6 +15,7 @@ import { StyleFrame } from './screens/StyleFrame';
 import { LessonScreen } from './lesson/LessonScreen';
 import { cancelHold, handleLessonKey, handleLessonKeyUp } from './lesson/controls';
 import { useStore } from './store';
+import { startLessonClock } from './lesson/clock';
 import { closeAudienceWindow, openAudienceWindow, startStageLink, useAudienceLink, useAudienceOpen, type KeyMessage } from './audience/link';
 
 /** Keys pressed in the audience window act here, as if pressed in this window. */
@@ -128,6 +129,8 @@ export function Shell() {
 
   // Send the stage to an audience window, if one is open.
   useEffect(() => startStageLink(replayKey), []);
+  // Time each section of the lesson against its plan (presenter view; this window only).
+  useEffect(() => startLessonClock(), []);
   const audienceOpen = useAudienceOpen();
   const linkOwner = useAudienceLink((s) => s.owner);
 

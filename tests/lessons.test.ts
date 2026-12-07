@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTENT } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
-import { MAX_CHOICE_SPREAD, checkLesson, fillTokens, lessonSteps, proposeLesson, scenarioText, strongestChoice } from '../shared/lessons.js';
+import { MAX_CHOICE_SPREAD, STAGE_LIMITS, checkLesson, fillTokens, lessonSteps, normalizeStep, paceOf, planCore, planTotal, proposeLesson, remainingOptional, scenarioText, stepSegment, strongestChoice, timingPlan } from '../shared/lessons.js';
 import type { Lesson } from '../shared/schema.js';
 
 const week1 = LESSONS.find((l) => l.week === 1)!;
@@ -78,15 +78,64 @@ describe('Week 1 content', () => {
 
   it('fills team tokens', () => {
     expect(fillTokens('[Name] of [Team]: [They] said [their] plan suits [them].', team)).toBe('Avery of Team Harbor: She said her plan suits her.');
-    expect(fillTokens(week1.opening.text, team)).toMatch(/^Monday, 8:52 a\.m\. Avery unlocks the studio/);
+    expect(fillTokens(week1.hook.text, team)).toMatch(/^Monday, 8:52 a\.m\. Avery unlocks the studio/);
   });
 
-  it('lists every screen in order', () => {
+  it('lists every screen in order: Hook, Teach, Model, Practice, Wrap', () => {
     const steps = lessonSteps(week1);
-    expect(steps[0]).toBe('intro');
+    expect(steps.slice(0, 6)).toEqual(['intro', 'hook', 'teach:1', 'teach:2', 'teach:3', 'model']);
     expect(steps).toContain('d2:feedback');
-    expect(steps.slice(-3)).toEqual(['reflection', 'takeaway', 'summary']);
-    expect(steps).toHaveLength(2 + 9 + 3);
+    expect(steps.slice(-2)).toEqual(['takeaway', 'summary']);
+    expect(steps).toHaveLength(6 + 9 + 2);
+    expect(lessonSteps(week1, ['model', 'teach:3'])).not.toContain('model');
+  });
+
+  it('opens a step saved under the old layout on its nearest screen', () => {
+    expect(normalizeStep(week1, 'opening')).toBe('hook');
+    expect(normalizeStep(week1, 'reflection')).toBe('takeaway');
+    expect(normalizeStep(week1, 'd2:debrief')).toBe('d2:debrief');
+    expect(normalizeStep(week1, 'teach:9')).toBe('intro');
+  });
+});
+
+describe('lesson timing', () => {
+  it('every lesson runs 22-25 minutes and its core content fits 22', () => {
+    for (const l of LESSONS) {
+      const plan = timingPlan(l);
+      expect(planTotal(plan), `week ${l.week}`).toBeGreaterThanOrEqual(22);
+      expect(planTotal(plan), `week ${l.week}`).toBeLessThanOrEqual(25);
+      expect(planCore(plan), `week ${l.week}`).toBeLessThanOrEqual(22);
+      expect(l.minutes).toBe(planTotal(plan));
+      expect(plan.filter((p) => p.section === 'Practice').map((p) => p.minutes)).toEqual([4, 4, 4]);
+    }
+  });
+
+  it('counts each step toward its section', () => {
+    expect(['intro', 'hook', 'teach:2', 'model', 'd3:feedback', 'takeaway', 'summary'].map(stepSegment)).toEqual(['Hook', 'Hook', 'Teach 2', 'Model', 'Decision 3', 'Wrap', null]);
+  });
+
+  it('runs behind only when finished sections overran, or the current one runs past its plan', () => {
+    const plan = timingPlan(week1);
+    const min = 60_000;
+    // Hook took 3 min (plan 2), Teach 1 is 1 min in (plan 2): one minute behind.
+    expect(paceOf(plan, { Hook: 3 * min, 'Teach 1': min }, 'Teach 1')).toEqual({ elapsed: 4 * min, behind: min });
+    // Teach 1 now at 3 min: that overrun counts too.
+    expect(paceOf(plan, { Hook: 3 * min, 'Teach 1': 3 * min }, 'Teach 1').behind).toBe(2 * min);
+    // A quick Hook makes up for it.
+    expect(paceOf(plan, { Hook: min, 'Teach 1': 2.5 * min }, 'Teach 1').behind).toBe(-min + 0.5 * min);
+  });
+
+  it('skipping saves exactly the optional slides still ahead', () => {
+    const optional = timingPlan(week1).filter((p) => p.optional).flatMap((p) => p.steps);
+    expect(optional.length).toBeGreaterThan(0);
+    expect(remainingOptional(week1, 'hook', [])).toEqual(optional);
+    expect(remainingOptional(week1, 'd1:present', [])).toEqual([]);
+    expect(remainingOptional(week1, 'hook', optional)).toEqual([]);
+    // A skipped slide counts as time saved once the lesson passes it.
+    const plan = timingPlan(week1);
+    const spent = Object.fromEntries(plan.filter((p) => !p.optional && p.section !== 'Practice' && p.segment !== 'Wrap').map((p) => [p.segment, p.minutes * 60_000]));
+    const saved = plan.filter((p) => p.optional).reduce((n, p) => n + p.minutes, 0);
+    expect(paceOf(plan, spent, 'Decision 1').behind).toBe(-saved * 60_000);
   });
 });
 
@@ -136,8 +185,55 @@ describe('lesson check', () => {
       [s.rating, first.rating] = [first.rating, s.rating];
     }
     const r = checkLesson(l, CONTENT, 1);
-    expect(r.errors.join('\n')).toContain("Decision 1, Choice A: the choice text is 50 words; it can't fit on screen");
+    expect(r.errors.join('\n')).toContain('Decision 1, Choice A: the choice text is 50 words; on stage it can be at most 30.');
     expect(r.warnings.join('\n')).toContain('The strongest move is choice A in every decision');
+  });
+
+  it('keeps every slide readable on a shared screen (on-stage word limits are errors)', () => {
+    const long = (n: number) => Array(n).fill('word').join(' ');
+    const l = clone();
+    l.teach[0].headline = long(STAGE_LIMITS.teachHeadline + 1);
+    l.teach[1].points[0] = long(STAGE_LIMITS.teachPoint + 1);
+    l.hook.question = long(STAGE_LIMITS.hookQuestion + 1);
+    l.model.lines[1].note = long(STAGE_LIMITS.modelNote + 1);
+    l.wrap.commitment = long(STAGE_LIMITS.commitment + 1);
+    l.decisions[0].discussion = long(STAGE_LIMITS.discussion + 1);
+    l.takeaway.points[0] = long(STAGE_LIMITS.takeawayPoint + 1);
+    const e = checkLesson(l, CONTENT, 1).errors.join('\n');
+    expect(e).toContain(`Teach 1: the headline is ${STAGE_LIMITS.teachHeadline + 1} words; on stage it can be at most ${STAGE_LIMITS.teachHeadline}.`);
+    expect(e).toContain(`Teach 2: point 1 is ${STAGE_LIMITS.teachPoint + 1} words`);
+    expect(e).toContain('Hook: the question is');
+    expect(e).toContain('Model: the note on line 2 is');
+    expect(e).toContain('Wrap: the commitment prompt is');
+    expect(e).toContain('Decision 1: the discussion prompt is');
+    expect(e).toContain('Wrap: takeaway point 1 is');
+    const m = clone();
+    m.model.lines = m.model.lines.map((x) => ({ ...x, text: long(STAGE_LIMITS.modelLine) }));
+    expect(checkLesson(m, CONTENT, 1).errors.join('\n')).toMatch(/Model: the example and its notes are \d+ words; on stage they can be at most 100\./);
+  });
+
+  it('checks the timing plan: every section, 22-25 minutes, core content in 22', () => {
+    const l = clone();
+    l.timing = l.timing.filter((t) => t.segment !== 'Model');
+    expect(checkLesson(l, CONTENT, 1).errors.join('\n')).toContain('Timing plan: list Hook, Teach 1, Teach 2, Teach 3, Model, Decision 1, Decision 2, Decision 3, Wrap in that order');
+    const c = clone();
+    c.teach.forEach((t) => (t.core = true));
+    c.model.core = true;
+    expect(checkLesson(c, CONTENT, 1).errors.join('\n')).toContain('Timing plan: core content alone runs 25 minutes; mark slides optional until it fits 22.');
+    const t = clone();
+    t.timing = t.timing.map((x) => (x.segment === 'Wrap' ? { ...x, minutes: 8 } : x));
+    const te = checkLesson(t, CONTENT, 1).errors.join('\n');
+    expect(te).toContain('Timing plan: the lesson runs 30 minutes; it must run 22-25.');
+    expect(te).toContain('The header says 25 minutes but the timing plan adds up to 30.');
+  });
+
+  it('checks the model and the practice card', () => {
+    const l = clone();
+    l.model.lines = l.model.lines.map((x) => ({ ...x, note: undefined }));
+    l.practiceCard = { ...l.practiceCard, format: 'role-play', roles: l.practiceCard.roles.slice(0, 1) };
+    const e = checkLesson(l, CONTENT, 1).errors.join('\n');
+    expect(e).toContain('Model: add at least one note that points out what good looks like.');
+    expect(e).toContain('Practice card: a role-play needs at least two roles.');
   });
 
   it('requires the choices in a decision to be about the same length', () => {

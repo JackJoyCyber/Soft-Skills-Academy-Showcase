@@ -58,13 +58,16 @@ describe('lesson Markdown', () => {
   });
 
   it('reports mistakes as readable sentences with line numbers', () => {
-    expect(week1With('# Reflection', '# Reflections').errors).toEqual(
-      expect.arrayContaining([expect.stringMatching(/Unknown section "# Reflections"/), 'The "# Reflection" section is missing.']),
-    );
+    expect(week1With('# Wrap', '# Wraps').errors).toEqual(expect.arrayContaining([expect.stringMatching(/Unknown section "# Wraps"/), 'The "# Wrap" section is missing.']));
+    expect(week1With('# Teach 2 (core):', '# Teach 2:').errors.join('\n')).toMatch(/"# Teach 2: .*" needs \(core\) or \(optional\) and a title/);
+    expect(week1With('- Check: ', '- Quiz: ').errors.join('\n')).toMatch(/Teach 1 script: "Quiz" is not one of "Talk track", "Example", "Check"\.[\s\S]*Teach 1 script: "Check" is missing\./);
+    expect(week1With('Format: email', 'Format: letter').errors.join('\n')).toMatch(/Model: "Format" is call or email\./);
+    expect(week1With('# Hook', '# Opening scene').errors.join('\n')).toMatch(/"# Opening scene" is from the old template/);
+    expect(week1With('## Success checklist', '## Checklist').errors.join('\n')).toMatch(/Practice card: the "## Success checklist" section is missing\./);
     expect(week1With('## Debrief prompt\n', '## Debrief\n').errors.join('\n')).toMatch(/Decision 1: the "## Debrief prompt" section is missing\./);
     expect(week1With('- Rating: partly effective', '- Rating: pretty good').errors[0]).toMatch(/^line \d+: Decision 1, Choice A: the rating "pretty good" should be strongest, almost there, partly effective or backfires\.$/);
     expect(week1With('- Reaction: neutral', '- Reaction: thrilled').errors[0]).toMatch(/Choice A: the reaction "thrilled" should be one of neutral, thinking, pleased, concerned/);
-    expect(week1With(/- Reaction line: Inbox looks great![^\n]*\n/, '').errors).toEqual(['line 42: Decision 1, Choice A: "Reaction line" is missing.']);
+    expect(week1With(/- Reaction line: Inbox looks great![^\n]*\n/, '').errors).toEqual([expect.stringMatching(/^line \d+: Decision 1, Choice A: "Reaction line" is missing\.$/)]);
     expect(week1With('- Traits: initiative +1, communication +1', '- Traits: initiative +2, communication +1').errors[0]).toMatch(/Choice A: a partly effective choice scores \+1, \+1 \(in that order\)/);
     expect(week1With('- Traits: initiative +1, communication +1', '- Traits: initiative +1, charisma +1').errors[0]).toMatch(/"charisma" is not one of the seven traits/);
     expect(week1With('- Gets right: Quick wins', '- Gets it right: Quick wins').errors.join('\n')).toMatch(/"Gets it right" is not a choice field/);
@@ -79,7 +82,8 @@ describe('lesson Markdown', () => {
     const r = convert(
       md('01')
         .replace('- Consequence: By 9:45 the unread count is zero and [Name] feels on top of', '- Consequence: By 9:45 the unread count is zero and [Name] feels on top\n  of')
-        .replace("The caterer's voicemail sits among nine new emails, three flagged urgent,", "The caterer's voicemail sits among nine new\nemails, three flagged urgent,"),
+        .replace("The caterer's voicemail sits among nine new emails", "The caterer's voicemail sits among\nnine new emails")
+        .replace('- Talk track: A two-minute sort beats', '- Talk track: A two-minute\n  sort beats'),
     );
     expect(r.errors).toEqual([]);
     expect(JSON.stringify(r.lesson)).toBe(JSON.stringify(json('01')));

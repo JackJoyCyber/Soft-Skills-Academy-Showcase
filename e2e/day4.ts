@@ -109,7 +109,11 @@ async function playDecision(choice: number) {
   await wait(5500);
   await holdKey('r');
   await press('n'); // debrief
-  await press('n'); // next decision (or the reflection)
+  await press('n'); // next decision (or the Wrap)
+}
+/** From the title screen through the Hook, Teach slides and Model to Decision 1. */
+async function toDecisions() {
+  for (let i = 0; i < 10 && (await step()) !== 'd1:present'; i++) await press('n');
 }
 async function fillReason(text: string) {
   await page.getByTestId('reason-input').click();
@@ -227,8 +231,7 @@ check('Week 2 is up next once Week 1 is approved', (await page.getByTestId('hots
 await page.getByTestId('start-lesson').click();
 await page.getByTestId('lesson').waitFor();
 check('Week 2 starts on its title screen', (await step()) === 'intro' && (await stageText()).includes('The Rainy Saturday'));
-await press('n');
-await press('n');
+await toDecisions();
 check('Decision 1 is the worried caller', (await step()) === 'd1:present' && (await stageText()).includes('ALL day'));
 await press('2'); // B: the public reply, locked by mistake
 await holdKey('Enter');
@@ -241,8 +244,7 @@ await playDecision(3); // C, strongest
 check('Decision 2 shows the variant for a good first reply', (await step()) === 'd2:present' && (await page.getByTestId('variant').innerText()).includes('thumbs-up'));
 await playDecision(1); // A, strongest
 await playDecision(4); // D, strongest
-check('the lesson reaches the reflection', (await step()) === 'reflection');
-await press('n');
+check('the lesson reaches the Wrap', (await step()) === 'takeaway');
 await holdKey('Enter'); // complete
 await page.getByTestId('lesson-summary').waitFor();
 await wait(800);
@@ -294,8 +296,7 @@ await page.getByTestId('replay-lesson').click();
 await page.getByTestId('lesson').waitFor();
 check('a replay is marked Practice on stage', await page.getByTestId('practice-tag').isVisible());
 await presentation();
-await press('n');
-await press('n');
+await toDecisions();
 await playDecision(2);
 await playDecision(4);
 await playDecision(3);
@@ -325,8 +326,7 @@ await startSession('Team Summit');
 await openWeek(1);
 await page.getByTestId('start-lesson').click();
 await page.getByTestId('lesson').waitFor();
-await press('n');
-await press('n');
+await toDecisions();
 await press('1');
 await holdKey('Enter');
 await wait(400);

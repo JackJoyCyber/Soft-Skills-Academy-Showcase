@@ -9,19 +9,120 @@ import { addTraits, traitPointsFor, type TraitMap } from './progression.js';
 // Steps
 // ---------------------------------------------------------------------------
 export type DecisionPhase = 'present' | 'feedback' | 'debrief';
-export type StepId = 'intro' | 'opening' | `${string}:${DecisionPhase}` | 'reflection' | 'takeaway' | 'summary';
+export type StepId = 'intro' | 'hook' | `teach:${number}` | 'model' | `${string}:${DecisionPhase}` | 'takeaway' | 'summary';
 
-/** Every screen of a lesson, in order. Resume stores the step id, so it survives reordering of nothing. */
-export function lessonSteps(lesson: Lesson): StepId[] {
-  const steps: StepId[] = ['intro', 'opening'];
+/**
+ * Every screen of a lesson, in order: title, Hook, Teach slides, Model, the decisions (Practice),
+ * the Wrap (takeaway and commitment) and the summary. `skipped` leaves out optional slides the
+ * facilitator chose to skip (kept in this browser only). Resume stores the step id.
+ */
+export function lessonSteps(lesson: Lesson, skipped: readonly string[] = []): StepId[] {
+  const steps: StepId[] = ['intro', 'hook'];
+  lesson.teach.forEach((_, i) => steps.push(`teach:${i + 1}`));
+  steps.push('model');
   for (const d of lesson.decisions) steps.push(`${d.key}:present`, `${d.key}:feedback`, `${d.key}:debrief`);
-  steps.push('reflection', 'takeaway', 'summary');
-  return steps;
+  steps.push('takeaway', 'summary');
+  return skipped.length ? steps.filter((s) => !skipped.includes(s)) : steps;
 }
 
 export function parseStep(step: string): { decisionKey: string | null; phase: DecisionPhase | null } {
   const m = /^(d[1-4]):(present|feedback|debrief)$/.exec(step);
   return m ? { decisionKey: m[1], phase: m[2] as DecisionPhase } : { decisionKey: null, phase: null };
+}
+
+/** The Teach slide a step shows (0-based), or -1. */
+export function teachIndex(step: string): number {
+  const m = /^teach:(\d)$/.exec(step);
+  return m ? Number(m[1]) - 1 : -1;
+}
+
+/** A saved step from an older lesson layout, mapped onto this one (opening → hook, reflection → takeaway). */
+export function normalizeStep(lesson: Lesson, step: string): StepId {
+  const steps = lessonSteps(lesson);
+  if (steps.includes(step as StepId)) return step as StepId;
+  if (step === 'opening') return 'hook';
+  if (step === 'reflection') return 'takeaway';
+  return 'intro';
+}
+
+// ---------------------------------------------------------------------------
+// Timing: the plan per section, and how far ahead or behind the lesson runs
+// ---------------------------------------------------------------------------
+export type Section = 'Hook' | 'Teach' | 'Model' | 'Practice' | 'Wrap';
+export const SECTIONS: Section[] = ['Hook', 'Teach', 'Model', 'Practice', 'Wrap'];
+
+export interface PlanSegment {
+  /** The timing-plan line: "Hook", "Teach 1", "Model", "Decision 2", "Wrap". */
+  segment: string;
+  section: Section;
+  minutes: number;
+  optional: boolean;
+  steps: StepId[];
+}
+
+/** The timing lines a lesson must have, in order. */
+export function timingSegments(lesson: Lesson): string[] {
+  return ['Hook', ...lesson.teach.map((_, i) => `Teach ${i + 1}`), 'Model', ...lesson.decisions.map((_, i) => `Decision ${i + 1}`), 'Wrap'];
+}
+
+/** The segment a step counts toward (null for the summary, which is after the lesson). */
+export function stepSegment(step: string): string | null {
+  if (step === 'intro' || step === 'hook') return 'Hook';
+  const t = teachIndex(step);
+  if (t >= 0) return `Teach ${t + 1}`;
+  if (step === 'model') return 'Model';
+  const { decisionKey } = parseStep(step);
+  if (decisionKey) return `Decision ${decisionKey.slice(1)}`;
+  if (step === 'takeaway') return 'Wrap';
+  return null;
+}
+
+export function timingPlan(lesson: Lesson): PlanSegment[] {
+  const minutes = new Map(lesson.timing.map((t) => [t.segment, t.minutes]));
+  const steps = lessonSteps(lesson);
+  return timingSegments(lesson).map((segment) => {
+    const t = /^Teach (\d)$/.exec(segment);
+    const section: Section = segment === 'Hook' ? 'Hook' : t ? 'Teach' : segment === 'Model' ? 'Model' : segment === 'Wrap' ? 'Wrap' : 'Practice';
+    const optional = t ? !lesson.teach[Number(t[1]) - 1].core : segment === 'Model' ? !lesson.model.core : false;
+    return { segment, section, minutes: minutes.get(segment) ?? 0, optional, steps: steps.filter((s) => stepSegment(s) === segment) };
+  });
+}
+
+export const planTotal = (plan: PlanSegment[]) => plan.reduce((n, s) => n + s.minutes, 0);
+export const planCore = (plan: PlanSegment[]) => plan.reduce((n, s) => n + (s.optional ? 0 : s.minutes), 0);
+
+/** Optional slides after the current step that are not yet skipped. */
+export function remainingOptional(lesson: Lesson, step: string, skipped: readonly string[]): StepId[] {
+  const all = lessonSteps(lesson);
+  const at = all.indexOf(step as StepId);
+  const optional = timingPlan(lesson)
+    .filter((s) => s.optional)
+    .flatMap((s) => s.steps);
+  return all.filter((s, i) => i > at && optional.includes(s) && !skipped.includes(s));
+}
+
+export interface Pace {
+  /** Time spent in the lesson so far (ms). */
+  elapsed: number;
+  /** Positive: behind the plan by this much (ms); negative: ahead. */
+  behind: number;
+}
+
+/**
+ * How the lesson runs against its plan. Every segment already passed counts its real time against its
+ * planned minutes (a skipped one saves its minutes); the current segment only counts once it overruns.
+ */
+export function paceOf(plan: PlanSegment[], spent: Record<string, number>, current: string | null): Pace {
+  const elapsed = Object.values(spent).reduce((n, v) => n + v, 0);
+  const at = current ? plan.findIndex((s) => s.segment === current) : plan.length;
+  let behind = 0;
+  plan.forEach((s, i) => {
+    const used = spent[s.segment] ?? 0;
+    const planned = s.minutes * 60_000;
+    if (i < at) behind += used - planned;
+    else if (i === at) behind += Math.max(0, used - planned);
+  });
+  return { elapsed, behind };
 }
 
 // ---------------------------------------------------------------------------
@@ -158,7 +259,34 @@ export interface CheckReport {
 }
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
-const LIMITS = { scenario: 60, choice: 30, consequence: 50, reactionLine: 12, feedback: 40 } as const;
+/**
+ * On-stage word limits: a slide shared over Jitsi has to read at a glance. Going over is an error,
+ * so a lesson that would crowd the stage never builds.
+ */
+export const STAGE_LIMITS = {
+  objective: 25,
+  hookText: 70,
+  hookQuestion: 20,
+  teachHeadline: 8,
+  teachPoint: 10,
+  modelTitle: 10,
+  modelLine: 25,
+  modelNote: 6,
+  modelTotal: 100,
+  scenario: 60,
+  scenarioWithVariant: 90,
+  discussion: 20,
+  choice: 30,
+  consequence: 50,
+  reactionLine: 12,
+  feedback: 40,
+  debrief: 22,
+  takeawayHeadline: 22,
+  takeawayPoint: 16,
+  commitment: 22,
+} as const;
+/** A lesson runs 22-25 minutes; its core content (no optional slides) fits 22. */
+export const LESSON_MINUTES = { min: 22, max: 25, core: 22 } as const;
 /** Choices in one decision may differ by at most this many words. */
 export const MAX_CHOICE_SPREAD = 4;
 
@@ -169,8 +297,7 @@ export function checkLesson(lesson: Lesson, content: ContentBundle, fileWeek?: n
   const where = (d?: Decision, c?: Choice) => [d ? `Decision ${d.key.slice(1)}` : '', c ? `Choice ${c.key}` : ''].filter(Boolean).join(', ');
   const fit = (label: string, value: string, limit: number, at: string) => {
     const n = words(value);
-    if (n > limit * 1.5) errors.push(`${at}: ${label} is ${n} words; it can't fit on screen (limit ${limit}, at most ${Math.floor(limit * 1.5)}).`);
-    else if (n > limit) warnings.push(`${at}: ${label} is ${n} words (aim for ${limit} or fewer).`);
+    if (n > limit) errors.push(`${at}: ${label} is ${n} words; on stage it can be at most ${limit}.`);
   };
   const tokens = (label: string, value: string) => {
     if (/<[a-z/!][^>]*>/i.test(value)) errors.push(`${label}: HTML isn't allowed.`);
@@ -187,7 +314,21 @@ export function checkLesson(lesson: Lesson, content: ContentBundle, fileWeek?: n
     if (week.skill !== lesson.skill) errors.push(`Skill "${lesson.skill}" doesn't match the curriculum ("${week.skill}").`);
     if (week.ability !== lesson.ability) errors.push(`Ability "${lesson.ability}" doesn't match the curriculum ("${week.ability}").`);
   }
-  if (lesson.minutes < 15 || lesson.minutes > 20) warnings.push(`Length is ${lesson.minutes} minutes (lessons usually run 15-20).`);
+  // Timing: one line per section, in order; 22-25 minutes in all, core content alone in 22.
+  const want = timingSegments(lesson);
+  const have = lesson.timing.map((t) => t.segment);
+  if (have.join('|') !== want.join('|')) errors.push(`Timing plan: list ${want.join(', ')} in that order (found ${have.join(', ') || 'nothing'}).`);
+  else {
+    const plan = timingPlan(lesson);
+    const total = planTotal(plan);
+    const core = planCore(plan);
+    if (total < LESSON_MINUTES.min || total > LESSON_MINUTES.max) errors.push(`Timing plan: the lesson runs ${total} minutes; it must run ${LESSON_MINUTES.min}-${LESSON_MINUTES.max}.`);
+    if (core > LESSON_MINUTES.core) errors.push(`Timing plan: core content alone runs ${core} minutes; mark slides optional until it fits ${LESSON_MINUTES.core}.`);
+    if (lesson.minutes !== total) errors.push(`The header says ${lesson.minutes} minutes but the timing plan adds up to ${total}.`);
+    const practice = plan.filter((p) => p.section === 'Practice').reduce((n, p) => n + p.minutes, 0);
+    if (practice < 3 * lesson.decisions.length) warnings.push(`Timing plan: Practice has ${practice} minutes for ${lesson.decisions.length} decisions (about 4 each).`);
+  }
+  if (!lesson.teach.some((t) => t.core)) errors.push('At least one Teach slide must be core.');
   if (new Set(lesson.focusTraits).size !== lesson.focusTraits.length) errors.push('Focus traits repeat.');
 
   // Decisions
@@ -199,15 +340,40 @@ export function checkLesson(lesson: Lesson, content: ContentBundle, fileWeek?: n
   const castCheck = (cast: { coworker: string }[], at: string) => {
     for (const m of cast) if (!coworkerIds.has(m.coworker)) errors.push(`${at}: unknown coworker "${m.coworker}".`);
   };
-  castCheck(lesson.opening.cast, 'Opening scene');
-  tokens('Opening scene', lesson.opening.text);
+  // Hook, Teach, Model: on-stage text fits; scripts use the same tokens.
+  castCheck(lesson.hook.cast, 'Hook');
+  fit('the scene', lesson.hook.text, STAGE_LIMITS.hookText, 'Hook');
+  fit('the question', lesson.hook.question, STAGE_LIMITS.hookQuestion, 'Hook');
+  for (const [label, value] of [['scene', lesson.hook.text], ['question', lesson.hook.question], ['script', lesson.hook.script.say], ['script', lesson.hook.script.listenFor]] as const) tokens(`Hook, ${label}`, value);
+  lesson.teach.forEach((t, i) => {
+    const at = `Teach ${i + 1}`;
+    fit('the headline', t.headline, STAGE_LIMITS.teachHeadline, at);
+    t.points.forEach((pt, k) => fit(`point ${k + 1}`, pt, STAGE_LIMITS.teachPoint, at));
+    for (const value of [t.headline, ...t.points, t.script.talk, t.script.example, t.script.check]) tokens(at, value);
+  });
+  const m = lesson.model;
+  fit('the title', m.title, STAGE_LIMITS.modelTitle, 'Model');
+  m.lines.forEach((l, i) => {
+    fit(`line ${i + 1}`, l.text, STAGE_LIMITS.modelLine, 'Model');
+    if (l.note) fit(`the note on line ${i + 1}`, l.note, STAGE_LIMITS.modelNote, 'Model');
+    if (m.format === 'call' && !l.speaker) errors.push(`Model, line ${i + 1}: every line of a call starts with who is speaking ("Client: …").`);
+  });
+  const modelWords = m.lines.reduce((n, l) => n + words(l.text) + (l.note ? words(l.note) : 0), 0);
+  if (modelWords > STAGE_LIMITS.modelTotal) errors.push(`Model: the example and its notes are ${modelWords} words; on stage they can be at most ${STAGE_LIMITS.modelTotal}.`);
+  if (!m.lines.some((l) => l.note)) errors.push('Model: add at least one note that points out what good looks like.');
+  for (const value of [m.title, ...m.lines.flatMap((l) => [l.speaker ?? '', l.text, l.note ?? '']), m.script.setup, m.script.read, ...m.script.pointOut]) tokens('Model', value);
+  lesson.objectives.forEach((o, i) => fit(`objective ${i + 1}`, o, STAGE_LIMITS.objective, 'Objectives'));
 
   const strongestPositions: number[] = [];
   const strongestLongest: boolean[] = [];
   for (const [di, d] of lesson.decisions.entries()) {
     const at = where(d);
     castCheck(d.cast, at);
-    fit('the scenario', d.scenario, LIMITS.scenario, at);
+    fit('the scenario', d.scenario, STAGE_LIMITS.scenario, at);
+    const longestVariant = Math.max(0, ...d.variants.map((v) => words(v.text)));
+    if (words(d.scenario) + longestVariant > STAGE_LIMITS.scenarioWithVariant) errors.push(`${at}: the scenario with its variant is ${words(d.scenario) + longestVariant} words; on stage it can be at most ${STAGE_LIMITS.scenarioWithVariant}.`);
+    fit('the discussion prompt', d.discussion, STAGE_LIMITS.discussion, at);
+    fit('the debrief prompt', d.debrief, STAGE_LIMITS.debrief, at);
     for (const [label, value] of [
       ['Scenario', d.scenario],
       ['Discussion prompt', d.discussion],
@@ -248,16 +414,16 @@ export function checkLesson(lesson: Lesson, content: ContentBundle, fileWeek?: n
       if (c.traits.length > pattern.length) errors.push(`${cat}: a ${p.ratings[c.rating].label} choice may list at most ${pattern.length} trait(s); it lists ${c.traits.length}.`);
       if (new Set(c.traits).size !== c.traits.length) errors.push(`${cat}: traits repeat.`);
       for (const t of c.traits) if (!TRAITS.includes(t as Trait)) errors.push(`${cat}: unknown trait "${t}".`);
-      fit('the choice text', c.text, LIMITS.choice, cat);
-      fit('the consequence', c.consequence, LIMITS.consequence, cat);
-      fit('the reaction line', c.reactionLine, LIMITS.reactionLine, cat);
+      fit('the choice text', c.text, STAGE_LIMITS.choice, cat);
+      fit('the consequence', c.consequence, STAGE_LIMITS.consequence, cat);
+      fit('the reaction line', c.reactionLine, STAGE_LIMITS.reactionLine, cat);
       for (const [label, value] of [
         ['"Gets right"', c.getsRight],
         ['"Overlooks"', c.overlooks],
         ['"Why another works better"', c.whyAnother],
         ['"Improve at work"', c.improve],
       ] as const)
-        if (value) fit(label, value, LIMITS.feedback, cat);
+        if (value) fit(label, value, STAGE_LIMITS.feedback, cat);
       for (const [label, value] of Object.entries(c)) if (typeof value === 'string') tokens(`${cat}, ${label}`, value);
     }
     // Fairness: every choice in a decision is about the same length, so length never hints at the answer.
@@ -277,7 +443,25 @@ export function checkLesson(lesson: Lesson, content: ContentBundle, fileWeek?: n
   if (strongestPositions.length > 1 && new Set(strongestPositions).size === 1) {
     warnings.push(`The strongest move is choice ${CHOICE_KEYS[strongestPositions[0]]} in every decision; vary its position.`);
   }
-  for (const [label, value] of [['Reflection', lesson.reflection], ['Takeaway', lesson.takeaway.headline], ...lesson.takeaway.points.map((t) => ['Takeaway point', t]), ...lesson.objectives.map((o) => ['Objective', o])] as const) tokens(label, value);
-  tokens('Teaching notes', lesson.teachingNotes);
+  // Wrap and practice card
+  fit('the takeaway', lesson.takeaway.headline, STAGE_LIMITS.takeawayHeadline, 'Wrap');
+  lesson.takeaway.points.forEach((pt, i) => fit(`takeaway point ${i + 1}`, pt, STAGE_LIMITS.takeawayPoint, 'Wrap'));
+  fit('the commitment prompt', lesson.wrap.commitment, STAGE_LIMITS.commitment, 'Wrap');
+  for (const [label, value] of [
+    ['Wrap, commitment', lesson.wrap.commitment],
+    ['Wrap, script', lesson.wrap.script.say],
+    ['Wrap, script', lesson.wrap.script.round],
+    ['Wrap, script', lesson.wrap.script.card],
+    ['Takeaway', lesson.takeaway.headline],
+    ...lesson.takeaway.points.map((t) => ['Takeaway point', t]),
+    ...lesson.objectives.map((o) => ['Objective', o]),
+  ] as const)
+    tokens(label, value);
+  const card = lesson.practiceCard;
+  if (card.format === 'role-play' && card.roles.length < 2) errors.push('Practice card: a role-play needs at least two roles.');
+  if (card.format === 'rewrite' && !card.draft) errors.push('Practice card: a rewrite needs the draft to rewrite.');
+  for (const value of [card.title, card.source, card.setup, card.draft, ...card.roles.flatMap((r) => [r.who, r.brief]), ...card.steps, ...card.checklist]) tokens('Practice card', value);
+  const cardWords = words([card.setup, card.draft, ...card.roles.map((r) => r.brief), ...card.steps, ...card.checklist].join(' '));
+  if (cardWords > 380) errors.push(`Practice card: ${cardWords} words won't print on one page (at most 380).`);
   return { errors, warnings };
 }

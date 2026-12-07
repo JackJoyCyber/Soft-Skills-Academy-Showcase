@@ -8,7 +8,7 @@ import { HOLD_MS } from '../components/HoldButton';
 import type { Cue } from '../components/SoftCharacter';
 import { CONTENT, paletteHex, WEEKS } from '../lib/content';
 import { useStore } from '../store';
-import { activeVariants, fillTokens, smartQuotes, findChoice, findDecision, parseStep, proposeLesson, strongestChoice, type Picks } from '../../shared/lessons';
+import { activeVariants, fillTokens, smartQuotes, findChoice, findDecision, parseStep, proposeLesson, strongestChoice, teachIndex, type Picks } from '../../shared/lessons';
 import type { Choice, ChoiceKey, Decision, Lesson, Rating, Reaction } from '../../shared/schema';
 import { lookFor, type Outcome } from '../../shared/progression';
 import type { TeamCard } from '../../shared/types';
@@ -78,13 +78,15 @@ function StepView({ lesson, team, accent, step }: { lesson: Lesson; team: TeamCa
     if (phase === 'feedback') return <FeedbackView lesson={lesson} decision={decision} team={team} accent={accent} t={t} />;
     return <DebriefView lesson={lesson} decision={decision} team={team} accent={accent} t={t} />;
   }
+  const teach = teachIndex(step);
+  if (teach >= 0 && lesson.teach[teach]) return <TeachView lesson={lesson} team={team} accent={accent} t={t} index={teach} />;
   switch (step) {
     case 'intro':
       return <IntroView lesson={lesson} team={team} accent={accent} t={t} />;
-    case 'opening':
-      return <OpeningView lesson={lesson} team={team} accent={accent} t={t} />;
-    case 'reflection':
-      return <ReflectionView lesson={lesson} team={team} accent={accent} t={t} />;
+    case 'hook':
+      return <HookView lesson={lesson} team={team} accent={accent} t={t} />;
+    case 'model':
+      return <ModelView lesson={lesson} team={team} accent={accent} t={t} />;
     case 'takeaway':
       return <TakeawayView lesson={lesson} team={team} accent={accent} t={t} />;
     default:
@@ -296,16 +298,103 @@ function IntroView({ lesson, team, accent, t }: ViewProps) {
   );
 }
 
-function OpeningView({ lesson, team, accent, t }: ViewProps) {
+function HookView({ lesson, team, accent, t }: ViewProps) {
   return (
-    <div className="screen-in absolute inset-0" data-testid="lesson-opening">
-      <TopBar lesson={lesson} accent={accent} chip={<Chip color="#9fb3d9">Opening scene</Chip>} />
-      <Hero team={team} accent={accent} expression="thinking" cast={lesson.opening.cast} big />
-      <Panel className="absolute left-[600px] right-16 top-[220px] p-14">
-        <p className="text-[44px] font-semibold leading-[1.3] text-ink" data-testid="opening-text">
-          {t(lesson.opening.text)}
-        </p>
-      </Panel>
+    <div className="screen-in absolute inset-0" data-testid="lesson-hook">
+      <TopBar lesson={lesson} accent={accent} chip={<Chip color="#9fb3d9">Hook</Chip>} />
+      <Hero team={team} accent={accent} expression="thinking" cast={lesson.hook.cast} big />
+      <div className="absolute left-[600px] right-16 top-[170px] flex flex-col gap-7">
+        <Panel className="px-12 py-10">
+          <p className="text-[38px] font-semibold leading-[1.32] text-ink" data-testid="hook-text">
+            {t(lesson.hook.text)}
+          </p>
+        </Panel>
+        <section className="rounded-[32px] border-2 px-12 py-9" style={{ borderColor: `${accent}99`, background: `${accent}1f` }} data-testid="hook-question">
+          <Label color={accent}>Question for the room</Label>
+          <p className="mt-3 text-[46px] font-extrabold leading-[1.2] text-ink">{t(lesson.hook.question)}</p>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/** A concept slide: one idea, a headline and up to three short points, big enough for a shared screen. */
+function TeachView({ lesson, team, accent, t, index }: ViewProps & { index: number }) {
+  const slide = lesson.teach[index];
+  return (
+    <div className="screen-in absolute inset-0" data-testid="lesson-teach" data-index={index + 1}>
+      <TopBar lesson={lesson} accent={accent} chip={<Chip color="#9fb3d9" testId="teach-chip">{`Teach · ${index + 1} of ${lesson.teach.length}`}</Chip>} />
+      <Hero team={team} accent={accent} expression="neutral" big />
+      <div className="absolute left-[600px] right-20 top-[230px]">
+        <h2 className="text-[80px] font-extrabold leading-[1.04] tracking-tight text-ink" data-testid="teach-headline">
+          {t(slide.headline)}
+        </h2>
+        <ul className="mt-14 space-y-9">
+          {slide.points.map((p) => (
+            <li key={p} className="flex items-start gap-7 text-[46px] font-semibold leading-[1.2] text-ink-soft" data-testid="teach-point">
+              <span className="mt-[18px] h-5 w-5 shrink-0 rounded-full" style={{ background: accent }} />
+              {t(p)}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** What good sounds like: a short call or email, with notes beside the lines that show the skill. */
+function ModelView({ lesson, team, accent, t }: ViewProps) {
+  const m = lesson.model;
+  const email = m.format === 'email';
+  const subject = email && m.lines[0]?.speaker === 'Subject' ? m.lines[0] : null;
+  const lines = subject ? m.lines.slice(1) : m.lines;
+  const Note = ({ note }: { note?: string }) =>
+    note ? (
+      <div className="flex items-start gap-3 pt-1 text-[24px] font-bold leading-snug" style={{ color: accent }} data-testid="model-note">
+        <span aria-hidden className="text-[26px]">←</span>
+        {t(note)}
+      </div>
+    ) : (
+      <div />
+    );
+  return (
+    <div className="screen-in absolute inset-0" data-testid="lesson-model" data-format={m.format}>
+      <TopBar lesson={lesson} accent={accent} chip={<Chip color="#9fb3d9">What good sounds like</Chip>} />
+      <Hero team={team} accent={accent} expression="pleased" compact />
+      <div className="absolute bottom-[44px] left-[560px] right-16 top-[150px] flex flex-col">
+        <div className="flex items-baseline gap-4">
+          <Label color={accent}>{email ? 'An email' : 'A call'}</Label>
+          <h2 className="text-[40px] font-extrabold text-ink" data-testid="model-title">
+            {t(m.title)}
+          </h2>
+        </div>
+        <Panel className="mt-5 px-9 py-7">
+          {subject && (
+            <div className="mb-4 grid grid-cols-[1fr_330px] gap-8 border-b border-white/12 pb-4" data-testid="model-line">
+              <div className="text-[27px] leading-snug text-ink">
+                <span className="font-semibold text-ink-faint">Subject: </span>
+                <b>{t(subject.text)}</b>
+              </div>
+              <Note note={subject.note} />
+            </div>
+          )}
+          <div className="space-y-4">
+            {lines.map((l, i) => (
+              <div key={i} className="grid grid-cols-[1fr_330px] gap-8" data-testid="model-line">
+                <div className={`text-[27px] leading-[1.35] ${email ? 'text-ink' : ''}`}>
+                  {!email && l.speaker && (
+                    <span className="mr-2 font-bold" style={{ color: l.speaker === '[Name]' ? accent : '#b4bdd0' }}>
+                      {t(l.speaker)}:
+                    </span>
+                  )}
+                  <span className="text-ink">{t(email ? l.text : `"${l.text}"`)}</span>
+                </div>
+                <Note note={l.note} />
+              </div>
+            ))}
+          </div>
+        </Panel>
+      </div>
     </div>
   );
 }
@@ -553,41 +642,32 @@ function DebriefView({ lesson, decision, team, accent, t }: ViewProps & { decisi
   );
 }
 
-function ReflectionView({ lesson, team, accent, t }: ViewProps) {
-  return (
-    <div className="screen-in absolute inset-0" data-testid="lesson-reflection">
-      <TopBar lesson={lesson} accent={accent} chip={<Chip color="#9fb3d9">Reflection</Chip>} />
-      <Hero team={team} accent={accent} expression="thinking" big />
-      <Panel className="absolute left-[600px] right-16 top-[260px] p-14">
-        <Label>Reflect together</Label>
-        <p className="mt-5 text-[56px] font-bold leading-[1.2] text-ink">{t(lesson.reflection)}</p>
-      </Panel>
-    </div>
-  );
-}
-
 function TakeawayView({ lesson, team, accent, t }: ViewProps) {
   const attempt = useLesson((s) => s.attempt);
   const done = attempt?.status === 'completed';
   return (
     <div className="screen-in absolute inset-0" data-testid="lesson-takeaway">
-      <TopBar lesson={lesson} accent={accent} chip={<Chip color={accent}>Takeaway</Chip>} />
+      <TopBar lesson={lesson} accent={accent} chip={<Chip color={accent}>Wrap</Chip>} />
       <Hero team={team} accent={accent} expression="pleased" big />
-      <div className="absolute left-[600px] right-16 top-[170px]">
-        <Panel className="p-12">
-          <p className="text-[46px] font-extrabold leading-[1.18] text-ink" data-testid="takeaway-headline">
+      <div className="absolute left-[600px] right-16 top-[150px]">
+        <Panel className="px-11 py-9">
+          <p className="text-[42px] font-extrabold leading-[1.18] text-ink" data-testid="takeaway-headline">
             {t(lesson.takeaway.headline)}
           </p>
-          <ul className="mt-8 space-y-4">
+          <ul className="mt-6 space-y-3">
             {lesson.takeaway.points.map((p) => (
-              <li key={p} className="flex gap-4 text-[30px] leading-snug text-ink-soft">
+              <li key={p} className="flex gap-4 text-[29px] leading-snug text-ink-soft">
                 <span className="mt-3 h-3 w-3 shrink-0 rounded-full" style={{ background: accent }} />
                 {t(p)}
               </li>
             ))}
           </ul>
         </Panel>
-        <div className="mt-8 flex items-center gap-6 rounded-[28px] border p-6" style={{ borderColor: done ? accent : 'rgba(255,255,255,0.14)', background: done ? `${accent}22` : 'rgba(255,255,255,0.03)' }} data-testid="ability-award">
+        <section className="mt-6 rounded-[32px] border-2 px-11 py-7" style={{ borderColor: `${accent}99`, background: `${accent}1f` }} data-testid="commitment">
+          <Label color={accent}>Your commitment</Label>
+          <p className="mt-2 text-[36px] font-bold leading-[1.22] text-ink">{t(lesson.wrap.commitment)}</p>
+        </section>
+        <div className="mt-6 flex items-center gap-6 rounded-[28px] border p-5" style={{ borderColor: done ? accent : 'rgba(255,255,255,0.14)', background: done ? `${accent}22` : 'rgba(255,255,255,0.03)' }} data-testid="ability-award">
           <span className="flex h-[84px] w-[84px] items-center justify-center rounded-2xl" style={{ background: done ? accent : 'rgba(255,255,255,0.06)', border: done ? undefined : '2px dashed rgba(255,255,255,0.25)' }}>
             <AbilityGlyph week={lesson.week} color={done ? '#0b1120' : 'rgba(255,255,255,0.5)'} size={50} />
           </span>

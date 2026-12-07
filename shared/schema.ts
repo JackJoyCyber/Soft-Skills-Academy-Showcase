@@ -121,6 +121,45 @@ export const decisionSchema = z
   })
   .strict();
 
+/** Teach slide: a headline and up to three short points on stage; the script stays private. */
+export const teachSlideSchema = z
+  .object({
+    headline: text,
+    points: z.array(text).min(1).max(3),
+    core: z.boolean(),
+    script: z.object({ talk: text, example: text, check: text }).strict(), // guide
+  })
+  .strict();
+
+/** Model: a short call excerpt or client email, with notes beside the lines that show the skill. */
+export const modelSchema = z
+  .object({
+    title: text,
+    format: z.enum(['call', 'email']),
+    core: z.boolean(),
+    lines: z
+      .array(z.object({ speaker: z.string().trim().min(1).optional(), text, note: z.string().trim().min(1).optional() }).strict())
+      .min(2)
+      .max(8),
+    script: z.object({ setup: text, read: text, pointOut: z.array(text).min(1).max(3) }).strict(), // guide
+  })
+  .strict();
+
+/** Practice card (guide only): done by the team between sessions, never shown on stage. */
+export const practiceCardSchema = z
+  .object({
+    title: text,
+    format: z.enum(['role-play', 'rewrite']),
+    minutes: z.number().int().min(5).max(30),
+    source: text,
+    setup: text,
+    roles: z.array(z.object({ who: text, brief: text }).strict()).max(3).default([]),
+    draft: z.string().trim().default(''),
+    steps: z.array(text).min(2).max(5),
+    checklist: z.array(text).min(3).max(5),
+  })
+  .strict();
+
 export const lessonSchema = z
   .object({
     week: z.number().int().min(1).max(8),
@@ -132,11 +171,30 @@ export const lessonSchema = z
     focusTraits: z.array(traitSchema).min(2).max(3),
     objectives: z.array(text).min(2).max(4),
     timing: z.array(z.object({ segment: text, minutes: z.number().int().min(1) })).min(1), // guide
-    opening: z.object({ text, cast: z.array(castMemberSchema).max(2).default([]) }).strict(),
-    teachingNotes: text, // guide
+    // Hook (about 2 min): the opening scene and one question to the room.
+    hook: z
+      .object({
+        text,
+        question: text,
+        cast: z.array(castMemberSchema).max(2).default([]),
+        script: z.object({ say: text, listenFor: text }).strict(), // guide
+      })
+      .strict(),
+    // Teach (about 5 min): 2-3 concept slides, one idea each.
+    teach: z.array(teachSlideSchema).min(2).max(3),
+    // Model (about 3 min): what good sounds like, annotated.
+    model: modelSchema,
     decisions: z.array(decisionSchema).min(1).max(4),
-    reflection: text,
-    takeaway: z.object({ headline: text, points: z.array(text).min(1).max(4) }).strict(),
+    // Wrap (about 3 min): the takeaway plus one personal commitment.
+    takeaway: z.object({ headline: text, points: z.array(text).min(1).max(3) }).strict(),
+    wrap: z
+      .object({
+        commitment: text,
+        script: z.object({ say: text, round: text, card: text }).strict(), // guide
+      })
+      .strict(),
+    // Between sessions (guide): a one-page role-play or rewrite exercise, printed from the guide.
+    practiceCard: practiceCardSchema,
   })
   .strict();
 

@@ -4,7 +4,7 @@ skill: "Decision-Making"
 title: "Short lesson title"
 ability: "Strategist"
 status: draft
-minutes: 20
+minutes: 25
 traits_focus: [judgment, initiative]
 ---
 
@@ -14,17 +14,66 @@ traits_focus: [judgment, initiative]
 3. Third objective.
 
 # Timing plan (guide)
-- Opening scene and objectives: 2
-- Decision 1: 5
-- Decision 2: 5
-- Decision 3: 5
-- Reflection and takeaway: 3
+- Hook: 2
+- Teach 1: 2
+- Teach 2: 2
+- Teach 3: 1
+- Model: 3
+- Decision 1: 4
+- Decision 2: 4
+- Decision 3: 4
+- Wrap: 3
 
-# Opening scene
-Shown on screen. Use [Name] for the team's character, [Team] for the team, and [they], [them], [their].
+# Hook
+The opening scene, shown on screen (at most 70 words). Use [Name] for the team's character, [Team] for the team, and [they], [them], [their].
 
-# Teaching notes (guide)
-Only in the Facilitator Guide and Facilitator Mode.
+## Question
+One question to the room (at most 20 words).
+
+## Cast
+marcus (conversation)
+
+## Script (guide)
+- Say: What the facilitator says to open, in their own words.
+- Listen for: The answers to expect, and how to bridge to the first Teach slide.
+
+# Teach 1 (core): One idea, at most 8 words
+- A short point, at most 10 words
+- Up to three points
+
+## Script (guide)
+- Talk track: What to say while the slide is up (about a minute).
+- Example: One real example from support work.
+- Check: One question that checks the idea landed (with the answer to listen for).
+
+# Teach 2 (core): The second idea
+- …
+
+## Script (guide)
+- Talk track: …
+- Example: …
+- Check: …
+
+# Teach 3 (optional): An optional third idea
+- …
+
+## Script (guide)
+- Talk track: …
+- Example: …
+- Check: …
+
+# Model (optional): What good sounds like
+Format: call
+
+## Lines
+- Client: Each line starts with who speaks (a call) or is a line of the email.
+  > A note beside the line: what good looks like (at most 6 words)
+- [Name]: At most 8 lines, 25 words each.
+
+## Script (guide)
+- Set up: What to say before reading it.
+- Read: Who reads which part, and how.
+- Point out: The first thing to point out (up to three "Point out" lines).
 
 # Decision 1: Short title
 
@@ -115,11 +164,41 @@ Optional: added to the scenario when the team chose A or C in Decision 1.
 
 (… the same sections as Decision 1 …)
 
-# Reflection
-The closing question.
+# Wrap
 
-# Takeaway
-One headline sentence.
-- Point one
+## Takeaway
+One headline sentence (at most 22 words).
+- Point one (at most 16 words)
 - Point two
 - Point three
+
+## Commitment
+The question that asks each person for one personal commitment (at most 22 words).
+
+## Script (guide)
+- Say: How to sum up.
+- Commitment round: How to run the round (who speaks, how long).
+- Practice card: How to hand out the practice card for between sessions.
+
+# Practice card (guide)
+Title: The exercise's title
+Format: role-play
+Minutes: 15
+Source: Which scenario or success indicator of the source program it comes from
+
+## Setup
+The situation, in a few sentences.
+
+## Roles
+- Support rep: What the rep is trying to do.
+- Client: What the client wants and how they behave.
+
+## Draft
+(For "Format: rewrite" only: the email or message to rewrite. Leave out "## Roles".)
+
+## Steps
+1. First step.
+2. Second step.
+
+## Success checklist
+- What a good attempt does (3 to 5 lines, from the program's success indicators).

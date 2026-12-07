@@ -4,7 +4,7 @@ skill: "Interpersonal Skills"
 title: "The Rainy Saturday"
 ability: "Connector"
 status: published
-minutes: 20
+minutes: 25
 traits_focus: [empathy, communication, composure]
 ---
 
@@ -14,17 +14,73 @@ traits_focus: [empathy, communication, composure]
 3. Go along with a client's choice you disagree with, and make sure that choice works out well.
 
 # Timing plan (guide)
-- Opening scene and objectives: 2
-- Decision 1: 5
-- Decision 2: 5
-- Decision 3: 5
-- Reflection and takeaway: 3
+- Hook: 2
+- Teach 1: 2
+- Teach 2: 2
+- Teach 3: 1
+- Model: 3
+- Decision 1: 4
+- Decision 2: 4
+- Decision 3: 4
+- Wrap: 3
 
-# Opening scene
+# Hook
 Thursday, 9:10 a.m. The forecast for Saturday has turned to heavy rain, and every client with an outdoor event is calling Lantern Lane Events (a fictional company for this demo). Today is [Name]'s first full shift on the client line; Dana from client success sits alongside to coach.
 
-# Teaching notes (guide)
-This demo lesson shows the format with a fictional events team. Clients relax when they sense a real person on their side, not when they are flattered. Three empathy moves help: name the feeling ("A storm on your big day is a real worry"), say why it makes sense ("Anyone would be anxious with two days to go"), and offer help. Agreeing that a worry is reasonable does not mean admitting a mistake. Friendly chat works best when it uses the client's name, stays upbeat and short, and avoids topics that divide people. Over the phone, a calm voice and an unhurried pace do most of the work.
+## Question
+When did a stranger on the phone last put you at ease? What did they do?
+
+## Script (guide)
+- Say: A demo lesson for a made-up events team. Read the scene, ask the question and take a few answers.
+- Listen for: "They were patient", "they used my name", "they told me what happens next". Bridge: "Those are skills, and the first slide names them."
+
+# Teach 1 (core): Feelings first, then the fix
+- Name the feeling out loud
+- Say why it makes sense
+- Offer help, then solve
+
+## Script (guide)
+- Talk track: Worried clients can't hear a plan until they feel heard. Name the feeling, say why anyone would feel it, then offer help. Saying a worry is reasonable is not admitting a mistake.
+- Example: A client fears rain will ruin a garden wedding. The planner says: "Rain two days out is a real worry; anyone would feel it. Here's what we've planned."
+- Check: "Does 'that makes sense' mean we're at fault?" (No: it says the feeling is reasonable.)
+
+# Teach 2 (optional): Friendly, safe and short
+- Use their name
+- Light topics: weather, pets, plans
+- A minute, then the job
+
+## Script (guide)
+- Talk track: A little friendly chat relaxes a nervous client. Use their name, pick up on what they mention, stay upbeat and keep away from heavy topics. A minute is plenty; then move to the task.
+- Example: A first-time client mentions their dog will attend the party. The planner asks its name, smiles, then moves to the guest list.
+- Check: "How long should small talk last?" (About a minute, then the task.)
+
+# Teach 3 (optional): Back their choice, then plan it
+- Suggest once, then support
+- Say what happens next
+
+## Script (guide)
+- Talk track: Clients sometimes choose differently from what we'd advise. Suggest once, then back their choice and spell out the next step and its owner.
+- Example: A client keeps their own DJ instead of ours. The planner sends the DJ the venue's power and timing details that day.
+- Check: "Once the client has chosen, what do you add?" (The next step and who owns it.)
+
+# Model (core): Calming a worried client
+Format: call
+
+## Lines
+- Sam: It's going to pour on Saturday. My daughter's party is outside!
+- [Name]: Rain two days before a big party is a real worry, Sam.
+  > Names the feeling
+- [Name]: Anyone would be anxious right now, and we've planned for this.
+  > Shows it makes sense
+- Sam: So what happens?
+- [Name]: The covered terrace is held for you. I'll confirm it by email this afternoon.
+  > Help, then the plan
+
+## Script (guide)
+- Set up: Say: "Listen for the order: feeling, reason, help."
+- Read: Read [Name]'s lines; a volunteer reads Sam.
+- Point out: The plan only comes after Sam feels heard.
+- Point out: It ends with a time [Name] controls.
 
 # Decision 1: The worried caller
 
@@ -260,11 +316,41 @@ When is it hard to go along with a client's choice?
 ## Debrief guidance (guide)
 Wanting to steer the client is natural. What counts is the next sentence: the practical next step, and your offer of help.
 
-# Reflection
-Which moment was hardest today: the worried caller, the nervous first-time client or the client's call? Why?
+# Wrap
 
-# Takeaway
+## Takeaway
 Start with how the client feels, keep the friendliness natural, and back the client's choice.
 - Name the feeling, show it makes sense, offer support, then solve.
 - Keep small talk personal, positive and brief.
 - After "it's your call", explain what happens next.
+
+## Commitment
+Which moment was hardest today: the worried caller, the nervous first-time client or the client's call? Why?
+
+## Script (guide)
+- Say: Read the takeaway aloud and link each point to one moment from today.
+- Commitment round: Each person names the hardest moment and one thing to try, in a sentence. Nothing is written down.
+- Practice card: Share the practice card: a short role-play with a worried client, in pairs, before next time.
+
+# Practice card (guide)
+Title: The worried client
+Format: role-play
+Minutes: 10
+Source: A demo exercise for a fictional events team
+
+## Setup
+A heatwave is forecast for a client's outdoor birthday lunch on Sunday. They call, worried about their older guests. Work in pairs, then swap roles.
+
+## Roles
+- Planner: Name the feeling, show it makes sense, offer help, then agree a plan and a time.
+- Client: Worried and talking quickly. Relax once you feel heard; stay tense if the planner rushes to logistics.
+
+## Steps
+1. Play the call for about four minutes.
+2. The client ticks the checklist and names the line that helped most.
+3. Swap roles and try again.
+
+## Success checklist
+- Named the client's feeling before solving anything.
+- Offered practical help with a clear next step.
+- Ended with what happens next, and when.

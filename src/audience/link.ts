@@ -37,14 +37,19 @@ function pick(source: object, keys: readonly string[]) {
 }
 
 /**
- * The lesson as the stage needs it: the Facilitator Guide fields (timing, teaching notes, prompts,
- * rationale, workplace examples, debrief guidance) are blanked, so the audience window never holds them.
+ * The lesson as the stage needs it: the Facilitator Guide fields (timing, every section's script,
+ * the practice card, prompts, rationale, workplace examples, debrief guidance) are blanked, so the
+ * audience window never holds them.
  */
 export function stageLesson(lesson: Lesson): Lesson {
   return {
     ...lesson,
     timing: [],
-    teachingNotes: '',
+    hook: { ...lesson.hook, script: { say: '', listenFor: '' } },
+    teach: lesson.teach.map((t) => ({ ...t, script: { talk: '', example: '', check: '' } })),
+    model: { ...lesson.model, script: { setup: '', read: '', pointOut: [] } },
+    wrap: { ...lesson.wrap, script: { say: '', round: '', card: '' } },
+    practiceCard: { title: '', format: lesson.practiceCard.format, minutes: 0, source: '', setup: '', roles: [], draft: '', steps: [], checklist: [] },
     decisions: lesson.decisions.map((d) => ({
       ...d,
       facilitatorPrompts: [],

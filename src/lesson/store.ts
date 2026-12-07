@@ -4,7 +4,7 @@
 import { create } from 'zustand';
 import { api, ApiError } from '../api/client';
 import { enqueue, whenIdle } from '../api/queue';
-import { choiceGrowth, findChoice, findDecision, lessonSteps, parseStep, type StepId } from '../../shared/lessons';
+import { choiceGrowth, findChoice, findDecision, lessonSteps, normalizeStep, parseStep, remainingOptional, type StepId } from '../../shared/lessons';
 import type { ChoiceKey, Lesson } from '../../shared/schema';
 import { recoveredBy, type Award, type Outcome } from '../../shared/progression';
 import type { AttemptInfo, AwardRecord, DecisionRecord, LessonProgress, TeamLessonState, TeamProgressSummary } from '../../shared/types';
@@ -34,6 +34,8 @@ interface LessonStore {
   /** Last reveal of a strongest move, so the character reacts once (not again after a refresh). */
   lastReveal: { decisionKey: string; at: number } | null;
   timer: { running: boolean; since: number | null; elapsed: number };
+  /** Optional slides the facilitator skipped to catch up (kept in this tab only, logged nowhere). */
+  skipped: string[];
   hold: { action: HoldAction; since: number } | null;
 
   load: (teamId: number) => Promise<void>;
@@ -52,6 +54,8 @@ interface LessonStore {
   exploreNext: () => void;
   complete: () => void;
   toggleTimer: () => void;
+  skipOptional: () => void;
+  unskip: () => void;
   setHold: (h: { action: HoldAction; since: number } | null) => void;
   reset: () => void;
 }
@@ -83,12 +87,17 @@ export const useLesson = create<LessonStore>((set, get) => {
   };
 
   const apply = (s: TeamLessonState, lesson?: { lesson: Lesson; fingerprint: string }) => {
+    const content = lesson?.lesson ?? get().lesson;
+    const progress = s.attempt ? { ...empty(), ...s.attempt.progress } : empty();
+    // A step saved under an older lesson layout opens on its nearest screen in this one.
+    if (content) progress.step = normalizeStep(content, progress.step);
     set({
       attempt: s.attempt,
       decisions: s.decisions,
       awards: s.awards ?? [],
       recoveryXp: s.recoveryXp ?? 0,
-      progress: s.attempt ? { ...empty(), ...s.attempt.progress } : empty(),
+      progress,
+      skipped: s.attempt ? readSkipped(s.attempt.id) : [],
       ...(lesson ? { lesson: lesson.lesson, fingerprint: lesson.fingerprint } : {}),
     });
   };
@@ -108,6 +117,7 @@ export const useLesson = create<LessonStore>((set, get) => {
     lastLock: null,
     lastReveal: null,
     timer: { running: false, since: null, elapsed: 0 },
+    skipped: [],
     hold: null,
 
     load: async (teamId) => {
@@ -150,24 +160,28 @@ export const useLesson = create<LessonStore>((set, get) => {
     },
 
     next: () => {
-      const { lesson, progress, decisions, attempt } = get();
+      const { lesson, progress, decisions, attempt, skipped } = get();
       if (!lesson) return;
-      const steps = lessonSteps(lesson);
-      const i = steps.indexOf(progress.step as StepId);
+      const all = lessonSteps(lesson);
+      const i = all.indexOf(progress.step as StepId);
       const { decisionKey, phase } = parseStep(progress.step);
       if (phase === 'present' && !decisions.some((d) => d.decisionKey === decisionKey)) return; // lock in first
       if (phase === 'feedback' && !progress.revealed.includes(decisionKey!)) return; // reveal first
       if (progress.step === 'takeaway' && attempt?.status !== 'completed') return; // complete first
       if (progress.step === 'summary') return useStore.getState().setScreen('office');
-      if (i >= 0 && i < steps.length - 1) get().go(steps[i + 1]);
+      // Next passes over skipped optional slides.
+      const after = i >= 0 ? all.slice(i + 1).find((s) => !skipped.includes(s)) : undefined;
+      if (after) get().go(after);
     },
 
     back: () => {
-      const { lesson, progress } = get();
+      const { lesson, progress, skipped } = get();
       if (!lesson) return;
-      const steps = lessonSteps(lesson);
-      const i = steps.indexOf(progress.step as StepId);
-      if (i > 0) get().go(steps[i - 1]);
+      const all = lessonSteps(lesson);
+      // Back passes over skipped slides (from a skipped slide itself, to the step before it).
+      const i = all.indexOf(progress.step as StepId);
+      const prev = all.slice(0, Math.max(0, i)).reverse().find((s) => !skipped.includes(s));
+      if (prev) get().go(prev);
     },
 
     select: (key) => {
@@ -324,10 +338,41 @@ export const useLesson = create<LessonStore>((set, get) => {
       set({ timer: t.running ? { running: false, since: null, elapsed: elapsedOf(t) } : { running: true, since: Date.now(), elapsed: t.elapsed } });
     },
 
+    skipOptional: () => {
+      const { lesson, progress, skipped, attempt } = get();
+      if (!lesson || !attempt) return;
+      const next = [...skipped, ...remainingOptional(lesson, progress.step, skipped)];
+      set({ skipped: next });
+      writeSkipped(attempt.id, next);
+    },
+
+    unskip: () => {
+      const { attempt } = get();
+      set({ skipped: [] });
+      if (attempt) writeSkipped(attempt.id, []);
+    },
+
     setHold: (hold) => set({ hold }),
-    reset: () => set({ teamId: null, attempt: null, lesson: null, fingerprint: null, decisions: [], awards: [], recoveryXp: 0, before: null, progress: empty(), error: null, lastLock: null, lastReveal: null, hold: null }),
+    reset: () => set({ teamId: null, attempt: null, lesson: null, fingerprint: null, decisions: [], awards: [], recoveryXp: 0, before: null, progress: empty(), error: null, lastLock: null, lastReveal: null, skipped: [], hold: null }),
   };
 });
+
+const SKIP_KEY = (attemptId: string) => `ssa-skip:${attemptId}`;
+function readSkipped(attemptId: string): string[] {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(SKIP_KEY(attemptId)) ?? '[]') as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function writeSkipped(attemptId: string, skipped: string[]) {
+  try {
+    sessionStorage.setItem(SKIP_KEY(attemptId), JSON.stringify(skipped));
+  } catch {
+    /* kept for this page only */
+  }
+}
 
 export function elapsedOf(t: { running: boolean; since: number | null; elapsed: number }) {
   return t.elapsed + (t.running && t.since ? Date.now() - t.since : 0);

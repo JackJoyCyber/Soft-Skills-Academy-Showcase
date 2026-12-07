@@ -4,7 +4,7 @@
   "title": "The Rainy Saturday",
   "ability": "Connector",
   "status": "published",
-  "minutes": 20,
+  "minutes": 25,
   "focusTraits": [
     "empathy",
     "communication",
@@ -17,31 +17,132 @@
   ],
   "timing": [
     {
-      "segment": "Opening scene and objectives",
+      "segment": "Hook",
       "minutes": 2
     },
     {
+      "segment": "Teach 1",
+      "minutes": 2
+    },
+    {
+      "segment": "Teach 2",
+      "minutes": 2
+    },
+    {
+      "segment": "Teach 3",
+      "minutes": 1
+    },
+    {
+      "segment": "Model",
+      "minutes": 3
+    },
+    {
       "segment": "Decision 1",
-      "minutes": 5
+      "minutes": 4
     },
     {
       "segment": "Decision 2",
-      "minutes": 5
+      "minutes": 4
     },
     {
       "segment": "Decision 3",
-      "minutes": 5
+      "minutes": 4
     },
     {
-      "segment": "Reflection and takeaway",
+      "segment": "Wrap",
       "minutes": 3
     }
   ],
-  "opening": {
+  "hook": {
     "text": "Thursday, 9:10 a.m. The forecast for Saturday has turned to heavy rain, and every client with an outdoor event is calling Lantern Lane Events (a fictional company for this demo). Today is [Name]'s first full shift on the client line; Dana from client success sits alongside to coach.",
-    "cast": []
+    "question": "When did a stranger on the phone last put you at ease? What did they do?",
+    "cast": [],
+    "script": {
+      "say": "A demo lesson for a made-up events team. Read the scene, ask the question and take a few answers.",
+      "listenFor": "\"They were patient\", \"they used my name\", \"they told me what happens next\". Bridge: \"Those are skills, and the first slide names them.\""
+    }
   },
-  "teachingNotes": "This demo lesson shows the format with a fictional events team. Clients relax when they sense a real person on their side, not when they are flattered. Three empathy moves help: name the feeling (\"A storm on your big day is a real worry\"), say why it makes sense (\"Anyone would be anxious with two days to go\"), and offer help. Agreeing that a worry is reasonable does not mean admitting a mistake. Friendly chat works best when it uses the client's name, stays upbeat and short, and avoids topics that divide people. Over the phone, a calm voice and an unhurried pace do most of the work.",
+  "teach": [
+    {
+      "headline": "Feelings first, then the fix",
+      "points": [
+        "Name the feeling out loud",
+        "Say why it makes sense",
+        "Offer help, then solve"
+      ],
+      "core": true,
+      "script": {
+        "talk": "Worried clients can't hear a plan until they feel heard. Name the feeling, say why anyone would feel it, then offer help. Saying a worry is reasonable is not admitting a mistake.",
+        "example": "A client fears rain will ruin a garden wedding. The planner says: \"Rain two days out is a real worry; anyone would feel it. Here's what we've planned.\"",
+        "check": "\"Does 'that makes sense' mean we're at fault?\" (No: it says the feeling is reasonable.)"
+      }
+    },
+    {
+      "headline": "Friendly, safe and short",
+      "points": [
+        "Use their name",
+        "Light topics: weather, pets, plans",
+        "A minute, then the job"
+      ],
+      "core": false,
+      "script": {
+        "talk": "A little friendly chat relaxes a nervous client. Use their name, pick up on what they mention, stay upbeat and keep away from heavy topics. A minute is plenty; then move to the task.",
+        "example": "A first-time client mentions their dog will attend the party. The planner asks its name, smiles, then moves to the guest list.",
+        "check": "\"How long should small talk last?\" (About a minute, then the task.)"
+      }
+    },
+    {
+      "headline": "Back their choice, then plan it",
+      "points": [
+        "Suggest once, then support",
+        "Say what happens next"
+      ],
+      "core": false,
+      "script": {
+        "talk": "Clients sometimes choose differently from what we'd advise. Suggest once, then back their choice and spell out the next step and its owner.",
+        "example": "A client keeps their own DJ instead of ours. The planner sends the DJ the venue's power and timing details that day.",
+        "check": "\"Once the client has chosen, what do you add?\" (The next step and who owns it.)"
+      }
+    }
+  ],
+  "model": {
+    "title": "Calming a worried client",
+    "format": "call",
+    "core": true,
+    "lines": [
+      {
+        "speaker": "Sam",
+        "text": "It's going to pour on Saturday. My daughter's party is outside!"
+      },
+      {
+        "speaker": "[Name]",
+        "text": "Rain two days before a big party is a real worry, Sam.",
+        "note": "Names the feeling"
+      },
+      {
+        "speaker": "[Name]",
+        "text": "Anyone would be anxious right now, and we've planned for this.",
+        "note": "Shows it makes sense"
+      },
+      {
+        "speaker": "Sam",
+        "text": "So what happens?"
+      },
+      {
+        "speaker": "[Name]",
+        "text": "The covered terrace is held for you. I'll confirm it by email this afternoon.",
+        "note": "Help, then the plan"
+      }
+    ],
+    "script": {
+      "setup": "Say: \"Listen for the order: feeling, reason, help.\"",
+      "read": "Read [Name]'s lines; a volunteer reads Sam.",
+      "pointOut": [
+        "The plan only comes after Sam feels heard.",
+        "It ends with a time [Name] controls."
+      ]
+    }
+  },
   "decisions": [
     {
       "key": "d1",
@@ -336,13 +437,48 @@
       "debriefGuidance": "Wanting to steer the client is natural. What counts is the next sentence: the practical next step, and your offer of help."
     }
   ],
-  "reflection": "Which moment was hardest today: the worried caller, the nervous first-time client or the client's call? Why?",
   "takeaway": {
     "headline": "Start with how the client feels, keep the friendliness natural, and back the client's choice.",
     "points": [
       "Name the feeling, show it makes sense, offer support, then solve.",
       "Keep small talk personal, positive and brief.",
       "After \"it's your call\", explain what happens next."
+    ]
+  },
+  "wrap": {
+    "commitment": "Which moment was hardest today: the worried caller, the nervous first-time client or the client's call? Why?",
+    "script": {
+      "say": "Read the takeaway aloud and link each point to one moment from today.",
+      "round": "Each person names the hardest moment and one thing to try, in a sentence. Nothing is written down.",
+      "card": "Share the practice card: a short role-play with a worried client, in pairs, before next time."
+    }
+  },
+  "practiceCard": {
+    "title": "The worried client",
+    "format": "role-play",
+    "minutes": 10,
+    "source": "A demo exercise for a fictional events team",
+    "setup": "A heatwave is forecast for a client's outdoor birthday lunch on Sunday. They call, worried about their older guests. Work in pairs, then swap roles.",
+    "roles": [
+      {
+        "who": "Planner",
+        "brief": "Name the feeling, show it makes sense, offer help, then agree a plan and a time."
+      },
+      {
+        "who": "Client",
+        "brief": "Worried and talking quickly. Relax once you feel heard; stay tense if the planner rushes to logistics."
+      }
+    ],
+    "draft": "",
+    "steps": [
+      "Play the call for about four minutes.",
+      "The client ticks the checklist and names the line that helped most.",
+      "Swap roles and try again."
+    ],
+    "checklist": [
+      "Named the client's feeling before solving anything.",
+      "Offered practical help with a clear next step.",
+      "Ended with what happens next, and when."
     ]
   }
 }

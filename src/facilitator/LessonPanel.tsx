@@ -8,18 +8,21 @@ import { useIsFacilitator, useStore } from '../store';
 import { lessonStatus, runAction } from '../lesson/controls';
 import { UNDO_MS, useLesson } from '../lesson/store';
 import { RATING_COLOR, ratingLabel } from '../lesson/LessonScreen';
-import { choiceGrowth, findChoice, findDecision, lessonSteps, parseStep, strongestChoice } from '../../shared/lessons';
+import { choiceGrowth, findChoice, findDecision, lessonSteps, parseStep, strongestChoice, teachIndex } from '../../shared/lessons';
+import { TimingCard } from './TimingCard';
 import { CONTENT } from '../lib/content';
 import type { Choice, Decision, Lesson } from '../../shared/schema';
 import { ApprovalForm } from './ApprovalForm';
 import { ReasonDialog } from './ReasonDialog';
 
-const STEP_NAME: Record<string, string> = { intro: 'Title and objectives', opening: 'Opening scene', reflection: 'Reflection', takeaway: 'Takeaway', summary: 'Summary' };
+const STEP_NAME: Record<string, string> = { intro: 'Hook: title and objectives', hook: 'Hook: scene and question', model: 'Model: what good sounds like', takeaway: 'Wrap: takeaway and commitment', summary: 'Summary' };
 const PHASE_NAME = { present: 'discussion and lock-in', feedback: 'what happened and the reveal', debrief: 'debrief' } as const;
 
 export function stepName(step: string) {
   const { decisionKey, phase } = parseStep(step);
-  return decisionKey && phase ? `Decision ${decisionKey.slice(1)}: ${PHASE_NAME[phase]}` : (STEP_NAME[step] ?? step);
+  const t = teachIndex(step);
+  if (t >= 0) return `Teach ${t + 1}`;
+  return decisionKey && phase ? `Practice, decision ${decisionKey.slice(1)}: ${PHASE_NAME[phase]}` : (STEP_NAME[step] ?? step);
 }
 
 export function LessonPanel() {
@@ -44,7 +47,7 @@ export function LessonPanel() {
     );
   }
   const st = lessonStatus();
-  const steps = lessonSteps(lesson);
+  const steps = lessonSteps(lesson, l.skipped.filter((x) => x !== progress.step));
   const index = steps.indexOf(progress.step as never);
   const btn = 'focus-ring rounded-xl border border-white/15 bg-white/8 px-3 py-2 text-sm font-semibold text-ink hover:bg-white/15 disabled:opacity-35';
   const hold = 'w-full rounded-xl bg-[#ffd27a] px-3 py-2.5 text-sm font-semibold text-[#1a1404]';
@@ -122,8 +125,10 @@ export function LessonPanel() {
         </p>
       )}
 
+      <TimingCard lesson={lesson} />
+
       <div className="mt-5 border-t border-white/10 pt-4">
-        <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-amber">Private notes</h3>
+        <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-amber">Script and private notes</h3>
         <div className="mt-2 space-y-3 text-sm text-ink-soft" data-testid="private-notes">
           <Notes lesson={lesson} step={progress.step} />
         </div>
@@ -176,21 +181,77 @@ function Notes({ lesson, step }: { lesson: Lesson; step: string }) {
   if (step === 'intro') {
     return (
       <>
-        <Note title="Timing plan">
-          <ul className="space-y-0.5">
-            {lesson.timing.map((t) => (
-              <li key={t.segment} className="flex justify-between">
-                <span>{t.segment}</span>
-                <span className="text-ink">{t.minutes} min</span>
-              </li>
+        <Note title="Objectives">
+          <ol className="list-decimal space-y-0.5 pl-4">
+            {lesson.objectives.map((o) => (
+              <li key={o}>{o}</li>
             ))}
-          </ul>
+          </ol>
         </Note>
         <Note title="Focus traits">{lesson.focusTraits.join(', ')}</Note>
+        <Note title="Next: the Hook">Read the scene, then ask the room the question.</Note>
       </>
     );
   }
-  if (step === 'opening') return <Note title="Teaching notes">{lesson.teachingNotes}</Note>;
+  if (step === 'hook') {
+    return (
+      <Script testId="script-hook">
+        <Line k="Say">{lesson.hook.script.say}</Line>
+        <Line k="Listen for">{lesson.hook.script.listenFor}</Line>
+      </Script>
+    );
+  }
+  const ti = teachIndex(step);
+  if (ti >= 0 && lesson.teach[ti]) {
+    const sc = lesson.teach[ti].script;
+    return (
+      <Script testId="script-teach" title={`Script · Teach ${ti + 1} of ${lesson.teach.length}${lesson.teach[ti].core ? '' : ' (optional)'}`}>
+        <Line k="Talk track">{sc.talk}</Line>
+        <Line k="Example">{sc.example}</Line>
+        <Line k="Check">{sc.check}</Line>
+      </Script>
+    );
+  }
+  if (step === 'model') {
+    const m = lesson.model;
+    return (
+      <Script testId="script-model" title={`Script · Model${m.core ? '' : ' (optional)'}`}>
+        <Line k="Set up">{m.script.setup}</Line>
+        <Line k="Read">{m.script.read}</Line>
+        <div className="rounded-lg bg-white/[0.04] p-2">
+          <div className="text-xs font-bold uppercase tracking-[0.1em] text-ink-faint">Read aloud</div>
+          <ul className="mt-1 space-y-1">
+            {m.lines.map((x, i) => (
+              <li key={i}>
+                {x.speaker && <b className="text-ink">{x.speaker}: </b>}
+                {x.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <b className="text-ink">Point out:</b>
+          <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
+            {m.script.pointOut.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        </div>
+      </Script>
+    );
+  }
+  if (step === 'takeaway') {
+    return (
+      <>
+        <Script testId="script-wrap">
+          <Line k="Say">{lesson.wrap.script.say}</Line>
+          <Line k="Commitment round">{lesson.wrap.script.round}</Line>
+          <Line k="Practice card">{lesson.wrap.script.card}</Line>
+        </Script>
+        <PracticeCardNote lesson={lesson} />
+      </>
+    );
+  }
   if (decisionKey && phase) {
     const d = findDecision(lesson, decisionKey)!;
     const locked = decisions.find((r) => r.decisionKey === d.key);
@@ -263,6 +324,48 @@ function ChoiceNotes({ choice, heading }: { choice: Choice; heading: string }) {
         <b className="text-ink">Workplace example:</b> {choice.workplaceExample}
       </p>
     </Note>
+  );
+}
+
+/** The spoken script for a step (presenter view only; never on stage). */
+function Script({ title = 'Script', testId, children }: { title?: string; testId: string; children: ReactNode }) {
+  return (
+    <div className="rounded-xl border border-amber/40 bg-amber/[0.06] p-3" data-testid={testId}>
+      <div className="mb-1 text-xs font-bold uppercase tracking-[0.1em] text-amber">{title}</div>
+      <div className="space-y-2">{children}</div>
+    </div>
+  );
+}
+
+function Line({ k, children }: { k: string; children: ReactNode }) {
+  return (
+    <p>
+      <b className="text-ink">{k}:</b> {children}
+    </p>
+  );
+}
+
+/** The practice card for between sessions: summary here, the printable page in the guide. */
+function PracticeCardNote({ lesson }: { lesson: Lesson }) {
+  const c = lesson.practiceCard;
+  return (
+    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3" data-testid="practice-card-note">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <span className="text-xs font-bold uppercase tracking-[0.1em] text-[#b4bdd0]">Practice card · between sessions</span>
+        <a href={`#/guide/${lesson.week}/card`} target="_blank" rel="noopener" className="focus-ring rounded-lg border border-white/15 px-2 py-1 text-xs font-semibold text-ink hover:bg-white/10" data-testid="open-practice-card">
+          Print ↗
+        </a>
+      </div>
+      <p className="font-semibold text-ink">
+        {c.title} <span className="font-normal text-ink-faint">· {c.format === 'role-play' ? 'role-play' : 'rewrite'}, {c.minutes} min</span>
+      </p>
+      <p className="mt-1">{c.setup}</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-4">
+        {c.checklist.map((x) => (
+          <li key={x}>{x}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

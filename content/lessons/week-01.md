@@ -4,7 +4,7 @@ skill: "Time Management"
 title: "The Saturday Scramble"
 ability: "Timekeeper"
 status: published
-minutes: 20
+minutes: 25
 traits_focus: [prioritization, composure, communication]
 ---
 
@@ -14,17 +14,76 @@ traits_focus: [prioritization, composure, communication]
 3. Warn a client about a delay as soon as you spot it, bring choices, and settle on regular check-ins.
 
 # Timing plan (guide)
-- Opening scene and objectives: 2
-- Decision 1: 5
-- Decision 2: 5
-- Decision 3: 5
-- Reflection and takeaway: 3
+- Hook: 2
+- Teach 1: 2
+- Teach 2: 2
+- Teach 3: 1
+- Model: 3
+- Decision 1: 4
+- Decision 2: 4
+- Decision 3: 4
+- Wrap: 3
 
-# Opening scene
-Monday, 8:52 a.m. [Name] unlocks the studio at Lantern Lane Events, a fictional events company made up for this demo, three weeks into the job. Overnight: nine client emails (a venue question, a menu swap, a query about an invoice) and a 7:40 voicemail from the caterer booked for Saturday's wedding, who can no longer do it. The team huddle is at 10:00. Marcus has messaged: "Phones are wild today, ping me if you're stuck."
+# Hook
+Monday, 8:52 a.m. [Name] unlocks the studio at Lantern Lane Events, a fictional events company, three weeks into the job. Overnight: nine client emails (a venue question, a menu swap, an invoice query) and a 7:40 voicemail from Saturday's wedding caterer, who can no longer do it. The team huddle is at 10:00. Marcus has messaged: "Phones are wild today, ping me if you're stuck."
 
-# Teaching notes (guide)
-This is a demo lesson for a made-up events team; it shows the format, not a real course. A quick sort beats a quick start: deadline (when does it bite?) and impact (how much harm if it slips?) put the work in order in a few minutes. Ask four things of each item: does it need me now, can it wait, does someone else need to know or decide, can I just do it? Then make the work visible on the shared board or in one chat line, so colleagues can help rather than double up. Name the habits the lesson builds: sort, then say what you've taken; find out what a rush deadline hangs on; tell clients about delays while they can still choose.
+## Question
+When your inbox is full on a Monday, what do you pick up first, and why?
+
+## Script (guide)
+- Say: This is a demo lesson for a made-up events team. Read the scene, ask the question and collect a few answers without judging them. Then say: "Let's see how this team decides, in three habits."
+- Listen for: "The loudest one", "the easy ones", "whatever came in first". Each has a cost; the first slide offers a quick way to sort.
+
+# Teach 1 (core): Sort before you start
+- Deadline: when does it bite?
+- Impact: who is hurt if it slips?
+- Show the team what you've taken
+
+## Script (guide)
+- Talk track: A two-minute sort beats a fast start. For each item ask when it bites and how much harm a slip would do. A cancelled caterer four days before a wedding scores high on both; a menu swap for next month can wait. Then claim what you take on the shared board, so nobody doubles up.
+- Example: A planner spots a venue clash on a Thursday event, claims it on the board and posts one line in the team chat; a colleague who knows the venue offers to help.
+- Check: "Which two questions sort the inbox?" (When does it bite, and how much harm if it slips?)
+
+# Teach 2 (core): Ask what the rush depends on
+- Rush dates are often guesses
+- Ask: what happens if it's late?
+- Promise a plan you can deliver
+
+## Script (guide)
+- Talk track: "By Friday noon" can mean many things. Ask what depends on it: a printer, a guest list, a supplier. The answer tells you what really has to be ready and when, and it lets you offer a plan you can keep instead of a hopeful yes.
+- Example: A client wants new seating cards "by Friday". One question shows only the top table's cards go to print on Thursday; the rest can follow next week.
+- Check: "What one question turns a rush date into a real one?" (What happens if it isn't done by then?)
+
+# Teach 3 (core): Warn early, bring choices
+- The facts, plainly
+- Two choices and your suggestion
+- Agree when you'll check in
+
+## Script (guide)
+- Talk track: When a date is at risk, say so the day you know. Bring the facts, two real choices and the one you'd pick, then agree how often you'll check in. Early warnings keep the client in charge; late ones leave them apologising to their guests.
+- Example: A planner learns on Tuesday that the florist is short of peonies for Saturday. That afternoon the client chooses between roses now or peonies arriving Saturday morning.
+- Check: "What does a good early warning include?" (Facts, choices, a suggestion and a check-in time.)
+
+# Model (optional): A delay, flagged early
+Format: email
+
+## Lines
+- Subject: Your garden party tent: a change and two choices
+  > Says what it's about
+- Hi Priti, our tent supplier can't deliver the large marquee until Friday evening.
+  > Facts first
+- Choice 1: a smaller tent arrives Thursday as planned. Choice 2: we wait and set up the large one Saturday at 7:00.
+  > Two real choices
+- We'd suggest choice 1, so setup isn't rushed on the day.
+  > A clear suggestion
+- I'll ring you at 5:00 each day this week with an update. Does that suit you?
+  > Agrees on check-ins
+
+## Script (guide)
+- Set up: Say: "Here's an early warning, written well. Imagine you're Priti reading it."
+- Read: Read it aloud slowly, then ask: "Could Priti reply with one word?"
+- Point out: The subject and first line say exactly what changed.
+- Point out: Two choices and a suggestion mean Priti decides in one reply.
 
 # Decision 1: The first ten minutes
 
@@ -254,11 +313,41 @@ Why does it feel so uncomfortable to warn a client about a delay?
 ## Debrief guidance (guide)
 Admit the discomfort, then flip it: warning early is what makes you dependable. People accept a changed plan; it's the surprise they remember.
 
-# Reflection
-Which of the three moments felt most familiar? What one habit will you try this week?
+# Wrap
 
-# Takeaway
+## Takeaway
 Sort by deadline and impact, find out what a rush deadline depends on, and warn early with choices.
 - Sort first, then let the team see what you've taken.
 - Ask "What happens if this isn't done?" before you promise.
 - Delayed? Bring the facts, the choices and your suggestion.
+
+## Commitment
+Which of the three moments felt most familiar? What one habit will you try this week?
+
+## Script (guide)
+- Say: Read the takeaway aloud: sort first, ask what a rush depends on, warn early with choices.
+- Commitment round: Each person names one habit and when they'll try it, in a sentence. Nothing is written down.
+- Practice card: Share the practice card: a short role-play of a rush request, in pairs, before next time.
+
+# Practice card (guide)
+Title: The rush request
+Format: role-play
+Minutes: 10
+Source: A demo exercise for a fictional events team
+
+## Setup
+A client phones on Wednesday afternoon. Their charity dinner is on Saturday and they want new welcome signs "as soon as possible". Work in pairs, then swap roles.
+
+## Roles
+- Planner: Find out what the rush depends on, check what else is due, and offer a plan you can keep.
+- Client: Polite but anxious. Only mention that the sponsor's logo must be on the signs if asked what matters most.
+
+## Steps
+1. Play the call for about four minutes.
+2. The client ticks the checklist and names the line that helped most.
+3. Swap roles and try again.
+
+## Success checklist
+- Asked what depends on the deadline before promising.
+- Offered a realistic plan, with a first step if it helps.
+- Agreed when the client will hear back.

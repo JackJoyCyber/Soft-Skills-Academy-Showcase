@@ -190,8 +190,13 @@ export function markdownToLesson(md: string, patterns?: Patterns): ConvertResult
     if (found.length > 1) err(found[1].line, `"# ${label}" appears twice.`);
     return found[0];
   };
-  const known = new Set(['objectives', 'timing plan', 'opening scene', 'teaching notes', 'reflection', 'takeaway']);
-  for (const s of top) if (!known.has(norm(s.title)) && !/^decision \d+\s*:/i.test(s.title)) err(s.line, `Unknown section "# ${s.title}".`);
+  const known = new Set(['objectives', 'timing plan', 'hook', 'wrap', 'practice card']);
+  for (const s of top) {
+    if (known.has(norm(s.title)) || /^(decision \d+|teach \d+\s*\((core|optional)\)|model\s*\((core|optional)\))\s*:/i.test(s.title)) continue;
+    if (/^(teach|model)\b/i.test(s.title)) err(s.line, `"# ${s.title}" needs (core) or (optional) and a title, like "# Teach 1 (core): One idea" or "# Model (optional): A short call".`);
+    else if (['opening scene', 'teaching notes', 'reflection', 'takeaway'].includes(norm(s.title))) err(s.line, `"# ${s.title}" is from the old template: see TEMPLATE.md (Hook, Teach, Model, Wrap).`);
+    else err(s.line, `Unknown section "# ${s.title}".`);
+  }
 
   const listItems = (body: Line[], ordered: boolean): string[] => {
     const items: string[] = [];
@@ -230,19 +235,146 @@ export function markdownToLesson(md: string, patterns?: Patterns): ConvertResult
     if (!m) err(timingSec!.line, `A timing line looks like "- Decision 1: 5", not "- ${item}".`);
     return { segment: m?.[1] ?? item, minutes: Number(m?.[2] ?? 0) };
   });
-  const openingSec = one('opening scene', 'Opening scene');
-  for (const s of openingSec?.subs ?? []) if (norm(s.title) !== 'cast') err(s.line, `"## ${s.title}" doesn't belong under "# Opening scene" (only "## Cast").`);
-  const notesSec = one('teaching notes', 'Teaching notes (guide)');
-  noSubs(notesSec, 'Teaching notes (guide)');
-  const reflectionSec = one('reflection', 'Reflection');
-  noSubs(reflectionSec, 'Reflection');
-  const takeawaySec = one('takeaway', 'Takeaway');
-  noSubs(takeawaySec, 'Takeaway');
-  const takeawayBody = takeawaySec?.body ?? [];
+  /** "- Label: value" lines (continuation lines join the last one); `many` labels may repeat. */
+  const fieldsOf = (sec: Section | undefined, labels: Record<string, string>, where: string, many: string[] = []) => {
+    const out: Record<string, string[]> = {};
+    if (!sec) return out;
+    let last: string | null = null;
+    for (const l of sec.body) {
+      const t = l.text.trim();
+      if (!t) continue;
+      const fm = /^[-*]\s+([^:]+):\s*(.*)$/.exec(t);
+      const key = fm ? labels[norm(fm[1])] : undefined;
+      if (fm && key) {
+        if (out[key] && !many.includes(key)) err(l.n, `${where}: "${fm[1].trim()}" is listed twice.`);
+        (out[key] ??= []).push(fm[2].trim());
+        last = key;
+      } else if (/^[-*]\s/.test(t)) err(l.n, `${where}: "${(fm?.[1] ?? t).replace(/^[-*]\s+/, '').trim()}" is not one of ${Object.keys(labels).map((k) => `"${k[0].toUpperCase()}${k.slice(1)}"`).join(', ')}.`);
+      else if (last) out[last][out[last].length - 1] = `${out[last].at(-1)} ${t}`.trim();
+      else err(l.n, `${where}: each line starts with a label, like "- ${Object.keys(labels)[0]}: …".`);
+    }
+    for (const [label, key] of Object.entries(labels)) if (!out[key]?.length) err(sec.line, `${where}: "${label[0].toUpperCase()}${label.slice(1)}" is missing.`);
+    return out;
+  };
+  const subOf = (sec: Section | undefined, name: string, label: string, where: string, required = true) => {
+    const found = sec?.subs.filter((x) => norm(x.title) === name) ?? [];
+    if (sec && !found.length && required) err(sec.line, `${where}: the "## ${label}" section is missing.`);
+    if (found.length > 1) err(found[1].line, `${where}: "## ${label}" appears twice.`);
+    return found[0];
+  };
+  const onlySubs = (sec: Section | undefined, names: string[], where: string) => {
+    for (const x of sec?.subs ?? []) if (!names.includes(norm(x.title))) err(x.line, `${where}: "## ${x.title}" doesn't belong here (use ${names.map((n) => `"## ${n[0].toUpperCase()}${n.slice(1)}"`).join(', ')}).`);
+  };
+  /** "Key: value" lines at the top of a section (Format, Title, Minutes, Source). */
+  const headerOf = (sec: Section | undefined, keys: string[], where: string) => {
+    const out: Record<string, { v: string; n: number }> = {};
+    for (const l of sec?.body ?? []) {
+      const t = l.text.trim();
+      if (!t) continue;
+      const m = /^([A-Za-z ]+):\s*(.*)$/.exec(t);
+      if (m && keys.includes(norm(m[1]))) out[norm(m[1])] = { v: m[2].trim(), n: l.n };
+      else err(l.n, `${where}: put this under a "## …" heading, or start the line with ${keys.map((k) => `"${k[0].toUpperCase()}${k.slice(1)}:"`).join(', ')}.`);
+    }
+    for (const k of keys) if (sec && !out[k]?.v) err(sec.line, `${where}: the line "${k[0].toUpperCase()}${k.slice(1)}: …" is missing.`);
+    return out;
+  };
+
+  // Hook
+  const hookSec = one('hook', 'Hook');
+  onlySubs(hookSec, ['question', 'cast', 'script'], 'Hook');
+  const hookScript = fieldsOf(subOf(hookSec, 'script', 'Script (guide)', 'Hook'), { say: 'say', 'listen for': 'listenFor' }, 'Hook script');
+  const hook = {
+    text: paragraph(hookSec?.body ?? []),
+    question: paragraph(subOf(hookSec, 'question', 'Question', 'Hook')?.body ?? []),
+    cast: castOf(subOf(hookSec, 'cast', 'Cast', 'Hook', false)),
+    script: { say: hookScript.say?.[0] ?? '', listenFor: hookScript.listenFor?.[0] ?? '' },
+  };
+  if (hookSec && !hook.text) err(hookSec.line, 'Hook: write the opening scene under "# Hook".');
+
+  // Teach slides
+  const teachSecs = top.filter((x) => /^teach \d+/i.test(x.title));
+  if (teachSecs.length < 2 || teachSecs.length > 3) err(teachSecs[0]?.line ?? null, `A lesson has 2 or 3 Teach slides ("# Teach 1 (core): …"); found ${teachSecs.length}.`);
+  const teach = teachSecs.map((sec, idx) => {
+    const m = /^teach (\d+)\s*\((core|optional)\)\s*:\s*(.*)$/i.exec(sec.title);
+    const where = `Teach ${idx + 1}`;
+    if (m && Number(m[1]) !== idx + 1) err(sec.line, `${where} is out of order: expected Teach ${idx + 1}.`);
+    if (m && !m[3].trim()) err(sec.line, `${where} needs its headline after the colon.`);
+    onlySubs(sec, ['script'], where);
+    const points = listItems(sec.body, false);
+    const f = fieldsOf(subOf(sec, 'script', 'Script (guide)', where), { 'talk track': 'talk', example: 'example', check: 'check' }, `${where} script`);
+    return { headline: m?.[3].trim() ?? '', points, core: m?.[2].toLowerCase() === 'core', script: { talk: f.talk?.[0] ?? '', example: f.example?.[0] ?? '', check: f.check?.[0] ?? '' } };
+  });
+
+  // Model
+  const modelSecs = top.filter((x) => /^model\b/i.test(x.title));
+  if (!modelSecs.length) err(null, 'The "# Model (core): …" section is missing.');
+  if (modelSecs.length > 1) err(modelSecs[1].line, '"# Model" appears twice.');
+  const modelSec = modelSecs[0];
+  const mm = modelSec ? /^model\s*\((core|optional)\)\s*:\s*(.*)$/i.exec(modelSec.title) : null;
+  onlySubs(modelSec, ['lines', 'script'], 'Model');
+  const modelHead = headerOf(modelSec, ['format'], 'Model');
+  const format = (modelHead.format?.v ?? '').toLowerCase();
+  if (modelHead.format?.v && format !== 'call' && format !== 'email') err(modelHead.format.n, 'Model: "Format" is call or email.');
+  const modelLines: { speaker?: string; text: string; note?: string }[] = [];
+  for (const l of subOf(modelSec, 'lines', 'Lines', 'Model')?.body ?? []) {
+    const t = l.text.trim();
+    if (!t) continue;
+    const item = /^[-*]\s+(.*)$/.exec(t);
+    const note = /^>\s*(.*)$/.exec(t);
+    if (item) {
+      const sp = format === 'email' ? /^(Subject):\s+(.*)$/.exec(item[1]) : /^([^:]{1,30}):\s+(.*)$/.exec(item[1]);
+      modelLines.push(sp ? { speaker: sp[1].trim(), text: sp[2].trim() } : { text: item[1].trim() });
+    } else if (note && modelLines.length) {
+      const last = modelLines[modelLines.length - 1];
+      if (last.note) err(l.n, 'Model: one note per line ("> …" under it).');
+      last.note = note[1].trim();
+    } else if (modelLines.length && !modelLines[modelLines.length - 1].note) modelLines[modelLines.length - 1].text += ` ${t}`;
+    else err(l.n, 'Model: each line of the example starts with "- " and a note under it with "> ".');
+  }
+  const mf = fieldsOf(subOf(modelSec, 'script', 'Script (guide)', 'Model'), { 'set up': 'setup', read: 'read', 'point out': 'pointOut' }, 'Model script', ['pointOut']);
+  const model = {
+    title: mm?.[2].trim() ?? '',
+    format,
+    core: mm?.[1].toLowerCase() === 'core',
+    lines: modelLines,
+    script: { setup: mf.setup?.[0] ?? '', read: mf.read?.[0] ?? '', pointOut: mf.pointOut ?? [] },
+  };
+
+  // Wrap: takeaway, commitment, script
+  const wrapSec = one('wrap', 'Wrap');
+  onlySubs(wrapSec, ['takeaway', 'commitment', 'script'], 'Wrap');
+  const takeawayBody = subOf(wrapSec, 'takeaway', 'Takeaway', 'Wrap')?.body ?? [];
   const firstPoint = takeawayBody.findIndex((l) => /^\s*[-*]\s/.test(l.text));
   const headline = paragraph(firstPoint < 0 ? takeawayBody : takeawayBody.slice(0, firstPoint));
   const points = firstPoint < 0 ? [] : listItems(takeawayBody.slice(firstPoint), false);
-  if (takeawaySec && !headline) err(takeawaySec.line, 'The takeaway needs a headline sentence before its points.');
+  if (wrapSec && !headline) err(wrapSec.line, 'Wrap: the takeaway needs a headline sentence before its points.');
+  const wf = fieldsOf(subOf(wrapSec, 'script', 'Script (guide)', 'Wrap'), { say: 'say', 'commitment round': 'round', 'practice card': 'card' }, 'Wrap script');
+  const wrap = { commitment: paragraph(subOf(wrapSec, 'commitment', 'Commitment', 'Wrap')?.body ?? []), script: { say: wf.say?.[0] ?? '', round: wf.round?.[0] ?? '', card: wf.card?.[0] ?? '' } };
+
+  // Practice card
+  const cardSec = one('practice card', 'Practice card (guide)');
+  onlySubs(cardSec, ['setup', 'roles', 'draft', 'steps', 'success checklist'], 'Practice card');
+  const ch = headerOf(cardSec, ['title', 'format', 'minutes', 'source'], 'Practice card');
+  const cardFormat = (ch.format?.v ?? '').toLowerCase();
+  if (ch.format?.v && cardFormat !== 'role-play' && cardFormat !== 'rewrite') err(ch.format.n, 'Practice card: "Format" is role-play or rewrite.');
+  if (ch.minutes?.v && !/^\d+$/.test(ch.minutes.v)) err(ch.minutes.n, 'Practice card: "Minutes" is a whole number.');
+  const roles = listItems(subOf(cardSec, 'roles', 'Roles', 'Practice card', false)?.body ?? [], false).map((r) => {
+    const m = /^([^:]{1,30}):\s*(.*)$/.exec(r);
+    if (!m) err(cardSec!.line, `Practice card: a role looks like "- Client: what they want", not "- ${r}".`);
+    return { who: m?.[1].trim() ?? r, brief: m?.[2].trim() ?? '' };
+  });
+  const draftSec = subOf(cardSec, 'draft', 'Draft', 'Practice card', false);
+  const practiceCard = {
+    title: ch.title?.v ?? '',
+    format: cardFormat,
+    minutes: Number(ch.minutes?.v ?? 0),
+    source: ch.source?.v ?? '',
+    setup: paragraph(subOf(cardSec, 'setup', 'Setup', 'Practice card')?.body ?? []),
+    roles,
+    draft: draftSec ? draftSec.body.map((l) => l.text.trim()).join('\n').trim() : '',
+    steps: listItems(subOf(cardSec, 'steps', 'Steps', 'Practice card')?.body ?? [], true),
+    checklist: listItems(subOf(cardSec, 'success checklist', 'Success checklist', 'Practice card')?.body ?? [], false),
+  };
 
   // Decisions
   const decisionSecs = top.filter((s) => /^decision \d+\s*:/i.test(s.title));
@@ -385,11 +517,13 @@ export function markdownToLesson(md: string, patterns?: Patterns): ConvertResult
     focusTraits: focusKey ? traitList(meta[focusKey].value, meta[focusKey].line) : [],
     objectives: listItems(objectivesSec?.body ?? [], true),
     timing,
-    opening: { text: paragraph(openingSec?.body ?? []), cast: castOf(openingSec?.subs.find((s) => norm(s.title) === 'cast')) },
-    teachingNotes: paragraph(notesSec?.body ?? []),
+    hook,
+    teach,
+    model,
     decisions,
-    reflection: paragraph(reflectionSec?.body ?? []),
     takeaway: { headline, points },
+    wrap,
+    practiceCard,
   } as unknown as Lesson;
   return { lesson: errors.length ? null : lesson, errors };
 }
@@ -418,12 +552,26 @@ export function lessonToMarkdown(lesson: Lesson, patterns: Patterns): string {
     '# Timing plan (guide)',
     ...lesson.timing.map((t) => `- ${t.segment}: ${t.minutes}`),
     '',
-    '# Opening scene',
-    lesson.opening.text,
+    '# Hook',
+    lesson.hook.text,
+    '',
+    '## Question',
+    lesson.hook.question,
     '',
   );
-  if (lesson.opening.cast.length) out.push('## Cast', ...castLines(lesson.opening.cast as Cast[]), '');
-  out.push('# Teaching notes (guide)', lesson.teachingNotes, '');
+  if (lesson.hook.cast.length) out.push('## Cast', ...castLines(lesson.hook.cast as Cast[]), '');
+  out.push('## Script (guide)', `- Say: ${lesson.hook.script.say}`, `- Listen for: ${lesson.hook.script.listenFor}`, '');
+  lesson.teach.forEach((t, i) => {
+    out.push(`# Teach ${i + 1} (${t.core ? 'core' : 'optional'}): ${t.headline}`, ...t.points.map((p) => `- ${p}`), '');
+    out.push('## Script (guide)', `- Talk track: ${t.script.talk}`, `- Example: ${t.script.example}`, `- Check: ${t.script.check}`, '');
+  });
+  const m = lesson.model;
+  out.push(`# Model (${m.core ? 'core' : 'optional'}): ${m.title}`, `Format: ${m.format}`, '', '## Lines');
+  for (const l of m.lines) {
+    out.push(`- ${l.speaker ? `${l.speaker}: ` : ''}${l.text}`);
+    if (l.note) out.push(`  > ${l.note}`);
+  }
+  out.push('', '## Script (guide)', `- Set up: ${m.script.setup}`, `- Read: ${m.script.read}`, ...m.script.pointOut.map((p) => `- Point out: ${p}`), '');
   for (const d of lesson.decisions) {
     out.push(`# Decision ${d.key.slice(1)}: ${d.title}`, '');
     if (d.cast.length) out.push('## Cast', ...castLines(d.cast as Cast[]), '');
@@ -454,7 +602,14 @@ export function lessonToMarkdown(lesson: Lesson, patterns: Patterns): string {
     }
     out.push('## Debrief prompt', d.debrief, '', '## Debrief guidance (guide)', d.debriefGuidance, '');
   }
-  out.push('# Reflection', lesson.reflection, '', '# Takeaway', lesson.takeaway.headline, ...lesson.takeaway.points.map((p) => `- ${p}`), '');
+  out.push('# Wrap', '', '## Takeaway', lesson.takeaway.headline, ...lesson.takeaway.points.map((p) => `- ${p}`), '');
+  out.push('## Commitment', lesson.wrap.commitment, '');
+  out.push('## Script (guide)', `- Say: ${lesson.wrap.script.say}`, `- Commitment round: ${lesson.wrap.script.round}`, `- Practice card: ${lesson.wrap.script.card}`, '');
+  const c = lesson.practiceCard;
+  out.push('# Practice card (guide)', `Title: ${c.title}`, `Format: ${c.format}`, `Minutes: ${c.minutes}`, `Source: ${c.source}`, '', '## Setup', c.setup, '');
+  if (c.roles.length) out.push('## Roles', ...c.roles.map((r) => `- ${r.who}: ${r.brief}`), '');
+  if (c.draft) out.push('## Draft', c.draft, '');
+  out.push('## Steps', ...c.steps.map((st, i) => `${i + 1}. ${st}`), '', '## Success checklist', ...c.checklist.map((x) => `- ${x}`), '');
   return out.join('\n');
 }
 

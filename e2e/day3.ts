@@ -97,8 +97,22 @@ const fingerprint = (lessonRes.body as { fingerprint: string }).fingerprint;
 check('Week 1 lesson is served to the signed-in facilitator', lessonRes.status === 200 && lesson.title === 'The Saturday Scramble');
 // Every piece of text that must never reach the presentation stage.
 const fill = (s: string) => s.replace(/\[Name\]/g, 'Avery');
+const card = lesson.practiceCard;
 const PRIVATE = [
-  lesson.teachingNotes,
+  // Every section's script and the practice card: presenter view and guide only.
+  lesson.hook.script.say,
+  lesson.hook.script.listenFor,
+  ...lesson.teach.flatMap((t) => [t.script.talk, t.script.example, t.script.check]),
+  lesson.model.script.setup,
+  lesson.model.script.read,
+  ...lesson.model.script.pointOut,
+  lesson.wrap.script.say,
+  lesson.wrap.script.round,
+  lesson.wrap.script.card,
+  card.setup,
+  ...card.roles.map((r) => r.brief),
+  ...card.steps,
+  ...card.checklist,
   ...lesson.decisions.flatMap((d) => [...d.facilitatorPrompts, d.debriefGuidance, ...d.choices.flatMap((c) => [c.rationale, c.workplaceExample])]),
 ].map(fill);
 const leaks: string[] = [];
@@ -126,8 +140,8 @@ await page.getByTestId('start-lesson').waitFor();
 await page.getByTestId('start-lesson').click();
 await page.getByTestId('lesson').waitFor();
 check('Start lesson opens the title screen', (await step(page)) === 'intro');
-check('the facilitator panel shows the lesson and its step', (await page.getByTestId('panel-step').innerText()).includes('Step 1 of 14'));
-check('Facilitator Mode shows the timing plan privately', (await page.getByTestId('private-notes').innerText()).toLowerCase().includes('timing plan'));
+check('the facilitator panel shows the lesson and its step', (await page.getByTestId('panel-step').innerText()).includes('Step 1 of 17'));
+check('the presenter view shows the timing plan: 25 minutes, per section', (await page.getByTestId('timing-total').innerText()).includes('of 25:00 planned') && (await page.getByTestId('timing-practice').innerText()).includes('12 min') && (await page.getByTestId('timing-model').innerText()).includes('3 min, optional'));
 const panelFingerprint = await page.getByTestId('lesson-panel').innerText();
 
 // ---------- Presentation Mode from here ----------
@@ -138,9 +152,26 @@ await page.waitForTimeout(500);
 await page.screenshot({ path: `${OUT}/01-intro.png` });
 await scanStage(page, 'intro');
 await press(page, 'ArrowRight');
-check('opening scene uses the team character name', (await page.getByTestId('opening-text').innerText()).includes('Avery unlocks the studio'));
-await scanStage(page, 'opening');
-await page.screenshot({ path: `${OUT}/02-opening.png` });
+const plainQ = (t: string) => t.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+check('the Hook shows the scene with the team character name and one question to the room', plainQ(await page.getByTestId('hook-text').innerText()).includes(plainQ(lesson.hook.text.split('[Name]')[1].trim().slice(0, 30))) && (await page.getByTestId('hook-text').innerText()).includes('Avery') && plainQ(await page.getByTestId('hook-question').innerText()).includes(plainQ(lesson.hook.question).slice(0, 40)));
+await scanStage(page, 'hook');
+await page.waitForTimeout(700);
+await page.screenshot({ path: `${OUT}/02-hook.png` });
+for (const [i, t] of lesson.teach.entries()) {
+  await press(page, 'ArrowRight');
+  const shown = (await page.getByTestId('stage').innerText()).replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+  check(`Teach ${i + 1} shows its headline and points, without its script`, (await step(page)) === `teach:${i + 1}` && shown.includes(t.headline) && t.points.every((pt) => shown.includes(pt)) && !shown.includes(t.script.talk.slice(0, 40)));
+  await scanStage(page, `teach ${i + 1}`);
+  if (i === 0) {
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${OUT}/03-teach-1-stage.png` });
+  }
+}
+await press(page, 'ArrowRight');
+check('the Model shows the example with its notes', (await step(page)) === 'model' && (await page.getByTestId('model-line').count()) === lesson.model.lines.length && (await page.getByTestId('model-note').count()) === lesson.model.lines.filter((l) => l.note).length);
+await scanStage(page, 'model');
+await page.waitForTimeout(700);
+await page.screenshot({ path: `${OUT}/04-model-stage.png` });
 await press(page, 'ArrowRight');
 check('Decision 1 shows the scenario and four choices', (await step(page)) === 'd1:present' && (await page.locator('[data-testid^="choice-"]').count()) === 4);
 await press(page, 'ArrowRight');
@@ -268,11 +299,9 @@ const decisions = (synced.body as { decisions: { decisionKey: string; choiceKey:
 check('after reconnecting, everything synced with no duplicates', decisions.map((d) => d.decisionKey + d.choiceKey).join() === 'd1C,d2D,d3C', JSON.stringify(decisions));
 check('the saved step matches the screen', (synced.body as { attempt: { progress: { step: string } } }).attempt.progress.step === (await step(page)));
 
-// ---------- Reflection, takeaway, completion ----------
-check('reflection', (await step(page)) === 'reflection');
-await scanStage(page, 'reflection');
-await press(page, 'ArrowRight');
-check('takeaway shows the headline', (await page.getByTestId('takeaway-headline').innerText()).startsWith('Sort by deadline and impact'));
+// ---------- Wrap: takeaway, commitment, completion ----------
+check('the Wrap follows the last decision', (await step(page)) === 'takeaway');
+check('the Wrap shows the takeaway and the commitment question', plainQ(await page.getByTestId('takeaway-headline').innerText()).startsWith(plainQ(lesson.takeaway.headline).slice(0, 20)) && plainQ(await page.getByTestId('commitment').innerText()).includes(plainQ(lesson.wrap.commitment).slice(0, 30)));
 await scanStage(page, 'takeaway');
 await page.screenshot({ path: `${OUT}/08-takeaway.png` });
 await press(page, 'ArrowRight');
@@ -296,7 +325,8 @@ await page.keyboard.press('Control+Shift+F');
 await page.getByTestId('go-facilitator').click();
 await page.getByTestId('facilitator-mode').waitFor();
 await page.getByTestId('panel-back').click();
-await page.getByTestId('panel-back').click();
+await page.waitForTimeout(300);
+check('Facilitator Mode shows the Wrap script and the practice card', (await page.getByTestId('script-wrap').innerText()).includes(lesson.wrap.script.round.slice(0, 40)) && (await page.getByTestId('practice-card-note').innerText()).includes(card.title));
 await page.getByTestId('panel-back').click();
 await page.waitForTimeout(400);
 check('Facilitator Mode shows the debrief guidance privately', (await step(page)) === 'd3:debrief' && (await page.getByTestId('private-notes').innerText()).includes('warning early is what makes you dependable'));
@@ -304,12 +334,57 @@ await page.getByTestId('panel-back').click();
 await page.waitForTimeout(300);
 check('Facilitator Mode shows the rationale and workplace example for the chosen answer', (await page.getByTestId('private-notes').innerText()).includes('Workplace example'));
 await page.screenshot({ path: `${OUT}/10-facilitator-notes.png` });
+// ---------- Presenter view: scripts, timing and skipping optional slides ----------
+async function backTo(target: string) {
+  for (let i = 0; i < 20 && (await step(page)) !== target; i++) {
+    await page.getByTestId('panel-back').click();
+    await page.waitForTimeout(120);
+  }
+}
+await backTo('model');
+const notes = () => page.getByTestId('private-notes').innerText();
+check('the presenter view shows the Model script: set-up, the lines to read aloud, what to point out', (await page.getByTestId('script-model').innerText()).includes(lesson.model.script.pointOut[0].slice(0, 40)) && (await notes()).toLowerCase().includes('read aloud') && (await notes()).includes(lesson.model.lines[2].text.slice(0, 30)));
+await page.waitForTimeout(700);
+await page.screenshot({ path: `${OUT}/12-model-presenter.png` });
+await backTo('teach:1');
+const teachScript = await page.getByTestId('script-teach').innerText();
+check('the presenter view shows the Teach script: talk track, example and check question', ['Talk track:', 'Example:', 'Check:'].every((k) => teachScript.includes(k)) && teachScript.includes(lesson.teach[0].script.example.slice(0, 30)));
+await page.waitForTimeout(700);
+await page.screenshot({ path: `${OUT}/13-teach-1-presenter.png` });
+check('on time, the presenter view offers no skip', (await page.getByTestId('skip-offer').count()) === 0);
+// Fall behind: a Hook that took six minutes (the clock is kept in this tab only).
+const attemptId = ((await api(page, 'GET', '/api/teams/1/lesson')).body as { attempt: { id: string } }).attempt.id;
+await page.evaluate((id) => sessionStorage.setItem(`ssa-clock:${id}`, JSON.stringify({ Hook: 6 * 60_000, 'Teach 1': 30_000 })), attemptId);
+await page.reload();
+await page.getByTestId('skip-offer').waitFor({ timeout: 10000 });
+check('running behind, the presenter view says by how much and offers to skip the optional slides ahead', (await page.getByTestId('timing-pace').innerText()).includes('behind') && (await page.getByTestId('skip-offer').innerText()).includes('Model'));
+await page.getByTestId('timing-card').screenshot({ path: `${OUT}/14-skip-offer.png` });
+await page.screenshot({ path: `${OUT}/14-skip-offer-full.png` });
+const writes: string[] = [];
+page.on('request', (r) => {
+  if (r.method() !== 'GET' && r.url().includes('/api/')) writes.push(`${r.method()} ${r.url()} ${r.postData() ?? ''}`);
+});
+await page.getByTestId('skip-optional').click();
+await page.waitForTimeout(400);
+check('one press skips them and nothing about it is sent to the server', (await page.getByTestId('skip-offer').count()) === 0 && (await page.getByTestId('skipped-note').innerText()).includes('Model') && writes.length === 0, writes.join(' | '));
+for (let i = 0; i < lesson.teach.length; i++) await page.getByTestId('panel-next').click();
+await page.waitForTimeout(300);
+check('Next then goes from the last Teach slide straight to Decision 1', (await step(page)) === 'd1:present', String(await step(page)));
+await page.getByTestId('panel-back').click();
+await page.waitForTimeout(300);
+check('and Back passes over the skipped Model too', (await step(page)) === `teach:${lesson.teach.length}`);
+await page.getByTestId('unskip').click();
+await page.getByTestId('panel-next').click();
+await page.waitForTimeout(300);
+check('"show them again" brings the skipped slides back', (await step(page)) === 'model');
+
 const [guide] = await Promise.all([ctx.waitForEvent('page'), page.getByTestId('open-guide').click()]);
 watch(guide);
 await guide.getByTestId('guide').waitFor();
 const guideText = (await guide.getByTestId('guide').innerText()).replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
 check('the guide lists every choice with rationale, workplace example and debrief guidance', lesson.decisions.every((d) => guideText.includes(d.debriefGuidance.slice(0, 40)) && d.choices.every((c) => guideText.includes(c.rationale.slice(0, 40)) && guideText.includes(c.workplaceExample.slice(0, 40)))));
 check('the guide has the answer key', (await guide.getByTestId('answer-key').innerText()).includes('Strongest move'));
+check('the guide has every section with its script, the timing plan and the practice card', (await guide.getByTestId('guide-teach').count()) === lesson.teach.length && guideText.includes(lesson.hook.script.listenFor.slice(0, 40)) && lesson.teach.every((t) => guideText.includes(t.script.example.slice(0, 40))) && guideText.includes(lesson.model.script.read.slice(0, 40)) && guideText.includes(lesson.wrap.script.card.slice(0, 40)) && (await guide.getByTestId('guide-timing').innerText()).includes('25 / 22 min') && (await guide.getByTestId('practice-card').innerText()).includes(card.checklist[0].slice(0, 30)));
 check('the guide footer matches the version Facilitator Mode shows', (await guide.getByTestId('guide-footer').innerText()).includes(fingerprint) && panelFingerprint.includes(fingerprint));
 await guide.setViewportSize({ width: 390, height: 844 });
 await guide.waitForTimeout(300);
@@ -317,6 +392,17 @@ check('the guide fits a phone screen without sideways scrolling', await guide.ev
 await guide.screenshot({ path: `${OUT}/11-guide-phone.png` });
 await guide.setViewportSize({ width: 1000, height: 1400 });
 await guide.pdf({ path: `${OUT}/guide-week-1.pdf`, format: 'Letter', printBackground: true }).catch(() => undefined);
+// The practice card on its own page, printed: one Letter page, nothing else of the guide on it.
+await guide.goto(guide.url().replace(/#\/guide\/1$/, '#/guide/1/card'));
+await guide.getByTestId('practice-card-page').waitFor();
+await guide.emulateMedia({ media: 'print' });
+await guide.setViewportSize({ width: 816, height: 1056 });
+await guide.waitForTimeout(300);
+const cardPdf = await guide.pdf({ path: `${OUT}/practice-card-week-1.pdf`, format: 'Letter', printBackground: true });
+const pages = (cardPdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+check('the practice card prints on one page, with its checklist and nothing private from the guide', pages === 1 && (await guide.getByTestId('practice-card').innerText()).includes(card.checklist.at(-1)!.slice(0, 30)) && !(await guide.locator('body').innerText()).includes(lesson.decisions[0].debriefGuidance.slice(0, 40)), `pages ${pages}`);
+await guide.screenshot({ path: `${OUT}/15-practice-card-print.png`, fullPage: true });
+await guide.emulateMedia({ media: 'screen' });
 await guide.close();
 
 // ---------- Office, ring and session separation ----------

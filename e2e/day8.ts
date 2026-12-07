@@ -13,6 +13,7 @@ import { chromium, type Page } from 'playwright-core';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { AppState, TeamHistory, TeamLessonState } from '../shared/types';
+import type { Lesson } from '../shared/schema';
 import { holdTestId } from './hold';
 import { closeAdmin, openAdmin } from './admin';
 
@@ -181,9 +182,49 @@ check('the audience window shows no facilitator-only buttons', (await audience.g
 await page.getByTestId('start-lesson').click();
 await audience.getByTestId('lesson').waitFor({ timeout: 4000 });
 check('starting the lesson shows it in the audience window', (await audience.getByTestId('lesson').getAttribute('data-step')) === 'intro');
-await audience.keyboard.press('ArrowRight');
-await audience.keyboard.press('ArrowRight');
-await wait(500);
+// Hook, Teach slides and Model: the presenter window shows each script, the audience window never does.
+const { lesson: week1 } = await getJson<{ lesson: Lesson }>('/api/lessons/1');
+const scriptTexts = [
+  week1.hook.script.say,
+  week1.hook.script.listenFor,
+  ...week1.teach.flatMap((t) => [t.script.talk, t.script.example, t.script.check]),
+  week1.model.script.setup,
+  week1.model.script.read,
+  ...week1.model.script.pointOut,
+  week1.wrap.script.say,
+  week1.wrap.script.round,
+  week1.wrap.script.card,
+  week1.practiceCard.setup,
+  ...week1.practiceCard.roles.map((r) => r.brief),
+  ...week1.practiceCard.steps,
+  ...week1.practiceCard.checklist,
+];
+const plain = (t: string) => t.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+let scriptsShownToPresenter = 0;
+const scriptsOnAudience: string[] = [];
+for (let i = 0; i < 12 && (await page.getByTestId('lesson').getAttribute('data-step')) !== 'd1:present'; i++) {
+  await audience.keyboard.press('ArrowRight');
+  await wait(450);
+  const at = await page.getByTestId('lesson').getAttribute('data-step');
+  if (at === 'hook' || at === 'model' || at?.startsWith('teach:')) {
+    if (await page.locator('[data-testid^="script-"]').count()) scriptsShownToPresenter++;
+    const seen = plain(await audienceText());
+    scriptsOnAudience.push(...scriptTexts.filter((t) => seen.includes(plain(t).slice(0, 40))).map((t) => `${at}: ${t.slice(0, 30)}`));
+    if (at === 'teach:1') {
+      await wait(700);
+      await audience.screenshot({ path: `${OUT}/02-audience-teach-1.png` });
+      await page.screenshot({ path: `${OUT}/02-presenter-teach-1.png` });
+    }
+    if (at === 'model') {
+      await wait(700);
+      await audience.screenshot({ path: `${OUT}/02-audience-model.png` });
+      await page.screenshot({ path: `${OUT}/02-presenter-model.png` });
+    }
+  }
+}
+check('the presenter window shows the script for the Hook, every Teach slide and the Model', scriptsShownToPresenter === 2 + week1.teach.length, String(scriptsShownToPresenter));
+check('the audience window shows none of the scripts or the practice card at those steps', scriptsOnAudience.length === 0, scriptsOnAudience.join(' | '));
+await wait(300);
 check('arrow keys in the audience window step the lesson in both windows', (await page.getByTestId('lesson').getAttribute('data-step')) === 'd1:present' && (await audience.getByTestId('lesson').getAttribute('data-step')) === 'd1:present');
 await page.keyboard.press('2');
 await wait(400);
@@ -208,13 +249,12 @@ const shared = await audienceText();
 const privateNotes = await page.getByTestId('private-notes').innerText();
 const privateLine = privateNotes.split('\n').map((l) => l.trim()).find((l) => l.split(' ').length >= 6) ?? '';
 check('nothing from the private notes appears in the audience window', !shared.includes('Private notes') && (!privateLine || !shared.includes(privateLine)), privateLine.slice(0, 50));
-type GuideLesson = { teachingNotes: string; decisions: { scenario: string; facilitatorPrompts: string[]; debriefGuidance: string; choices: { rationale: string; workplaceExample: string }[] }[] };
-const { lesson: fullLesson } = await getJson<{ lesson: GuideLesson }>('/api/lessons/1');
-const guideTexts = [fullLesson.teachingNotes, ...fullLesson.decisions.flatMap((d) => [...d.facilitatorPrompts, d.debriefGuidance, ...d.choices.flatMap((c) => [c.rationale, c.workplaceExample])])];
+const fullLesson = week1;
+const guideTexts = [...scriptTexts, ...fullLesson.decisions.flatMap((d) => [...d.facilitatorPrompts, d.debriefGuidance, ...d.choices.flatMap((c) => [c.rationale, c.workplaceExample])])];
 const received = await audience.evaluate(() => (window as unknown as { __snaps: string[] }).__snaps);
 const leaked = guideTexts.filter((t) => received.some((m) => m.includes(JSON.stringify(t).slice(1, -1))));
 check(
-  'the audience window never receives Facilitator Guide text (notes, prompts, rationale, examples)',
+  'the audience window never receives Facilitator Guide text (scripts, practice card, prompts, rationale, examples)',
   received.some((m) => m.includes(JSON.stringify(fullLesson.decisions[0].scenario).slice(1, -1))) && leaked.length === 0,
   `${received.length} snapshots, ${guideTexts.length} guide texts, ${leaked.length} received`,
 );

@@ -27,8 +27,25 @@ template.
 
 - Header: `week` matches the file name; `skill` and `ability` match the curriculum
   (`content/curriculum.json`); `status` is `draft` or `published`.
-- Sections: Objectives (2–4), Timing plan, Opening scene, Teaching notes, 1–4 decisions (3 is
-  usual), Reflection, Takeaway (headline plus 1–4 points).
+- A lesson runs 22–25 minutes in five parts, each with what the room sees and a private
+  `## Script (guide)`:
+  - **Hook** (2 min): the opening scene, one `## Question` to the room; script: Say, Listen for.
+  - **Teach** (5 min): 2–3 slides, `# Teach 1 (core): Headline` or `(optional)`, each a headline and up
+    to three short points; script: Talk track, Example, Check (a check-for-understanding question).
+  - **Model** (3 min): `# Model (core|optional): Title`, `Format: call` or `email`, `## Lines` (a short
+    call excerpt or email) with notes under lines as `> note`; script: Set up, Read, Point out (1–3).
+  - **Practice** (12 min): the decisions, about 4 minutes each.
+  - **Wrap** (3 min): `## Takeaway` (headline plus 1–3 points) and `## Commitment` (one personal
+    commitment); script: Say, Commitment round, Practice card.
+  - **Practice card (guide)**: a one-page role-play or rewrite for between sessions (Title, Format,
+    Minutes, Source; Setup; Roles or Draft; Steps; Success checklist). Printed from the guide, never on stage.
+- Timing plan: one line per part, in order (Hook, Teach 1…, Model, Decision 1…, Wrap). The total is
+  22–25 and equals `minutes`; core content (everything not marked optional) fits 22, so mark at least
+  3 minutes optional. When a session runs behind, Facilitator Mode offers to skip the optional slides.
+- On-stage word limits (errors): Hook scene 70, question 20; Teach headline 8, point 10; Model title 10,
+  line 25, note 6, all lines and notes 100; scenario 60 (90 with a variant); discussion 20; choice 30;
+  consequence 50; reaction line 12; feedback fields 40; debrief prompt 22; objectives 25; takeaway
+  headline 22, points 16; commitment 22. Practice card under 380 words.
 - Each decision: Scenario, Discussion prompt, Facilitator prompts, 3–4 choices (A, B, C, optional
   D), Debrief prompt, Debrief guidance; optional Cast and Scenario variants.
 - Each choice: Text, Rating (strongest, almost there, partly effective, backfires), Reaction
@@ -44,5 +61,6 @@ template.
   almost there +2 +2, partly effective +1 +1, backfires +1 (you may leave the points off).
   Only the strongest move actually earns XP and trait points in the app (the other patterns are
   checked for fairness but award nothing: `earns: false` in `content/progression.json`).
-- Lines marked (guide) appear only in Facilitator Mode and the guide, never on the stage.
+- Sections and lines marked (guide) appear only in Facilitator Mode (the presenter view) and the guide,
+  never on the stage or in the audience window.
 - Tokens: `[Name]`, `[Team]`, `[they]`, `[them]`, `[their]`. No HTML.

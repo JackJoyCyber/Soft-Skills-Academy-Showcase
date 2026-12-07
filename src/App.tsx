@@ -35,7 +35,7 @@ function FacilitatorApp() {
   if (guideWeek) {
     return (
       <div className="guide-root">
-        <GuidePage week={guideWeek} />
+        <GuidePage week={guideWeek.week} cardOnly={guideWeek.card} />
       </div>
     );
   }
@@ -45,11 +45,11 @@ function FacilitatorApp() {
   return <Shell />;
 }
 
-/** #/guide/N opens the Facilitator Guide for week N in its own tab. */
-function useGuideRoute(): number | null {
+/** #/guide/N opens the Facilitator Guide for week N in its own tab; #/guide/N/card only its practice card. */
+function useGuideRoute(): { week: number; card: boolean } | null {
   const read = () => {
-    const m = /^#\/guide\/([1-8])$/.exec(window.location.hash);
-    return m ? Number(m[1]) : null;
+    const m = /^#\/guide\/([1-8])(\/card)?$/.exec(window.location.hash);
+    return m ? { week: Number(m[1]), card: !!m[2] } : null;
   };
   const [week, setWeek] = useState(read);
   useEffect(() => {

@@ -4,7 +4,7 @@
   "title": "The Saturday Scramble",
   "ability": "Timekeeper",
   "status": "published",
-  "minutes": 20,
+  "minutes": 25,
   "focusTraits": [
     "prioritization",
     "composure",
@@ -17,31 +17,131 @@
   ],
   "timing": [
     {
-      "segment": "Opening scene and objectives",
+      "segment": "Hook",
       "minutes": 2
     },
     {
+      "segment": "Teach 1",
+      "minutes": 2
+    },
+    {
+      "segment": "Teach 2",
+      "minutes": 2
+    },
+    {
+      "segment": "Teach 3",
+      "minutes": 1
+    },
+    {
+      "segment": "Model",
+      "minutes": 3
+    },
+    {
       "segment": "Decision 1",
-      "minutes": 5
+      "minutes": 4
     },
     {
       "segment": "Decision 2",
-      "minutes": 5
+      "minutes": 4
     },
     {
       "segment": "Decision 3",
-      "minutes": 5
+      "minutes": 4
     },
     {
-      "segment": "Reflection and takeaway",
+      "segment": "Wrap",
       "minutes": 3
     }
   ],
-  "opening": {
-    "text": "Monday, 8:52 a.m. [Name] unlocks the studio at Lantern Lane Events, a fictional events company made up for this demo, three weeks into the job. Overnight: nine client emails (a venue question, a menu swap, a query about an invoice) and a 7:40 voicemail from the caterer booked for Saturday's wedding, who can no longer do it. The team huddle is at 10:00. Marcus has messaged: \"Phones are wild today, ping me if you're stuck.\"",
-    "cast": []
+  "hook": {
+    "text": "Monday, 8:52 a.m. [Name] unlocks the studio at Lantern Lane Events, a fictional events company, three weeks into the job. Overnight: nine client emails (a venue question, a menu swap, an invoice query) and a 7:40 voicemail from Saturday's wedding caterer, who can no longer do it. The team huddle is at 10:00. Marcus has messaged: \"Phones are wild today, ping me if you're stuck.\"",
+    "question": "When your inbox is full on a Monday, what do you pick up first, and why?",
+    "cast": [],
+    "script": {
+      "say": "This is a demo lesson for a made-up events team. Read the scene, ask the question and collect a few answers without judging them. Then say: \"Let's see how this team decides, in three habits.\"",
+      "listenFor": "\"The loudest one\", \"the easy ones\", \"whatever came in first\". Each has a cost; the first slide offers a quick way to sort."
+    }
   },
-  "teachingNotes": "This is a demo lesson for a made-up events team; it shows the format, not a real course. A quick sort beats a quick start: deadline (when does it bite?) and impact (how much harm if it slips?) put the work in order in a few minutes. Ask four things of each item: does it need me now, can it wait, does someone else need to know or decide, can I just do it? Then make the work visible on the shared board or in one chat line, so colleagues can help rather than double up. Name the habits the lesson builds: sort, then say what you've taken; find out what a rush deadline hangs on; tell clients about delays while they can still choose.",
+  "teach": [
+    {
+      "headline": "Sort before you start",
+      "points": [
+        "Deadline: when does it bite?",
+        "Impact: who is hurt if it slips?",
+        "Show the team what you've taken"
+      ],
+      "core": true,
+      "script": {
+        "talk": "A two-minute sort beats a fast start. For each item ask when it bites and how much harm a slip would do. A cancelled caterer four days before a wedding scores high on both; a menu swap for next month can wait. Then claim what you take on the shared board, so nobody doubles up.",
+        "example": "A planner spots a venue clash on a Thursday event, claims it on the board and posts one line in the team chat; a colleague who knows the venue offers to help.",
+        "check": "\"Which two questions sort the inbox?\" (When does it bite, and how much harm if it slips?)"
+      }
+    },
+    {
+      "headline": "Ask what the rush depends on",
+      "points": [
+        "Rush dates are often guesses",
+        "Ask: what happens if it's late?",
+        "Promise a plan you can deliver"
+      ],
+      "core": true,
+      "script": {
+        "talk": "\"By Friday noon\" can mean many things. Ask what depends on it: a printer, a guest list, a supplier. The answer tells you what really has to be ready and when, and it lets you offer a plan you can keep instead of a hopeful yes.",
+        "example": "A client wants new seating cards \"by Friday\". One question shows only the top table's cards go to print on Thursday; the rest can follow next week.",
+        "check": "\"What one question turns a rush date into a real one?\" (What happens if it isn't done by then?)"
+      }
+    },
+    {
+      "headline": "Warn early, bring choices",
+      "points": [
+        "The facts, plainly",
+        "Two choices and your suggestion",
+        "Agree when you'll check in"
+      ],
+      "core": true,
+      "script": {
+        "talk": "When a date is at risk, say so the day you know. Bring the facts, two real choices and the one you'd pick, then agree how often you'll check in. Early warnings keep the client in charge; late ones leave them apologising to their guests.",
+        "example": "A planner learns on Tuesday that the florist is short of peonies for Saturday. That afternoon the client chooses between roses now or peonies arriving Saturday morning.",
+        "check": "\"What does a good early warning include?\" (Facts, choices, a suggestion and a check-in time.)"
+      }
+    }
+  ],
+  "model": {
+    "title": "A delay, flagged early",
+    "format": "email",
+    "core": false,
+    "lines": [
+      {
+        "speaker": "Subject",
+        "text": "Your garden party tent: a change and two choices",
+        "note": "Says what it's about"
+      },
+      {
+        "text": "Hi Priti, our tent supplier can't deliver the large marquee until Friday evening.",
+        "note": "Facts first"
+      },
+      {
+        "text": "Choice 1: a smaller tent arrives Thursday as planned. Choice 2: we wait and set up the large one Saturday at 7:00.",
+        "note": "Two real choices"
+      },
+      {
+        "text": "We'd suggest choice 1, so setup isn't rushed on the day.",
+        "note": "A clear suggestion"
+      },
+      {
+        "text": "I'll ring you at 5:00 each day this week with an update. Does that suit you?",
+        "note": "Agrees on check-ins"
+      }
+    ],
+    "script": {
+      "setup": "Say: \"Here's an early warning, written well. Imagine you're Priti reading it.\"",
+      "read": "Read it aloud slowly, then ask: \"Could Priti reply with one word?\"",
+      "pointOut": [
+        "The subject and first line say exactly what changed.",
+        "Two choices and a suggestion mean Priti decides in one reply."
+      ]
+    }
+  },
   "decisions": [
     {
       "key": "d1",
@@ -324,13 +424,48 @@
       "debriefGuidance": "Admit the discomfort, then flip it: warning early is what makes you dependable. People accept a changed plan; it's the surprise they remember."
     }
   ],
-  "reflection": "Which of the three moments felt most familiar? What one habit will you try this week?",
   "takeaway": {
     "headline": "Sort by deadline and impact, find out what a rush deadline depends on, and warn early with choices.",
     "points": [
       "Sort first, then let the team see what you've taken.",
       "Ask \"What happens if this isn't done?\" before you promise.",
       "Delayed? Bring the facts, the choices and your suggestion."
+    ]
+  },
+  "wrap": {
+    "commitment": "Which of the three moments felt most familiar? What one habit will you try this week?",
+    "script": {
+      "say": "Read the takeaway aloud: sort first, ask what a rush depends on, warn early with choices.",
+      "round": "Each person names one habit and when they'll try it, in a sentence. Nothing is written down.",
+      "card": "Share the practice card: a short role-play of a rush request, in pairs, before next time."
+    }
+  },
+  "practiceCard": {
+    "title": "The rush request",
+    "format": "role-play",
+    "minutes": 10,
+    "source": "A demo exercise for a fictional events team",
+    "setup": "A client phones on Wednesday afternoon. Their charity dinner is on Saturday and they want new welcome signs \"as soon as possible\". Work in pairs, then swap roles.",
+    "roles": [
+      {
+        "who": "Planner",
+        "brief": "Find out what the rush depends on, check what else is due, and offer a plan you can keep."
+      },
+      {
+        "who": "Client",
+        "brief": "Polite but anxious. Only mention that the sponsor's logo must be on the signs if asked what matters most."
+      }
+    ],
+    "draft": "",
+    "steps": [
+      "Play the call for about four minutes.",
+      "The client ticks the checklist and names the line that helped most.",
+      "Swap roles and try again."
+    ],
+    "checklist": [
+      "Asked what depends on the deadline before promising.",
+      "Offered a realistic plan, with a first step if it helps.",
+      "Agreed when the client will hear back."
     ]
   }
 }
