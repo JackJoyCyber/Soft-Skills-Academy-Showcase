@@ -67,8 +67,41 @@ export function snapshot(): StagePatch {
   return { store: pick(useStore.getState(), STORE_KEYS), lesson };
 }
 
-/** Facilitator side: is an audience window open (it answered recently)? */
-export const useAudienceLink = create<{ lastSeen: number; win: Window | null }>(() => ({ lastSeen: 0, win: null }));
+/**
+ * Facilitator side: is an audience window open (it answered recently)? `owner` is false while another
+ * tab of this site holds the audience link (only one tab may send the stage and act on its keys).
+ */
+export const useAudienceLink = create<{ lastSeen: number; win: Window | null; owner: boolean }>(() => ({ lastSeen: 0, win: null, owner: true }));
+
+export const OWNER_LOCK = 'ssa-stage-owner';
+
+/**
+ * Facilitator side: run the stage link in one tab only. With two facilitator tabs open, both would
+ * replay every audience key and send competing snapshots; a Web Lock makes the first tab the owner,
+ * and the next tab takes over when it closes.
+ */
+export function startStageLink(onKey: (m: KeyMessage) => void): () => void {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (!locks) return startStageBroadcast(onKey);
+  let stop: (() => void) | null = null;
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  const abort = new AbortController();
+  useAudienceLink.setState({ owner: false });
+  locks
+    .request(OWNER_LOCK, { signal: abort.signal }, async () => {
+      useAudienceLink.setState({ owner: true });
+      stop = startStageBroadcast(onKey);
+      await held;
+    })
+    .catch(() => undefined);
+  return () => {
+    abort.abort();
+    stop?.();
+    release();
+    useAudienceLink.setState({ owner: true });
+  };
+}
 
 export function useAudienceOpen(): boolean {
   const lastSeen = useAudienceLink((s) => s.lastSeen);

@@ -286,6 +286,23 @@ await page.getByTestId('facilitator-mode').waitFor();
 check('the reset passphrase signs in again; the changed one is gone', true);
 check('the team’s learning data is untouched by the reset', (await state()).teams.find((t) => t.id === 1)!.progress!.xp === afterCorrection.xp);
 
+// ---------- One facilitator tab owns the audience link; the waiting card ----------
+const tab2 = await context.newPage();
+watch(tab2, 'second tab');
+await tab2.goto(BASE);
+await tab2.getByTestId('facilitator-mode').waitFor();
+await tab2.getByTestId('audience-elsewhere').waitFor({ timeout: 5000 });
+check('a second facilitator tab leaves the audience window to the first', (await tab2.getByTestId('go-audience').count()) === 0);
+const [aud2] = await Promise.all([context.waitForEvent('page'), page.getByTestId('go-audience').click()]);
+watch(aud2, 'audience');
+await aud2.locator('[data-testid="audience-view"][data-connected="true"]').waitFor({ timeout: 8000 });
+await page.close();
+await tab2.getByTestId('audience-status').waitFor({ timeout: 10000 });
+check('when the first tab closes, the second takes over the audience window', (await aud2.getByTestId('audience-view').getAttribute('data-connected')) === 'true');
+await tab2.close();
+await aud2.getByTestId('audience-waiting').waitFor({ timeout: 10000 });
+check('with no facilitator window left, the audience window shows the waiting card', (await aud2.getByTestId('audience-waiting').innerText()).includes('facilitator window was closed'));
+
 check('no console errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 const expected = [
   'facilitator PUT /api/auth/presenter 400', // same as the facilitator passphrase

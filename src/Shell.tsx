@@ -14,7 +14,7 @@ import { StyleFrame } from './screens/StyleFrame';
 import { LessonScreen } from './lesson/LessonScreen';
 import { cancelHold, handleLessonKey, handleLessonKeyUp } from './lesson/controls';
 import { useStore } from './store';
-import { closeAudienceWindow, openAudienceWindow, startStageBroadcast, useAudienceOpen, type KeyMessage } from './audience/link';
+import { closeAudienceWindow, openAudienceWindow, startStageLink, useAudienceLink, useAudienceOpen, type KeyMessage } from './audience/link';
 
 /** Keys pressed in the audience window act here, as if pressed in this window. */
 function replayKey(m: KeyMessage) {
@@ -122,8 +122,9 @@ export function Shell() {
   }, [toggleControls]);
 
   // Send the stage to an audience window, if one is open.
-  useEffect(() => startStageBroadcast(replayKey), []);
+  useEffect(() => startStageLink(replayKey), []);
   const audienceOpen = useAudienceOpen();
+  const linkOwner = useAudienceLink((s) => s.owner);
 
   // Pick up changes after the laptop wakes or the connection returns.
   useEffect(() => {
@@ -170,7 +171,11 @@ export function Shell() {
       <div className="flex items-center justify-between bg-amber px-4 py-1.5 text-[#1a1404]">
         <span className="text-sm font-extrabold tracking-[0.18em]" data-testid="view-label">{role === 'presenter' ? 'PRESENTER VIEW · PRIVATE' : 'FACILITATOR VIEW · PRIVATE'}</span>
         <span className="flex items-center gap-2">
-          {audienceOpen ? (
+          {!linkOwner ? (
+            <span className="text-sm font-semibold" data-testid="audience-elsewhere" title="Only one tab can run the audience window; close the other tab to run it from here">
+              Audience window runs from your other tab of this site
+            </span>
+          ) : audienceOpen ? (
             <>
               <span className="text-sm font-semibold" data-testid="audience-status">
                 ● Audience window open: share that window
