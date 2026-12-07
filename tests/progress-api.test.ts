@@ -171,6 +171,28 @@ describe('growth and setbacks', () => {
     expect(rec).toMatchObject([{ xp: 30, reason: 'Recovery recalculated after a void: Recorded the wrong choice' }]);
   });
 
+  it('after the upgrade, a void moves recovery only by what it changes, and a replay void changes nothing', async () => {
+    await start(1);
+    const original = await play(1, ['A', 'D', 'C']); // miss, strongest, strongest: one step won back
+    await approve(original);
+    // A lesson approved before recovery existed has no recovery row: remove it to stand in for one.
+    await sql(`begin; set local ssa.reset = 'on'; delete from progression_events where kind = 'recovery'; commit`);
+    const xp = (await team()).progress!.xp;
+    expect(xp).toBe(60 + 20);
+    const recovery = async () => (await sql<{ xp: number }>(`select xp from progression_events where kind = 'recovery'`)).map((r) => Number(r.xp));
+    // A replay's decisions never count, so voiding one recounts nothing (and pays no old shortfall).
+    const replay = await play(1, ['B', 'D', 'C'], 1, true);
+    await approve(replay);
+    const rd = (await history()).attempts.find((a) => a.id === replay)!.decisions[0];
+    expect((await call('POST', `/api/decisions/${rd.id}/void`, { reason: 'Practice pick recorded twice' }, cookie)).status).toBe(200);
+    expect(await recovery()).toEqual([]);
+    // Voiding the old miss would take the step away, but the team never got it: nothing to pay back.
+    const d1 = (await history()).attempts.find((a) => a.id === original)!.decisions.find((d) => d.decisionKey === 'd1')!;
+    expect((await call('POST', `/api/decisions/${d1.id}/void`, { reason: 'Recorded the wrong choice' }, cookie)).status).toBe(200);
+    expect(await recovery()).toEqual([]);
+    expect((await team()).progress).toMatchObject({ xp, mess: 0 });
+  });
+
   it('counts each approved lesson in lesson order, even after a void and re-lock', async () => {
     await start(1);
     const id = state(await begin()).attempt!.id;

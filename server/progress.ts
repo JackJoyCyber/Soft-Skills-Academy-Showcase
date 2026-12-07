@@ -77,6 +77,9 @@ export async function voidDecision(req: ApiRequest, decisionId: string): Promise
       if (voided[0].reason === reason) return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried
       throw new HttpError(409, 'already_voided', 'This decision has already been voided.');
     }
+    // Steps won back before this void, so the recount below changes only what this void changes.
+    const counts = attempt.approvedAt && attempt.kind === 'original';
+    const before = counts ? await recoveryTarget(c, attempt.teamId) : 0;
     await query(c, 'insert into decision_voids (decision_id, team_id, reason) values ($1, $2, $3)', [decisionId, attempt.teamId, reason]);
     if (attempt.approvedAt) {
       const ev = await query<{ id: string }>(c, `select id from progression_events where decision_id = $1 and kind = 'decision'`, [decisionId]);
@@ -87,22 +90,28 @@ export async function voidDecision(req: ApiRequest, decisionId: string): Promise
           [randomUUID(), attempt.teamId, attempt.id, reason, ev[0].id],
         );
       }
-      await reconcileRecovery(c, attempt.teamId, attempt.id, reason);
+      if (counts) await reconcileRecovery(c, attempt.teamId, attempt.id, reason, before);
     }
     return { status: 200, body: await teamLessonState(c, attempt.teamId) };
   });
 }
 
-/**
- * After a void in an approved lesson, bring the team's recovery XP back in line with the steps its
- * live approved decisions win back: void recovery rows that no longer hold (latest first) and write
- * a correcting row for any shortfall. Nothing is edited; the ledger stays add-only.
- */
-export async function reconcileRecovery(c: Db, teamId: number, attemptId: string, reason: string): Promise<void> {
-  const step = CONTENT.progression.recovery.xpPerStep;
-  if (!step) return;
+/** Recovery XP the team's live approved decisions earn under the streak rules. */
+async function recoveryTarget(c: Db, teamId: number): Promise<number> {
   const outcomes = (await approvedOutcomes(c, [teamId])).get(teamId) ?? [];
-  const target = developmentFrom(CONTENT.progression, outcomes).recovered * step;
+  return developmentFrom(CONTENT.progression, outcomes).recovered * CONTENT.progression.recovery.xpPerStep;
+}
+
+/**
+ * After a void in an approved original lesson, move the team's recovery XP by exactly what the void
+ * changed (`before` is the target just before it): void recovery rows that no longer hold (latest
+ * first) and write a correcting row for any new step. Nothing is edited; the ledger stays add-only.
+ * Only the change is applied, so lessons approved before recovery existed (no recovery rows) are
+ * never paid for steps they were not owed then, and never pay back steps they never got.
+ */
+export async function reconcileRecovery(c: Db, teamId: number, attemptId: string, reason: string, before: number): Promise<void> {
+  if (!CONTENT.progression.recovery.xpPerStep) return;
+  const after = await recoveryTarget(c, teamId);
   const live = await query<{ id: string; xp: number }>(
     c,
     `select e.id, e.xp from scoped_progression_events e
@@ -112,6 +121,7 @@ export async function reconcileRecovery(c: Db, teamId: number, attemptId: string
     [teamId],
   );
   let held = live.reduce((sum, r) => sum + Number(r.xp), 0);
+  const target = Math.max(0, held + after - before);
   const note = `Recovery recalculated after a void: ${reason}`.slice(0, REASON_MAX);
   for (const r of live) {
     if (held <= target) break;
