@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { useStore } from '../store';
 import { useLesson } from '../lesson/store';
+import type { Lesson } from '../../shared/schema';
 
 export const CHANNEL = 'ssa-stage';
 export const AUDIENCE_HASH = '#/audience';
@@ -34,8 +35,33 @@ function pick(source: object, keys: readonly string[]) {
   return out;
 }
 
+/**
+ * The lesson as the stage needs it: the Facilitator Guide fields (timing, teaching notes, prompts,
+ * rationale, workplace examples, debrief guidance) are blanked, so the audience window never holds them.
+ */
+export function stageLesson(lesson: Lesson): Lesson {
+  return {
+    ...lesson,
+    timing: [],
+    teachingNotes: '',
+    decisions: lesson.decisions.map((d) => ({
+      ...d,
+      facilitatorPrompts: [],
+      debriefGuidance: '',
+      choices: d.choices.map((c) => ({ ...c, rationale: '', workplaceExample: '' })),
+    })),
+  };
+}
+
+let lastLesson: { from: Lesson | null; to: Lesson | null } = { from: null, to: null };
+
 export function snapshot(): StagePatch {
-  return { store: pick(useStore.getState(), STORE_KEYS), lesson: pick(useLesson.getState(), LESSON_KEYS) };
+  const lesson = pick(useLesson.getState(), LESSON_KEYS);
+  const full = lesson.lesson as Lesson | null;
+  // Same lesson object as last time → same stripped copy (snapshots go out on every change).
+  if (full !== lastLesson.from) lastLesson = { from: full, to: full ? stageLesson(full) : null };
+  lesson.lesson = lastLesson.to;
+  return { store: pick(useStore.getState(), STORE_KEYS), lesson };
 }
 
 /** Facilitator side: is an audience window open (it answered recently)? */

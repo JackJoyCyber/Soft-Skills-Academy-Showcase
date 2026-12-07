@@ -129,6 +129,12 @@ await audience.setViewportSize({ width: 1280, height: 720 });
 await audience.getByTestId('audience-view').waitFor();
 await audience.locator('[data-testid="audience-view"][data-connected="true"]').waitFor({ timeout: 8000 });
 check('the audience window opens and links to the facilitator window', true);
+// Record every snapshot the audience window receives, to check what it holds (not only what it draws).
+await audience.evaluate(() => {
+  const w = window as unknown as { __snaps: string[] };
+  w.__snaps = [];
+  new BroadcastChannel('ssa-stage').onmessage = (e) => e.data?.type === 'snapshot' && w.__snaps.push(JSON.stringify(e.data));
+});
 await page.getByTestId('audience-status').waitFor({ timeout: 8000 });
 check('the facilitator window shows that the audience window is open', (await page.getByTestId('audience-status').innerText()).includes('Audience window open'));
 check('the facilitator window keeps its control panel', (await page.getByTestId('facilitator-panel').count()) === 1);
@@ -165,6 +171,16 @@ const shared = await audienceText();
 const privateNotes = await page.getByTestId('private-notes').innerText();
 const privateLine = privateNotes.split('\n').map((l) => l.trim()).find((l) => l.split(' ').length >= 6) ?? '';
 check('nothing from the private notes appears in the audience window', !shared.includes('Private notes') && (!privateLine || !shared.includes(privateLine)), privateLine.slice(0, 50));
+type GuideLesson = { teachingNotes: string; decisions: { scenario: string; facilitatorPrompts: string[]; debriefGuidance: string; choices: { rationale: string; workplaceExample: string }[] }[] };
+const { lesson: fullLesson } = await getJson<{ lesson: GuideLesson }>('/api/lessons/1');
+const guideTexts = [fullLesson.teachingNotes, ...fullLesson.decisions.flatMap((d) => [...d.facilitatorPrompts, d.debriefGuidance, ...d.choices.flatMap((c) => [c.rationale, c.workplaceExample])])];
+const received = await audience.evaluate(() => (window as unknown as { __snaps: string[] }).__snaps);
+const leaked = guideTexts.filter((t) => received.some((m) => m.includes(JSON.stringify(t).slice(1, -1))));
+check(
+  'the audience window never receives Facilitator Guide text (notes, prompts, rationale, examples)',
+  received.some((m) => m.includes(JSON.stringify(fullLesson.decisions[0].scenario).slice(1, -1))) && leaked.length === 0,
+  `${received.length} snapshots, ${guideTexts.length} guide texts, ${leaked.length} received`,
+);
 await audience.screenshot({ path: `${OUT}/03-audience-window.png` });
 await page.screenshot({ path: `${OUT}/04-facilitator-window.png` });
 await axeScan(audience, 'audience window');
