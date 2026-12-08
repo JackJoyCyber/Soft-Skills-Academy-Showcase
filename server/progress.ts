@@ -40,7 +40,7 @@ export async function approveAttempt(req: ApiRequest, attemptId: string): Promis
   return tx(async (c) => {
     const { attempt, lesson } = await lockAttempt(c, attemptId, { active: false });
     if (attempt.status !== 'completed') throw new HttpError(409, 'not_completed', 'Complete the lesson first.');
-    if (attempt.approvedAt) return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // already recorded
+    if (attempt.approvedAt) return { status: 200, body: await teamLessonState(c, attempt.teamId, attempt.id) }; // already recorded
     const p = CONTENT.progression;
     const bonus = isEmptyAward(parsed.data.bonus) ? null : (parsed.data.bonus as Award);
     const adjustment = isEmptyAward(parsed.data.adjustment) ? null : (parsed.data.adjustment as Award);
@@ -53,7 +53,7 @@ export async function approveAttempt(req: ApiRequest, attemptId: string): Promis
       if (problem) throw new HttpError(400, 'invalid', problem);
     }
     await recordGrowth(c, attempt, lesson, bonus, adjustment);
-    return { status: 200, body: await teamLessonState(c, attempt.teamId) };
+    return { status: 200, body: await teamLessonState(c, attempt.teamId, attempt.id) };
   });
 }
 
@@ -71,7 +71,7 @@ export async function addBonus(req: ApiRequest, attemptId: string): Promise<ApiR
   return tx(async (c) => {
     const { attempt, lesson } = await lockAttempt(c, attemptId, { active: false });
     const again = await query(c, 'select 1 from progression_events where id = $1', [id]);
-    if (again.length) return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried request
+    if (again.length) return { status: 200, body: await teamLessonState(c, attempt.teamId, attempt.id) }; // retried request
     if (attempt.status !== 'completed') throw new HttpError(409, 'not_completed', 'Complete the lesson first.');
     await recordGrowth(c, attempt, lesson);
     const existing = await query(c, `select 1 from progression_events where attempt_id = $1 and kind = 'bonus'`, [attemptId]);
@@ -85,7 +85,7 @@ export async function addBonus(req: ApiRequest, attemptId: string): Promise<ApiR
        values ($1, $2, $3, 'bonus', $4, $5, null, $6, null)`,
       [id, attempt.teamId, attemptId, award.xp, JSON.stringify(award.traits), award.reason.trim()],
     );
-    return { status: 200, body: await teamLessonState(c, attempt.teamId) };
+    return { status: 200, body: await teamLessonState(c, attempt.teamId, attempt.id) };
   });
 }
 
@@ -107,7 +107,7 @@ export async function voidDecision(req: ApiRequest, decisionId: string): Promise
     if (attempt.status === 'retaken') throw new HttpError(409, 'attempt_closed', 'This lesson was set aside to be retaken; its decisions earn nothing already.');
     const voided = await query<{ reason: string }>(c, 'select reason from decision_voids where decision_id = $1', [decisionId]);
     if (voided.length) {
-      if (voided[0].reason === reason) return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried
+      if (voided[0].reason === reason) return { status: 200, body: await teamLessonState(c, attempt.teamId, attempt.id) }; // retried
       throw new HttpError(409, 'already_voided', 'This decision has already been voided.');
     }
     // Steps won back before this void, so the recount below changes only what this void changes.
@@ -125,7 +125,7 @@ export async function voidDecision(req: ApiRequest, decisionId: string): Promise
       }
       if (counts) await reconcileRecovery(c, attempt.teamId, attempt.id, reason, before);
     }
-    return { status: 200, body: await teamLessonState(c, attempt.teamId) };
+    return { status: 200, body: await teamLessonState(c, attempt.teamId, attempt.id) };
   });
 }
 

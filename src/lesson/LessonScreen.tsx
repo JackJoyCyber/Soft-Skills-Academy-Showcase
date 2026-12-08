@@ -45,7 +45,7 @@ export function LessonScreen() {
 
   const accent = paletteHex(team.paletteKey);
   return (
-    <div className="absolute inset-0" data-testid="lesson" data-step={step}>
+    <div className="absolute inset-0" data-testid="lesson" data-step={step} data-week={attempt.week}>
       <StepView key={step} lesson={lesson} team={team} accent={accent} step={step} />
       <HoldMeter />
       <UndoToast />

@@ -104,16 +104,40 @@ describe('redo a voided decision', () => {
     expect(Number(offset[0].n)).toBeGreaterThan(0);
   });
 
-  it('never blocks later weeks, and a redo waits while another lesson runs', async () => {
+  it('never blocks later weeks, and a redo opens while another lesson waits in progress', async () => {
     await start();
     const id = await play(1, ['B', 'D', 'A']);
     await voidIt(live(await history(), id, 'd3').id);
     const w2 = await begin(1, 2);
     expect(w2.status).toBe(200);
-    expect((await redo(1)).body).toMatchObject({ error: 'attempt_active' });
-    for (const [k, c] of [['d1', 'C'], ['d2', 'A'], ['d3', 'D']]) await lock(state(w2).attempt!.id, k, c);
-    await complete(state(w2).attempt!.id);
-    expect(state(await redo(1)).attempt!.redo).toEqual(['d3']);
+    const w2id = state(w2).attempt!.id;
+    expect(state(w2).running).toEqual({ id: w2id, week: 2 });
+    await lock(w2id, 'd1', 'C');
+    await call('PUT', `/api/attempts/${w2id}/progress`, { progress: { ...state(w2).attempt!.progress, step: 'd2:present' } }, cookie);
+
+    // Week 1's voided question opens while Week 2 waits, saved where it was.
+    const opened = await redo(1);
+    expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+    expect(state(opened).attempt).toMatchObject({ id, redo: ['d3'] });
+    expect(state(opened).running).toEqual({ id: w2id, week: 2 });
+    // A refresh shows the lesson worked on last (the redo); asking for Week 2 shows Week 2.
+    expect(state(await call('GET', '/api/teams/1/lesson', undefined, cookie)).attempt!.id).toBe(id);
+    const waiting = state(await call('GET', `/api/teams/1/lesson?attempt=${w2id}`, undefined, cookie));
+    expect(waiting.attempt).toMatchObject({ id: w2id, status: 'active', week: 2 });
+    expect(waiting.attempt!.progress.step).toBe('d2:present');
+    expect(waiting.decisions.map((d) => d.decisionKey)).toEqual(['d1']);
+    // Each answer's reply describes its own lesson.
+    const answered = await lock(id, 'd3', 'C');
+    expect(state(answered).attempt!.id).toBe(id);
+    expect((await team()).progress!.redoWeeks).toEqual([]);
+    // Nothing else starts while Week 2 is in progress (not even practice); Week 2 carries on and completes.
+    expect((await call('POST', '/api/teams/1/attempts', { id: uuid(), week: 1, replay: true }, cookie)).body).toMatchObject({ error: 'attempt_active' });
+    expect(state(await lock(w2id, 'd2', 'A')).attempt!.id).toBe(w2id);
+    await lock(w2id, 'd3', 'D');
+    const done = state(await complete(w2id));
+    expect(done.attempt).toMatchObject({ id: w2id, status: 'completed' });
+    expect(done.running).toBeNull();
+    expect((await team()).progress!.completedWeeks).toEqual([1, 2]);
   });
 });
 

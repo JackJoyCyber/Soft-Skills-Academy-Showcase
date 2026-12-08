@@ -312,6 +312,7 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
   const facilitator = useStore((s) => s.mode === 'facilitator' && s.auth?.role !== 'presenter');
   const refreshState = useStore((s) => s.refreshState);
   const attempt = useLesson((s) => s.attempt);
+  const runningRaw = useLesson((s) => s.running);
   const loadedTeam = useLesson((s) => s.teamId);
   const step = useLesson((s) => s.progress.step);
   const [error, setError] = useState<string | null>(null);
@@ -370,6 +371,20 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
       setBusy(false);
     }
   };
+  // The lesson that waited in progress while a voided answer was given again: load it and carry on.
+  const resumeRunning = async (attemptId: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await useLesson.getState().load(team.id, attemptId);
+      if (useLesson.getState().attempt?.id !== attemptId) throw new Error('not loaded');
+      setScreen('lesson');
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'The lesson could not be opened. Check the connection.');
+    } finally {
+      setBusy(false);
+    }
+  };
   const showSummary = () => {
     useLesson.getState().go('summary');
     setScreen('lesson');
@@ -385,6 +400,8 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
   }
   if (correctionsOnly) return note('Lessons start in a training session.');
   const mine = loadedTeam === team.id ? attempt : null;
+  // The lesson that counts and is still in progress, even while another lesson is on screen (a redo).
+  const running = loadedTeam === team.id ? runningRaw : null;
   // An unfinished practice run never holds anything back: starting a lesson, answering again or a retake closes it.
   const practice = mine?.status === 'active' && mine.kind === 'replay' ? mine : null;
   const flag = weekFlag(week.week, team.progress);
@@ -405,7 +422,18 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
   if (mine && mine.week === week.week && mine.status === 'completed' && !mine.approvedAt) {
     return button('Show the lesson summary', showSummary, 'resume-lesson');
   }
-  if (mine?.status === 'active' && !practice) return note(`Week ${mine.week} is still in progress. Finish it first.`);
+  if (running && running.week === week.week && mine?.id !== running.id) {
+    return (
+      <>
+        {button('Resume lesson', () => void resumeRunning(running.id), 'resume-running')}
+        <div className="mt-3 text-center text-[19px] text-ink-faint">It waited, saved, while a voided answer was given again.</div>
+        {errorLine}
+      </>
+    );
+  }
+  // A voided answer can be given again while another lesson waits in progress; anything else waits for it.
+  const redoHere = status === 'completed' && flag?.kind === 'redo';
+  if (running && !redoHere) return note(`Week ${running.week} is still in progress. Finish it first.`);
   if (mine?.status === 'completed' && !mine.approvedAt) return note(`Week ${mine.week} is being saved. Open its summary first.`, 'awaiting-approval');
 
   if (status === 'completed') {
@@ -424,6 +452,11 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
           : note(`${team.characterName} completed this destination.`)}
         {redoWaiting && (redoOpen ? button('Resume: answer it again', () => void redo(), 'resume-redo') : button(count === 1 ? 'Answer the voided decision again' : 'Answer the voided decisions again', () => void redo(), 'redo-lesson'))}
         {redoWaiting && practiceNote('Answering again')}
+        {redoWaiting && running && (
+          <div className="mt-3 text-center text-[19px] text-ink-faint" data-testid="running-waits">
+            Week {running.week} stays in progress, saved where it is: resume it from its card afterwards.
+          </div>
+        )}
         {!redoWaiting && mine && mine.week === week.week && mine.approvedAt && button('Show the lesson summary', showSummary, 'resume-lesson', true)}
         {/* Practice waits until the lesson's own answers are complete. */}
         {!redoWaiting && button('Replay as practice', () => void start(true), 'replay-lesson', true)}

@@ -490,6 +490,78 @@ await page.keyboard.press('1');
 await page.locator('[data-testid="destination-card"][data-week="1"]').waitFor();
 await wait(500);
 check('the office shows Week 1 completed again', (await page.getByTestId('redo-note').count()) === 0 && (await page.getByTestId('hotspot-1').getAttribute('data-status')) === 'completed');
+// ---------- A voided answer is given again while another lesson waits in progress ----------
+const w1 = (await getJson<TeamHistory>('/api/teams/1/history')).attempts.find((a) => a.week === 1 && a.kind === 'original' && a.status === 'completed')!;
+const d3 = w1.decisions.find((d) => d.decisionKey === 'd3' && !d.voided)!;
+await page.evaluate(async (id) => {
+  await fetch(`/api/decisions/${id}/void`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: 'The team asked to answer it again' }) });
+}, d3.id);
+await page.reload();
+await page.getByTestId('running-session').waitFor();
+await page.getByTestId('nav-office').click();
+await page.getByTestId('office').waitFor();
+await wait(600);
+await page.keyboard.press('2');
+await page.locator('[data-testid="destination-card"][data-week="2"]').waitFor();
+await page.getByTestId('start-lesson').click();
+await page.getByTestId('lesson').waitFor();
+await wait(500);
+for (let i = 0; i < 2; i++) {
+  await page.keyboard.press('n');
+  await wait(400);
+}
+const savedStep = await page.getByTestId('lesson').getAttribute('data-step');
+await wait(800); // the step is saved
+await page.getByTestId('panel-exit-lesson').click();
+await page.getByTestId('office').waitFor();
+await wait(500);
+await page.keyboard.press('1');
+await page.locator('[data-testid="destination-card"][data-week="1"]').waitFor();
+await wait(500);
+check(
+  'with Week 2 left in progress, Week 1’s card still offers to answer its voided decision again',
+  (await page.getByTestId('redo-lesson').count()) === 1 && (await page.getByTestId('running-waits').innerText()).includes('Week 2 stays in progress'),
+  await page.getByTestId('destination-card').innerText(),
+);
+await page.getByTestId('redo-lesson').click();
+await page.getByTestId('lesson').waitFor();
+await wait(600);
+check('it opens straight at that decision', (await page.getByTestId('lesson').getAttribute('data-step')) === 'd3:present');
+await page.keyboard.press('3'); // C, the strongest move
+await page.keyboard.down('Enter');
+await wait(1100);
+await page.keyboard.up('Enter');
+await wait(800);
+const week2Waiting = (await getJson<TeamLessonState>('/api/teams/1/lesson')).running;
+check(
+  'the answer counts, and Week 2 is still in progress',
+  (await state()).teams.find((t) => t.id === 1)!.progress!.redoWeeks.length === 0 && week2Waiting?.week === 2,
+  JSON.stringify(week2Waiting),
+);
+await page.getByTestId('panel-exit-lesson').click();
+await page.getByTestId('office').waitFor();
+await wait(500);
+await page.keyboard.press('2');
+await page.locator('[data-testid="destination-card"][data-week="2"]').waitFor();
+await wait(500);
+check('Week 2’s card offers to resume it', (await page.getByTestId('resume-running').count()) === 1, await page.getByTestId('destination-card').innerText());
+await page.getByTestId('resume-running').click();
+await page.getByTestId('lesson').waitFor();
+await wait(600);
+check(
+  'resuming opens Week 2 where it was saved',
+  (await page.getByTestId('lesson').getAttribute('data-week')) === '2' && (await page.getByTestId('lesson').getAttribute('data-step')) === savedStep,
+  `${await page.getByTestId('lesson').getAttribute('data-week')} ${await page.getByTestId('lesson').getAttribute('data-step')} (saved ${savedStep})`,
+);
+// Set Week 2 aside again for the retake below.
+await page.getByTestId('panel-abandon').click();
+await page.getByTestId('reason-input').fill('Walkthrough: resumed and set aside');
+await page.getByTestId('reason-confirm').click();
+await page.getByTestId('office').waitFor();
+await wait(600);
+await page.keyboard.press('1');
+await page.locator('[data-testid="destination-card"][data-week="1"]').waitFor();
+await wait(500);
 const historyRows = page.getByTestId('history-attempt');
 if (!(await historyRows.count())) await page.getByTestId('history-toggle').click();
 const week1Row = page.locator('[data-testid="history-attempt"][data-kind="original"][data-status="Completed"]').filter({ hasText: 'Week 1' }).first();

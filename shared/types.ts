@@ -136,6 +136,8 @@ export interface TeamLessonState {
   awards: AwardRecord[];
   /** XP for missed steps won back by a streak: proposed (before approval) or awarded. */
   recoveryXp: number;
+  /** The team's lesson that counts and is still in progress (it may wait while a redo runs). */
+  running?: { id: string; week: number } | null;
 }
 
 export interface AwardRecord {

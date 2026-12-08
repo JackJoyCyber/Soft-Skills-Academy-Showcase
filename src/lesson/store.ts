@@ -24,6 +24,8 @@ interface LessonStore {
   awards: AwardRecord[];
   /** XP for missed steps won back by a streak. */
   recoveryXp: number;
+  /** The team's lesson that counts and is still in progress; it waits (saved) while a voided answer is given again. */
+  running: { id: string; week: number } | null;
   /** The team's progress just before the lesson was completed, to show what changed (level up, new stage). */
   before: TeamProgressSummary | null;
   progress: LessonProgress;
@@ -38,7 +40,8 @@ interface LessonStore {
   skipped: string[];
   hold: { action: HoldAction; since: number } | null;
 
-  load: (teamId: number) => Promise<void>;
+  /** Reads the team's lesson: `attemptId` picks one (resuming the lesson that waited during a redo). */
+  load: (teamId: number, attemptId?: string) => Promise<void>;
   start: (teamId: number, week: number, replay?: boolean) => Promise<void>;
   /** Opens a completed lesson at the question(s) voided since, to answer them again. */
   openRedo: (teamId: number, week: number) => Promise<void>;
@@ -99,6 +102,7 @@ export const useLesson = create<LessonStore>((set, get) => {
       decisions: s.decisions,
       awards: s.awards ?? [],
       recoveryXp: s.recoveryXp ?? 0,
+      running: s.running ?? null,
       progress,
       skipped: s.attempt ? readSkipped(s.attempt.id) : [],
       ...(lesson ? { lesson: lesson.lesson, fingerprint: lesson.fingerprint } : {}),
@@ -113,6 +117,7 @@ export const useLesson = create<LessonStore>((set, get) => {
     decisions: [],
     awards: [],
     recoveryXp: 0,
+    running: null,
     before: null,
     progress: empty(),
     loading: false,
@@ -123,18 +128,18 @@ export const useLesson = create<LessonStore>((set, get) => {
     skipped: [],
     hold: null,
 
-    load: async (teamId) => {
+    load: async (teamId, attemptId) => {
       set({ teamId, loading: true });
       try {
         await whenIdle(); // read after our own queued changes have arrived
-        const s = await api<TeamLessonState>('GET', `/api/teams/${teamId}/lesson`);
+        const s = await api<TeamLessonState>('GET', `/api/teams/${teamId}/lesson${attemptId ? `?attempt=${attemptId}` : ''}`);
         const lesson = s.attempt ? await fetchLesson(s.attempt.week) : undefined;
         apply(s, lesson);
         if (!s.attempt) set({ lesson: null, fingerprint: null });
         // A lesson completed while growth still waited for approval: completing records it now.
         if (s.attempt?.status === 'completed' && !s.attempt.approvedAt) {
           const done = await enqueue<TeamLessonState>('POST', `/api/attempts/${s.attempt.id}/complete`, {});
-          if (done?.attempt?.id === s.attempt.id) set({ attempt: done.attempt, awards: done.awards, recoveryXp: done.recoveryXp ?? 0 });
+          if (done?.attempt?.id === s.attempt.id) set({ attempt: done.attempt, awards: done.awards, recoveryXp: done.recoveryXp ?? 0, running: done.running ?? null });
           await useStore.getState().refreshState();
         }
       } catch (e) {
@@ -235,7 +240,7 @@ export const useLesson = create<LessonStore>((set, get) => {
         .then((s) => {
           // A redo answer counts at once: show the new totals, and any later question it opened again.
           if (!redo || s?.attempt?.id !== attempt.id) return;
-          set({ attempt: s.attempt, decisions: s.decisions, recoveryXp: s.recoveryXp ?? 0 });
+          set({ attempt: s.attempt, decisions: s.decisions, recoveryXp: s.recoveryXp ?? 0, running: s.running ?? null });
           return useStore.getState().refreshState();
         })
         .catch(fail);
@@ -301,10 +306,10 @@ export const useLesson = create<LessonStore>((set, get) => {
         // Completing records the growth at once (no approval step); `before` shows what changed.
         const before = useStore.getState().state?.teams.find((t) => t.id === attempt.teamId)?.progress ?? null;
         const now = new Date().toISOString();
-        set({ attempt: { ...attempt, status: 'completed', completedAt: now, approvedAt: now }, recoveryXp: steps * CONTENT.progression.recovery.xpPerStep, before });
+        set({ attempt: { ...attempt, status: 'completed', completedAt: now, approvedAt: now }, recoveryXp: steps * CONTENT.progression.recovery.xpPerStep, before, running: get().running?.id === attempt.id ? null : get().running });
         enqueue<TeamLessonState>('POST', `/api/attempts/${attempt.id}/complete`, {})
           .then((s) => {
-            if (s?.attempt?.id === attempt.id) set({ attempt: s.attempt, awards: s.awards, recoveryXp: s.recoveryXp ?? 0 });
+            if (s?.attempt?.id === attempt.id) set({ attempt: s.attempt, awards: s.awards, recoveryXp: s.recoveryXp ?? 0, running: s.running ?? null });
             return useStore.getState().refreshState(); // the office, ring and team card show the new totals
           })
           .catch((e) => {
@@ -322,7 +327,7 @@ export const useLesson = create<LessonStore>((set, get) => {
       set({ awards: [...awards, award], error: null });
       try {
         const s = await enqueue<TeamLessonState>('POST', `/api/attempts/${attempt.id}/bonus`, { id: crypto.randomUUID(), ...award });
-        if (s.attempt?.id === attempt.id) set({ attempt: s.attempt, awards: s.awards, recoveryXp: s.recoveryXp ?? 0 });
+        if (s.attempt?.id === attempt.id) set({ attempt: s.attempt, awards: s.awards, recoveryXp: s.recoveryXp ?? 0, running: s.running ?? null });
         await useStore.getState().refreshState(); // the team card shows the new totals
       } catch (e) {
         set({ awards: get().awards.filter((a) => a !== award) });
@@ -339,7 +344,7 @@ export const useLesson = create<LessonStore>((set, get) => {
         const { attempt, lastLock } = get();
         if (lastLock?.decisionId === decisionId) set({ lastLock: null });
         if (attempt && s.attempt?.id === attempt.id) {
-          set({ attempt: s.attempt, decisions: s.decisions, awards: s.awards, recoveryXp: s.recoveryXp ?? 0 });
+          set({ attempt: s.attempt, decisions: s.decisions, awards: s.awards, recoveryXp: s.recoveryXp ?? 0, running: s.running ?? null });
           // During the lesson a voided decision can be locked in again: go back to it.
           if (voided && s.attempt.status === 'active') {
             const { progress } = get();
@@ -390,7 +395,7 @@ export const useLesson = create<LessonStore>((set, get) => {
     },
 
     setHold: (hold) => set({ hold }),
-    reset: () => set({ teamId: null, attempt: null, lesson: null, fingerprint: null, decisions: [], awards: [], recoveryXp: 0, before: null, progress: empty(), error: null, lastLock: null, lastReveal: null, skipped: [], hold: null }),
+    reset: () => set({ teamId: null, attempt: null, lesson: null, fingerprint: null, decisions: [], awards: [], recoveryXp: 0, running: null, before: null, progress: empty(), error: null, lastLock: null, lastReveal: null, skipped: [], hold: null }),
   };
 });
 

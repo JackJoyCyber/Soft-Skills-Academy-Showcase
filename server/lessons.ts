@@ -91,20 +91,26 @@ export async function liveDecisions(db: Db, attemptId: string): Promise<Decision
 }
 
 /**
- * The lesson to show for a team: the one in progress, else one waiting for approval, else one
- * approved during today's session (so its summary can still be shown).
+ * The lesson to show for a team: `prefer` (the lesson a request acted on or the client asked for), else
+ * one waiting for approval, else the one worked on last among the lesson in progress and those
+ * completed or opened to answer again during today's session (so a summary can still be shown). A
+ * redo can run while another lesson waits in progress, so "last worked on" decides, not "active".
+ * `running` is the team's lesson that counts and is still in progress, whichever is shown.
  */
-export async function teamLessonState(db: Db, teamId: number): Promise<TeamLessonState> {
+export async function teamLessonState(db: Db, teamId: number, prefer?: string): Promise<TeamLessonState> {
   const rows = await query<AttemptRow>(
     db,
     `select * from scoped_attempts
-      where team_id = $1 and (status = 'active' or (status = 'completed' and (approved_at is null
+      where team_id = $1 and (id = $2::uuid or status = 'active' or (status = 'completed' and (approved_at is null
         or greatest(approved_at, redo_opened_at) >= (select started_at from training_sessions where ended_at is null))))
-      order by (status = 'active') desc, (approved_at is null) desc, coalesce(greatest(approved_at, redo_opened_at), completed_at, started_at) desc
+      order by (id = $2::uuid) is true desc, (status = 'completed' and approved_at is null) desc, updated_at desc, started_at desc
       limit 1`,
-    [teamId],
+    [teamId, prefer ?? null],
   );
-  if (!rows.length) return { attempt: null, decisions: [], awards: [], recoveryXp: 0 };
+  const running = (
+    await query<{ id: string; week: number }>(db, `select id, week from scoped_attempts where team_id = $1 and status = 'active' and kind = 'original'`, [teamId])
+  ).map((r) => ({ id: r.id, week: Number(r.week) }))[0] ?? null;
+  if (!rows.length) return { attempt: null, decisions: [], awards: [], recoveryXp: 0, running };
   const attempt = toAttempt(rows[0]);
   const awards = await query<{ kind: 'bonus' | 'adjustment'; xp: number; traits: Record<string, number>; reason: string }>(
     db,
@@ -118,7 +124,7 @@ export async function teamLessonState(db: Db, teamId: number): Promise<TeamLesso
   const recoveryXp = attempt.approvedAt
     ? Number((await query<{ xp: string | null }>(db, `${LIVE_RECOVERY} and e.attempt_id = $1`, [attempt.id]))[0].xp ?? 0)
     : (await pendingRecoverySteps(db, attempt, decisions)) * CONTENT.progression.recovery.xpPerStep;
-  return { attempt, decisions, awards, recoveryXp };
+  return { attempt, decisions, awards, recoveryXp, running };
 }
 
 /** XP of the recovery rows that still count (not voided). */
@@ -141,11 +147,12 @@ export async function pendingRecoverySteps(db: Db, attempt: AttemptInfo, decisio
   return Math.max(0, developmentFrom(p, [...before, ...added]).recovered - Math.floor(held));
 }
 
-export async function getTeamLesson(_req: ApiRequest, idRaw: string): Promise<ApiResult> {
+export async function getTeamLesson(req: ApiRequest, idRaw: string): Promise<ApiResult> {
   const teamId = parseTeamId(idRaw);
   const db = getPool();
   assertTeamAccessible(await getActiveSession(db), teamId);
-  return { status: 200, body: await teamLessonState(db, teamId) };
+  const prefer = req.query?.get('attempt');
+  return { status: 200, body: await teamLessonState(db, teamId, prefer && uuid.safeParse(prefer).success ? prefer : undefined) };
 }
 
 // ---------------------------------------------------------------------------
@@ -243,7 +250,7 @@ export async function startAttempt(req: ApiRequest, idRaw: string): Promise<ApiR
     const existing = await query<AttemptRow>(c, 'select * from attempts where id = $1', [id]);
     if (existing.length) {
       if (Number(existing[0].team_id) !== teamId) throw new HttpError(409, 'conflict', 'That change conflicts with existing data.');
-      return { status: 200, body: await teamLessonState(c, teamId) }; // retried request
+      return { status: 200, body: await teamLessonState(c, teamId, id) }; // retried request
     }
     if (session.purpose === 'corrections') throw new HttpError(409, 'corrections_session', 'This session is open for corrections only. Finish it and start a training session to play a lesson.');
     const lesson = lessonFor(week);
@@ -274,7 +281,7 @@ export async function startAttempt(req: ApiRequest, idRaw: string): Promise<ApiR
        values ($1, $2, $3, $4, $5, $6, $7)`,
       [id, teamId, week, replay ? 'replay' : 'original', CONTENT_VERSION, JSON.stringify(emptyProgress()), session.id],
     );
-    return { status: 200, body: await teamLessonState(c, teamId) };
+    return { status: 200, body: await teamLessonState(c, teamId, id) };
   });
 }
 
@@ -312,7 +319,7 @@ export async function lockDecision(req: ApiRequest, attemptId: string): Promise<
     const retried = await query<{ attempt_id: string }>(c, 'select attempt_id from decisions where id = $1', [id]);
     if (retried.length) {
       if (retried[0].attempt_id !== attemptId) throw new HttpError(409, 'conflict', 'That change conflicts with existing data.');
-      return { status: 200, body: await teamLessonState(c, attempt.teamId) };
+      return { status: 200, body: await teamLessonState(c, attempt.teamId, attempt.id) };
     }
     // A completed lesson takes an answer only for a question opened again for a redo in this session.
     const redo = attempt.status === 'completed' ? await openRedoOf(c, attempt) : null;
@@ -338,7 +345,7 @@ export async function lockDecision(req: ApiRequest, attemptId: string): Promise<
       [id, attemptId, attempt.teamId, attempt.week, decisionKey, choiceKey, growth.rating, fillTokens(scenarioText(decision, picks), team), fillTokens(choice.text, team), growth.xp, JSON.stringify(growth.traits)],
     );
     if (redo) await scoreRedo(c, attempt, lesson, decisionKey, id, growth, before);
-    return { status: 200, body: await teamLessonState(c, attempt.teamId) };
+    return { status: 200, body: await teamLessonState(c, attempt.teamId, attempt.id) };
   });
 }
 
@@ -356,7 +363,7 @@ export async function undoDecision(_req: ApiRequest, decisionId: string): Promis
     if (attempt.status !== 'active' && !redo) throw new HttpError(409, 'attempt_closed', 'This lesson is no longer in progress.');
     const voided = await query<{ reason: string }>(c, 'select reason from decision_voids where decision_id = $1', [decisionId]);
     if (voided.length) {
-      if (voided[0].reason === UNDO_REASON) return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried
+      if (voided[0].reason === UNDO_REASON) return { status: 200, body: await teamLessonState(c, attempt.teamId, attempt.id) }; // retried
       throw new HttpError(409, 'already_voided', 'This decision has already been voided.');
     }
     if (rows[0].age > UNDO_GRACE_SECONDS) throw new HttpError(409, 'undo_expired', 'Undo is only available for a few seconds after lock-in.');
@@ -364,7 +371,7 @@ export async function undoDecision(_req: ApiRequest, decisionId: string): Promis
     await query(c, 'insert into decision_voids (decision_id, team_id, reason) values ($1, $2, $3)', [decisionId, attempt.teamId, UNDO_REASON]);
     // A redo answer was scored at once: its ledger row is offset and the recount follows.
     if (redo) await offsetDecision(c, attempt, decisionId, UNDO_REASON, before);
-    return { status: 200, body: await teamLessonState(c, attempt.teamId) };
+    return { status: 200, body: await teamLessonState(c, attempt.teamId, attempt.id) };
   });
 }
 
@@ -382,7 +389,7 @@ export async function completeAttempt(_req: ApiRequest, attemptId: string): Prom
     }
     // The growth counts at once (also for a lesson completed before this rule, opened again).
     await recordGrowth(c, { ...attempt, status: 'completed' }, lesson);
-    return { status: 200, body: { ...(await teamLessonState(c, attempt.teamId)), proposal: proposeLesson(CONTENT.progression, lesson, picks) } };
+    return { status: 200, body: { ...(await teamLessonState(c, attempt.teamId, attempt.id)), proposal: proposeLesson(CONTENT.progression, lesson, picks) } };
   });
 }
 
@@ -478,7 +485,8 @@ export async function openRedo(req: ApiRequest, teamRaw: string): Promise<ApiRes
     const session = await requireSessionTeam(c, attempt.teamId);
     if (session.purpose === 'corrections') throw new HttpError(409, 'corrections_session', 'This session is open for corrections only. Start a training session to answer the question again.');
     if (attempt.kind !== 'original' || attempt.status !== 'completed' || !attempt.approvedAt) throw new HttpError(409, 'not_redoable', 'Only a completed lesson can be opened to answer a question again.');
-    await refuseIfLessonRunning(c, attempt.teamId);
+    // A practice run closes; a lesson in progress stays where it was saved and is resumed from its card.
+    await closePractice(c, attempt.teamId);
     const missing = missingKeys(lesson, await liveDecisions(c, attempt.id));
     const open = await openRedoOf(c, attempt);
     if (!missing.length && !open) throw new HttpError(409, 'nothing_to_redo', 'Every question in this lesson has a live answer.');
@@ -490,6 +498,6 @@ export async function openRedo(req: ApiRequest, teamRaw: string): Promise<ApiRes
       progress.revealed = progress.revealed.filter((k) => !missing.includes(k));
       await query(c, 'update attempts set redo_keys = $2, redo_opened_at = now(), progress = $3, updated_at = now() where id = $1', [attempt.id, JSON.stringify(keys), JSON.stringify(progress)]);
     }
-    return { status: 200, body: await teamLessonState(c, attempt.teamId) };
+    return { status: 200, body: await teamLessonState(c, attempt.teamId, attempt.id) };
   });
 }
