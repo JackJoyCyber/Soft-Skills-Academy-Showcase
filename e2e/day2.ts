@@ -91,8 +91,8 @@ check('office belongs to the selected team', !!teamId && title.endsWith("'s offi
 check('eight destinations on the map', (await page.locator('[data-testid^="hotspot-"]').count()) === 8);
 check('week index lists all eight weeks', (await page.locator('[data-testid^="index-week-"]').count()) === 8);
 const statuses = await page.locator('[data-testid^="hotspot-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-status')));
-// Week 1 is published (Day 3); Weeks 2-8 have no published lesson yet.
-check('Week 1 is open, Week 2 waits for it, weeks without a published lesson show as coming soon', statuses[0] === 'next' && statuses[1] === 'locked' && statuses.slice(2).every((s) => s === 'soon'), statuses.join(','));
+// Week 1 is next; every later week waits for it in order (or shows as coming soon while it has no published lesson).
+check('Week 1 is open, Week 2 waits for it, later weeks wait in order or show as coming soon', statuses[0] === 'next' && statuses[1] === 'locked' && statuses.slice(2).every((s) => s === 'locked' || s === 'soon'), statuses.join(','));
 check('team character stands in the office', (await page.getByTestId('office-figure-team').count()) === 1);
 check(
   'coworkers drawn (no silhouettes) until their art arrives',
@@ -116,7 +116,11 @@ await page.getByTestId('destination-card').waitFor();
 await page.waitForTimeout(950);
 check('clicking a destination zooms in on it', (await focusOf(page)) === 'board');
 check('destination card shows the week', (await cardWeek(page)) === '3');
-check('Weeks 3-8 show the coming-soon placeholder', await page.getByTestId('coming-soon').isVisible());
+check(
+  'Week 3 card matches its status (coming-soon placeholder only without a published lesson)',
+  (await page.getByTestId('coming-soon').isVisible()) === (statuses[2] === 'soon'),
+  statuses[2] ?? '',
+);
 check('card names the ability to earn', (await page.getByTestId('destination-card').textContent())?.includes('Strategist') ?? false);
 await page.screenshot({ path: `${OUT}/02-facilitator-week3.png` });
 
@@ -223,7 +227,7 @@ await sp.waitForTimeout(1300);
 await sp.screenshot({ path: `${OUT}/12-office-week1.png` });
 await sp.keyboard.press('5');
 await sp.waitForTimeout(1300);
-await sp.screenshot({ path: `${OUT}/13-office-week5-coming-soon.png` });
+await sp.screenshot({ path: `${OUT}/13-office-week5.png` });
 await sp.keyboard.press('Escape');
 await sp.keyboard.press('Escape');
 await sp.evaluate(() => {

@@ -41,7 +41,8 @@ describe('Week 1 content', () => {
     expect(week1.status).toBe('published');
     expect(checkLesson(week1, CONTENT, 1)).toEqual({ errors: [], warnings: [] });
     expect(CONTENT.curriculum.weeks[0].status).toBe('published');
-    expect(CONTENT.curriculum.weeks.slice(2).every((w) => w.status === 'coming_soon')).toBe(true);
+    // The office shows a week as published exactly when its lesson file is published.
+    for (const w of CONTENT.curriculum.weeks) expect(w.status).toBe(LESSONS.find((l) => l.week === w.week)?.status === 'published' ? 'published' : 'coming_soon');
   });
 
   it('has three decisions with one strongest move each, in a different position every time', () => {

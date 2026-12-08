@@ -2,6 +2,19 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { call, resetDb, setupAndSignIn, sql, uuid } from './helpers.js';
 import { closePool } from '../server/db.js';
 import type { TeamLessonState } from '../shared/types.js';
+import { LESSONS } from '../shared/generated/lessons.js';
+
+/** Runs fn with Week 3 as a draft (when it has a lesson at all), the way an unpublished week behaves. */
+async function withDraftWeek3(fn: () => Promise<void>) {
+  const lesson = LESSONS.find((l) => l.week === 3);
+  const before = lesson?.status;
+  if (lesson) lesson.status = 'draft';
+  try {
+    await fn();
+  } finally {
+    if (lesson && before) lesson.status = before;
+  }
+}
 
 afterAll(closePool);
 
@@ -24,14 +37,14 @@ describe('lesson attempts', () => {
     const r = await call('GET', '/api/lessons/1', undefined, cookie);
     expect(r.status).toBe(200);
     expect((r.body as { lesson: { title: string } }).lesson.title).toBe('The Saturday Scramble');
-    expect((await call('GET', '/api/lessons/3', undefined, cookie)).status).toBe(404);
+    await withDraftWeek3(async () => expect((await call('GET', '/api/lessons/3', undefined, cookie)).status).toBe(404));
   });
 
   it('needs a session for the team, and refuses unpublished weeks', async () => {
     expect((await begin()).body).toMatchObject({ error: 'no_session' });
     await start(1);
     expect((await begin(2)).status).toBe(403);
-    expect((await begin(1, 3)).body).toMatchObject({ error: 'not_published' });
+    await withDraftWeek3(async () => expect((await begin(1, 3)).body).toMatchObject({ error: 'not_published' }));
   });
 
   it('plays a lesson end to end: start, save the step, lock three decisions, complete', async () => {

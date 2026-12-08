@@ -1,6 +1,7 @@
 // Day 4 (approval dropped 2026-12-08): growth at completion, discussion bonus, levels/stages/abilities, voids, abandon,
 // order override, replay without XP, and history, including session-team separation.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { LESSONS } from '../shared/generated/lessons.js';
 import { call, resetDb, setupAndSignIn, sql, uuid } from './helpers.js';
 import { closePool } from '../server/db.js';
 import type { TeamCard, TeamHistory, TeamLessonState } from '../shared/types.js';
@@ -297,7 +298,15 @@ describe('voids, abandon, order override and replay', () => {
     await start(1);
     expect((await begin(1, 2)).body).toMatchObject({ error: 'out_of_order' });
     expect((await call('POST', '/api/teams/1/unlocks', { week: 2 }, cookie)).status).toBe(400);
-    expect((await call('POST', '/api/teams/1/unlocks', { week: 3, reason: 'Team asked' }, cookie)).body).toMatchObject({ error: 'not_published' });
+    expect((await call('POST', '/api/teams/1/unlocks', { week: 9, reason: 'Team asked' }, cookie)).status).toBe(400); // eight weeks only
+    // An unpublished week can't be opened early (Week 3 is made a draft for this check when it has a lesson).
+    const week3 = LESSONS.find((l) => l.week === 3);
+    if (week3) week3.status = 'draft';
+    try {
+      expect((await call('POST', '/api/teams/1/unlocks', { week: 3, reason: 'Team asked' }, cookie)).body).toMatchObject({ error: 'not_published' });
+    } finally {
+      if (week3) week3.status = 'published';
+    }
     expect((await call('POST', '/api/teams/1/unlocks', { week: 2, reason: 'Team missed Week 1; catching up later' }, cookie)).status).toBe(200);
     expect((await call('POST', '/api/teams/1/unlocks', { week: 2, reason: 'Again' }, cookie)).status).toBe(200); // no duplicate
     expect((await team()).progress!.unlockedWeeks).toEqual([2]);

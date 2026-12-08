@@ -125,7 +125,8 @@ describe('destination status', () => {
   });
 
   it('shows unpublished weeks as coming soon, and keeps published ones in order unless opened early', () => {
-    expect(destinationStatus(weeks[4], weeks, progress([]))).toBe('soon');
+    const soon = weeks.map((w) => (w.week === 5 ? { ...w, status: 'coming_soon' as const } : w));
+    expect(destinationStatus(soon[4], soon, progress([]))).toBe('soon');
     const published = weeks.map((w) => (w.week <= 3 ? { ...w, status: 'published' as const } : w));
     expect(destinationStatus(published[0], published, progress([]))).toBe('next');
     expect(destinationStatus(published[1], published, progress([]))).toBe('locked');
