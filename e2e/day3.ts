@@ -373,6 +373,25 @@ page.on('request', (r) => {
 await page.getByTestId('skip-optional').click();
 await page.waitForTimeout(400);
 check('one press skips them and nothing about it is sent to the server', (await page.getByTestId('skip-offer').count()) === 0 && (await page.getByTestId('skipped-note').innerText()).includes('Model') && writes.length === 0, writes.join(' | '));
+await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+await page.getByTestId('timing-parts').locator('summary').click();
+const timingText = await page.getByTestId('timing-notes').innerText();
+check(
+  'the timing card lists each part against its plan, as notes with no team in them',
+  (await page.getByTestId('timing-part-teach-1').isVisible()) &&
+    timingText.startsWith(`Week 1 · ${lesson.title} · timing`) &&
+    /Hook\s+2 min\s+6:00 \(\+4:00\)/.test(timingText) &&
+    /Model\s+\d+ min \(optional\)\s+skipped/.test(timingText) &&
+    /Wrap\s+\d+ min\s+not reached/.test(timingText) &&
+    !/Team|Harbor|Avery/.test(timingText),
+  timingText,
+);
+await page.getByTestId('timing-copy').click();
+await page.waitForTimeout(300);
+const pasted = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+check('Copy timing puts the notes on the clipboard and sends nothing', (await page.getByTestId('timing-copied').innerText()) === 'Copied.' && pasted.startsWith('Week 1 · ') && pasted.includes('Hook') && writes.length === 0, writes.join(' | '));
+await page.getByTestId('timing-card').screenshot({ path: `${OUT}/14-timing-parts.png` });
+await page.getByTestId('timing-parts').locator('summary').click();
 for (let i = 0; i < lesson.teach.length; i++) await page.getByTestId('panel-next').click();
 await page.waitForTimeout(300);
 check('Next then goes from the last Teach slide straight to Decision 1', (await step(page)) === 'd1:present', String(await step(page)));

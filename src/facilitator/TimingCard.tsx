@@ -3,7 +3,8 @@
 // this tab only: nothing about timing or skipping is sent to the server or recorded).
 import { useLessonClock } from '../lesson/clock';
 import { useLesson } from '../lesson/store';
-import { paceOf, planCore, planTotal, remainingOptional, SECTIONS, stepSegment, timingPlan, type PlanSegment } from '../../shared/lessons';
+import { useState } from 'react';
+import { mmss, paceOf, planCore, planTotal, remainingOptional, SECTIONS, stepSegment, timingNotes, timingPlan, type PlanSegment } from '../../shared/lessons';
 import type { Lesson } from '../../shared/schema';
 
 const NONE: Record<string, number> = {};
@@ -11,10 +12,7 @@ const NONE: Record<string, number> = {};
 /** Offer the skip once the lesson runs this far behind its plan. */
 export const BEHIND_OFFER_MS = 60_000;
 
-export const clockText = (ms: number) => {
-  const s = Math.round(Math.abs(ms) / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
+export const clockText = mmss;
 
 export function TimingCard({ lesson }: { lesson: Lesson }) {
   const clock = useLessonClock();
@@ -24,6 +22,7 @@ export function TimingCard({ lesson }: { lesson: Lesson }) {
   const skipped = useLesson((s) => s.skipped);
   const skipOptional = useLesson((s) => s.skipOptional);
   const unskip = useLesson((s) => s.unskip);
+  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
 
   const plan = timingPlan(lesson);
   const current = stepSegment(step);
@@ -85,6 +84,48 @@ export function TimingCard({ lesson }: { lesson: Lesson }) {
           <p className="mt-1 text-xs text-ink-faint">Only changes this lesson's running order in this window; nothing is recorded.</p>
         </div>
       )}
+      <details className="mt-2" data-testid="timing-parts">
+        <summary className="focus-ring cursor-pointer rounded text-xs font-semibold text-[#b4bdd0] hover:text-ink">Each part, and notes to copy</summary>
+        <table className="mt-1 w-full text-xs tabular-nums">
+          <tbody>
+            {plan.map((p, i) => {
+              const used = spent[p.segment] ?? 0;
+              const over = used - p.minutes * 60_000;
+              return (
+                <tr key={p.segment} className={i === currentIndex ? 'text-ink' : ''} data-testid={`timing-part-${p.segment.toLowerCase().replace(/\s+/g, '-')}`}>
+                  <td className="py-0.5">{p.segment}{p.optional ? <span className="text-ink-faint"> (optional)</span> : null}</td>
+                  <td className="py-0.5 text-right">{p.minutes} min</td>
+                  <td className="w-14 py-0.5 text-right">{isSkipped(p) ? <span className="text-ink-faint">skipped</span> : used ? clockText(used) : ''}</td>
+                  <td className={`w-14 py-0.5 text-right ${over >= 15_000 ? 'text-[#ffb27a]' : 'text-ink-faint'}`}>
+                    {used && !isSkipped(p) && (over >= 15_000 || (over <= -15_000 && i < currentIndex)) ? `${over > 0 ? '+' : '−'}${clockText(over)}` : ''}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-black/30 p-2 text-[11px] leading-snug text-ink-soft select-all" data-testid="timing-notes">
+          {timingNotes(lesson, spent, skipped)}
+        </pre>
+        <button
+          type="button"
+          className="focus-ring mt-1 rounded-lg border border-white/15 px-3 py-1.5 text-xs font-semibold text-ink hover:bg-white/5"
+          data-testid="timing-copy"
+          onClick={() => {
+            if (!navigator.clipboard) return setCopied('no');
+            navigator.clipboard.writeText(timingNotes(lesson, spent, skipped)).then(
+              () => setCopied('yes'),
+              () => setCopied('no'),
+            );
+          }}
+        >
+          Copy timing
+        </button>
+        <span className="ml-2 text-xs text-ink-faint" role="status" data-testid="timing-copied">
+          {copied === 'yes' ? 'Copied.' : copied === 'no' ? 'Copy blocked here: select the notes above and copy them.' : ''}
+        </span>
+        <p className="mt-1 text-xs text-ink-faint">Only the lesson and its times; no team. Kept in this window, nothing is sent.</p>
+      </details>
       {skipped.length > 0 && (
         <p className="mt-2 text-xs text-ink-faint" data-testid="skipped-note">
           Skipped: {plan.filter(isSkipped).map((p) => p.segment).join(', ')} ·{' '}

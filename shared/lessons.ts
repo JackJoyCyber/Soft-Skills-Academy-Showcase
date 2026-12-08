@@ -125,6 +125,40 @@ export function paceOf(plan: PlanSegment[], spent: Record<string, number>, curre
   return { elapsed, behind };
 }
 
+/** Minutes and seconds, "3:05", of a duration in ms (sign dropped). */
+export const mmss = (ms: number) => {
+  const s = Math.round(Math.abs(ms) / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/**
+ * Plain-text timing notes for one run of a lesson, part by part against the plan, for the facilitator to
+ * copy and keep (or paste into a chat when tuning the lesson). Only the lesson and the times: no team.
+ */
+export function timingNotes(lesson: Lesson, spent: Record<string, number>, skipped: readonly string[] = []): string {
+  const plan = timingPlan(lesson);
+  const used = Object.values(spent).reduce((n, v) => n + v, 0);
+  const planned = planTotal(plan) * 60_000;
+  const diff = used - planned;
+  const isSkipped = (p: PlanSegment) => p.steps.length > 0 && p.steps.every((s) => skipped.includes(s));
+  // Under the plan only means something once every part has been reached.
+  const finished = plan.every((p) => isSkipped(p) || spent[p.segment]);
+  const note = Math.abs(diff) < 15_000 ? '' : diff > 0 ? ` (${mmss(diff)} over)` : finished ? ` (${mmss(diff)} under)` : ' (lesson not finished)';
+  const lines = [`Week ${lesson.week} · ${lesson.title} · timing`, `Total: ${mmss(used)} used of ${planTotal(plan)} min planned${note}`];
+  const width = Math.max(...plan.map((p) => p.segment.length));
+  for (const p of plan) {
+    const head = `${p.segment.padEnd(width)}  ${String(p.minutes).padStart(2)} min${p.optional ? ' (optional)' : ''}`;
+    const t = spent[p.segment];
+    if (isSkipped(p)) lines.push(`${head}  skipped`);
+    else if (!t) lines.push(`${head}  not reached`);
+    else {
+      const d = t - p.minutes * 60_000;
+      lines.push(`${head}  ${mmss(t)}${Math.abs(d) < 15_000 ? '' : ` (${d > 0 ? '+' : '−'}${mmss(d)})`}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 // ---------------------------------------------------------------------------
 // Tokens: [Name], [Team], [they]/[They], [them]/[Them], [their]/[Their]
 // ---------------------------------------------------------------------------

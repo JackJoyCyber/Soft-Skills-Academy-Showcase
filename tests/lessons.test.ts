@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTENT } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
-import { MAX_CHOICE_SPREAD, STAGE_LIMITS, checkLesson, fillTokens, lessonSteps, normalizeStep, paceOf, planCore, planTotal, proposeLesson, remainingOptional, scenarioText, stepSegment, strongestChoice, timingPlan } from '../shared/lessons.js';
+import { MAX_CHOICE_SPREAD, STAGE_LIMITS, checkLesson, fillTokens, lessonSteps, normalizeStep, paceOf, planCore, planTotal, proposeLesson, remainingOptional, scenarioText, stepSegment, strongestChoice, timingNotes, timingPlan } from '../shared/lessons.js';
 import type { Lesson } from '../shared/schema.js';
 
 const week1 = LESSONS.find((l) => l.week === 1)!;
@@ -137,6 +137,26 @@ describe('lesson timing', () => {
     const spent = Object.fromEntries(plan.filter((p) => !p.optional && p.section !== 'Practice' && p.segment !== 'Wrap').map((p) => [p.segment, p.minutes * 60_000]));
     const saved = plan.filter((p) => p.optional).reduce((n, p) => n + p.minutes, 0);
     expect(paceOf(plan, spent, 'Decision 1').behind).toBe(-saved * 60_000);
+  });
+  it('writes copyable timing notes part by part, with no team in them', () => {
+    const plan = timingPlan(week1);
+    const optional = plan.filter((p) => p.optional);
+    const min = 60_000;
+    const spent = { Hook: 3 * min + 5_000, 'Teach 1': 2 * min, 'Decision 1': 3 * min };
+    const notes = timingNotes(week1, spent, optional.flatMap((p) => p.steps));
+    const lines = notes.split('\n');
+    expect(lines[0]).toBe(`Week 1 · ${week1.title} · timing`);
+    expect(lines[1]).toBe(`Total: 8:05 used of ${planTotal(plan)} min planned (lesson not finished)`);
+    const all = Object.fromEntries(plan.map((p) => [p.segment, p.minutes * 60_000 - (p.segment === 'Wrap' ? 2 * min : 0)]));
+    expect(timingNotes(week1, all).split('\n')[1]).toBe(`Total: ${planTotal(plan) - 2}:00 used of ${planTotal(plan)} min planned (2:00 under)`);
+    expect(timingNotes(week1, { ...all, Hook: 5 * min }).split('\n')[1]).toMatch(/\(1:00 over\)$/);
+    expect(lines).toHaveLength(2 + plan.length);
+    expect(lines.find((l) => l.startsWith('Hook'))).toMatch(/2 min\s+3:05 \(\+1:05\)$/);
+    expect(lines.find((l) => l.startsWith('Teach 1'))).toMatch(/2 min\s+2:00$/);
+    expect(lines.find((l) => l.startsWith('Decision 1'))).toMatch(/4 min\s+3:00 \(−1:00\)$/);
+    expect(lines.find((l) => l.startsWith('Wrap'))).toMatch(/not reached$/);
+    for (const p of optional) expect(lines.find((l) => l.startsWith(p.segment))).toMatch(/\(optional\)\s+skipped$/);
+    expect(notes).not.toMatch(/Team|Avery|Harbor/);
   });
 });
 
