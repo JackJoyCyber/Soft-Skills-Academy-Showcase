@@ -305,18 +305,17 @@ await presenterContext.close();
 await closeAdmin(page);
 
 // ---------- End the session, sign out, forgotten passphrase ----------
-// Finish and approve the Week 1 lesson started above (through the API), so there is a past lesson to
-// correct later on.
+// Finish the Week 1 lesson started above (through the API), so there is a past lesson to correct
+// later on. Completing it adds its growth at once (no approval step).
 const finished = await page.evaluate(async () => {
   const headers = { 'Content-Type': 'application/json' };
   const attemptId = (await (await fetch('/api/teams/1/lesson')).json()).attempt.id as string;
   for (const [k, c] of [['d2', 'D'], ['d3', 'C']])
     await fetch(`/api/attempts/${attemptId}/decisions`, { method: 'POST', headers, body: JSON.stringify({ id: crypto.randomUUID(), decisionKey: k, choiceKey: c }) });
   const done = await fetch(`/api/attempts/${attemptId}/complete`, { method: 'POST', headers, body: '{}' });
-  const approved = await fetch(`/api/attempts/${attemptId}/approve`, { method: 'POST', headers, body: '{}' });
-  return done.ok && approved.ok;
+  return done.ok && !!(await done.json()).attempt?.approvedAt;
 });
-check('the Week 1 lesson is finished and approved', finished);
+check('the Week 1 lesson is finished and its growth recorded', finished);
 const beforeReset = (await state()).teams.find((t) => t.id === 1)!.progress!.xp;
 await page.getByTestId('panel-exit-lesson').click().catch(() => undefined);
 await holdTestId(page, 'end-session');
@@ -361,7 +360,7 @@ check('holding opens Team Harbor’s record for corrections only', opened.sessio
 const lessonRefused = await page.evaluate(async () => (await fetch('/api/teams/1/attempts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: crypto.randomUUID(), week: 2, replay: false }) })).status);
 check('no lesson starts while the record is open for corrections', lessonRefused === 409);
 const xpBeforeLesson = opened.teams.find((t) => t.id === 1)!.progress!.xp;
-const approvedRow = page.locator('[data-testid="history-attempt"][data-status="Approved"]').first();
+const approvedRow = page.locator('[data-testid="history-attempt"][data-status="Completed"]').first();
 await approvedRow.getByTestId('correct-lesson').click();
 await approvedRow.getByTestId('correction-form').waitFor();
 await approvedRow.locator('[data-testid$="-xp"]').fill('-5');

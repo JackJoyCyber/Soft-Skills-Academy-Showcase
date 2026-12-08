@@ -249,6 +249,8 @@ export interface ResultsTeam {
 }
 export interface CohortResults {
   format: 'ssa-results';
+  /** Set by teamOnly (shared/results.ts) for one team's own report and table; never sent by the server. */
+  team?: string;
   generatedAt: string;
   contentVersion: string;
   firstSessionAt: string | null;

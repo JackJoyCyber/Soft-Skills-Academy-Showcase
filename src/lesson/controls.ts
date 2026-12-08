@@ -20,7 +20,6 @@ export function lessonStatus() {
     canExplore: phase === 'feedback' && !!decisionKey && s.progress.revealed.includes(decisionKey),
     canComplete: s.progress.step === 'takeaway' && (s.attempt?.status === 'completed' || (active && allLocked)),
     canUndo: !!s.lastLock && Date.now() - s.lastLock.at <= 5000,
-    canApprove: s.progress.step === 'summary' && s.attempt?.status === 'completed' && !s.attempt.approvedAt,
   };
 }
 
@@ -28,7 +27,7 @@ let holdTimer: ReturnType<typeof setTimeout> | null = null;
 
 function allowed(action: HoldAction) {
   const st = lessonStatus();
-  return action === 'lock' ? st.canLock : action === 'reveal' ? st.canReveal : action === 'approve' ? st.canApprove : st.canComplete;
+  return action === 'lock' ? st.canLock : action === 'reveal' ? st.canReveal : st.canComplete;
 }
 
 export function startHold(action: HoldAction) {
@@ -54,14 +53,13 @@ export function runAction(action: HoldAction) {
   const s = useLesson.getState();
   if (action === 'lock') s.lockIn();
   else if (action === 'reveal') s.reveal();
-  else if (action === 'approve') s.approve(null, null); // as proposed; a bonus or adjustment is set in the panel
   else s.complete();
 }
 
 const HOLD_KEYS: Record<string, () => HoldAction | null> = {
   Enter: () => {
     const step = useLesson.getState().progress.step;
-    return lessonStatus().phase === 'present' ? 'lock' : step === 'takeaway' ? 'complete' : step === 'summary' ? 'approve' : null;
+    return lessonStatus().phase === 'present' ? 'lock' : step === 'takeaway' ? 'complete' : null;
   },
   r: () => 'reveal',
 };

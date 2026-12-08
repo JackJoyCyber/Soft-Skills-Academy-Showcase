@@ -78,7 +78,7 @@ describe('presenter sign-in', () => {
     expect((await login(PRESENTER)).status).toBe(401);
   });
 
-  it('runs a session and a lesson, approves as proposed, but no bonus, voids, teams, data or corrections', async () => {
+  it('runs a session and a lesson (its growth counts), but no bonus, voids, teams, data or corrections', async () => {
     const pres = await presenterCookie();
     expect((await call('GET', '/api/state', undefined, pres)).status).toBe(200);
     expect((await call('POST', '/api/session/start', { id: uuid(), teamId: 1 }, pres)).status).toBe(200);
@@ -86,9 +86,10 @@ describe('presenter sign-in', () => {
     const attemptId = (begin.body as TeamLessonState).attempt!.id;
     for (const [k, c] of [['d1', 'B'], ['d2', 'D'], ['d3', 'C']]) expect((await call('POST', `/api/attempts/${attemptId}/decisions`, { id: uuid(), decisionKey: k, choiceKey: c }, pres)).status).toBe(200);
     expect((await call('POST', `/api/attempts/${attemptId}/complete`, {}, pres)).status).toBe(200);
-    const bonus = { bonus: { xp: 5, traits: {}, reason: 'Great debate' } };
-    expect((await call('POST', `/api/attempts/${attemptId}/approve`, bonus, pres)).body).toMatchObject({ error: 'facilitator_only' });
-    expect((await call('POST', `/api/attempts/${attemptId}/approve`, {}, pres)).status).toBe(200);
+    expect(((await call('GET', '/api/teams/1', undefined, pres)).body as { team: TeamCard }).team.progress).toMatchObject({ xp: 110, lessonsApproved: 1 });
+    const bonus = { id: uuid(), xp: 5, traits: {}, reason: 'Great debate' };
+    expect((await call('POST', `/api/attempts/${attemptId}/bonus`, bonus, pres)).body).toMatchObject({ error: 'facilitator_only' });
+    expect((await call('POST', `/api/attempts/${attemptId}/approve`, { bonus }, pres)).status).toBe(200); // an older page's queued approval: nothing to add
     expect((await call('GET', '/api/teams/1/history', undefined, pres)).status).toBe(200);
     const d1 = ((await call('GET', '/api/teams/1/history', undefined, pres)).body as TeamHistory).attempts[0].decisions[0];
     const refused: [string, string, unknown][] = [
@@ -148,13 +149,12 @@ describe('corrections to past lessons, in a session opened for corrections', () 
   const team = async (id = 1) => ((await call('GET', `/api/teams/${id}`, undefined, fac)).body as { team: TeamCard }).team.progress!;
   const history = async (id = 1) => (await call('GET', `/api/teams/${id}/history`, undefined, fac)).body as TeamHistory;
 
-  /** Week 1 played in a training session: strongest moves B, D, C. Leaves the lesson waiting (approve = false). */
-  async function playWeek1(approve = true) {
+  /** Week 1 played in a training session: strongest moves B, D, C. Leaves it unfinished when finish = false. */
+  async function playWeek1(finish = true) {
     await call('POST', '/api/session/start', { id: uuid(), teamId: 1 }, fac);
     const attemptId = ((await call('POST', '/api/teams/1/attempts', { id: uuid(), week: 1, replay: false }, fac)).body as TeamLessonState).attempt!.id;
     for (const [k, c] of [['d1', 'B'], ['d2', 'D'], ['d3', 'C']]) await call('POST', `/api/attempts/${attemptId}/decisions`, { id: uuid(), decisionKey: k, choiceKey: c }, fac);
-    await call('POST', `/api/attempts/${attemptId}/complete`, {}, fac);
-    if (approve) expect((await call('POST', `/api/attempts/${attemptId}/approve`, {}, fac)).status).toBe(200);
+    if (finish) expect((await call('POST', `/api/attempts/${attemptId}/complete`, {}, fac)).status).toBe(200);
     await call('POST', '/api/session/end', {}, fac);
     return attemptId;
   }
@@ -168,7 +168,7 @@ describe('corrections to past lessons, in a session opened for corrections', () 
     expect((await call('GET', '/api/state', undefined, fac)).body).toMatchObject({ session: { purpose: 'corrections' } });
     expect((await call('POST', '/api/teams/1/attempts', { id: uuid(), week: 2, replay: false }, fac)).body).toMatchObject({ error: 'corrections_session' });
     expect((await call('GET', '/api/teams/2/history', undefined, fac)).status).toBe(403); // separation holds
-    // A decision of the approved lesson can be voided here.
+    // A decision of the completed lesson can be voided here.
     const d2 = (await history()).attempts[0].decisions[1];
     expect((await call('POST', `/api/decisions/${d2.id}/void`, { reason: 'Picked by mistake, agreed with the team' }, fac)).status).toBe(200);
     const correction = { id: uuid(), xp: 10, traits: { empathy: 1 }, reason: 'Credit for the follow-up role-play', attemptId };
@@ -181,7 +181,7 @@ describe('corrections to past lessons, in a session opened for corrections', () 
     expect(t1.lessons[0].xp).toBe((await team()).xp - 10); // the lesson's own XP leaves the correction out
   });
 
-  it('links a correction to an approved lesson of the same team; shows it under that lesson', async () => {
+  it('links a correction to a completed lesson of the same team; shows it under that lesson', async () => {
     const attemptId = await playWeek1();
     const before = (await team()).xp;
     await call('POST', '/api/session/start', { id: uuid(), teamId: 1, purpose: 'corrections' }, fac);
@@ -199,7 +199,7 @@ describe('corrections to past lessons, in a session opened for corrections', () 
     expect((await call('POST', '/api/teams/2/corrections', { ...body, id: uuid() }, fac)).body).toMatchObject({ error: 'no_attempt' });
   });
 
-  it('refuses a correction to a lesson still waiting for approval', async () => {
+  it('refuses a correction to a lesson that is not finished', async () => {
     const attemptId = await playWeek1(false);
     await call('POST', '/api/session/start', { id: uuid(), teamId: 1, purpose: 'corrections' }, fac);
     expect((await call('POST', '/api/teams/1/corrections', { id: uuid(), xp: 5, traits: {}, reason: 'Too early for this', attemptId }, fac)).body).toMatchObject({ error: 'not_approved' });

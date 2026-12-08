@@ -8,9 +8,9 @@ import { getPool, query, tx, type Db } from './db.js';
 import { requireAuth } from './auth.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
-import { lessonFor, liveDecisions, lockAttempt, pendingRecoverySteps, requireSessionTeam, teamLessonState, uuid } from './lessons.js';
+import { lessonFor, lockAttempt, recordGrowth, requireSessionTeam, teamLessonState, uuid } from './lessons.js';
 import { CONTENT } from '../shared/generated/content.js';
-import { REASON_MAX, REASON_MIN, approvalEntries, checkAward, developmentFrom, isCorrection, isEmptyAward, type Award } from '../shared/progression.js';
+import { REASON_MAX, REASON_MIN, checkAward, developmentFrom, isCorrection, isEmptyAward, type Award } from '../shared/progression.js';
 import { approvedOutcomes } from './teams.js';
 import type { HistoryAttempt, HistoryDecision, HistoryEvent, TeamHistory } from '../shared/types.js';
 
@@ -26,37 +26,62 @@ const awardSchema = z.object({
 // ---------------------------------------------------------------------------
 const approveSchema = z.object({ bonus: awardSchema.nullable().optional(), adjustment: awardSchema.nullable().optional() });
 
+/**
+ * Approve: kept for writes queued by an older page (completing a lesson now records its growth).
+ * A bonus or adjustment sent with it is still applied if the growth was not yet recorded.
+ */
 export async function approveAttempt(req: ApiRequest, attemptId: string): Promise<ApiResult> {
   if (!uuid.safeParse(attemptId).success) throw new HttpError(404, 'no_attempt', 'Lesson not found.');
   const parsed = approveSchema.safeParse(req.body ?? {});
   if (!parsed.success) throw new HttpError(400, 'invalid', 'The approval could not be read.');
   return tx(async (c) => {
     const { attempt, lesson } = await lockAttempt(c, attemptId, { active: false });
-    if (attempt.status !== 'completed') throw new HttpError(409, 'not_completed', 'Complete the lesson before approving it.');
-    if (attempt.approvedAt) return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried request
+    if (attempt.status !== 'completed') throw new HttpError(409, 'not_completed', 'Complete the lesson first.');
+    if (attempt.approvedAt) return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // already recorded
     const p = CONTENT.progression;
     const bonus = isEmptyAward(parsed.data.bonus) ? null : (parsed.data.bonus as Award);
     const adjustment = isEmptyAward(parsed.data.adjustment) ? null : (parsed.data.adjustment as Award);
     if ((bonus || adjustment) && (await requireAuth(req)).role !== 'facilitator') {
-      throw new HttpError(403, 'facilitator_only', 'Only the facilitator can add a bonus or an adjustment. Approve as proposed, or leave it for the facilitator.');
+      throw new HttpError(403, 'facilitator_only', 'Only the facilitator can add a bonus or an adjustment.');
     }
     if (adjustment && attempt.kind === 'replay') throw new HttpError(400, 'invalid', 'A replay earns nothing to adjust; use a replay bonus instead.');
     for (const [kind, award] of [['bonus', bonus], ['adjustment', adjustment]] as const) {
       const problem = award && checkAward(p, kind, award);
       if (problem) throw new HttpError(400, 'invalid', problem);
     }
-    const decisions = await liveDecisions(c, attemptId);
-    const recovered = await pendingRecoverySteps(c, attempt, decisions);
-    const entries = approvalEntries(p, lesson, attempt.kind, decisions, bonus, adjustment, recovered);
-    for (const e of entries) {
-      await query(
-        c,
-        `insert into progression_events (id, team_id, attempt_id, kind, xp, traits, ability, reason, decision_id)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [randomUUID(), attempt.teamId, attemptId, e.kind, e.xp, JSON.stringify(e.traits), e.ability, e.reason, e.decisionId],
-      );
-    }
-    await query(c, 'update attempts set approved_at = now(), updated_at = now() where id = $1', [attemptId]);
+    await recordGrowth(c, attempt, lesson, bonus, adjustment);
+    return { status: 200, body: await teamLessonState(c, attempt.teamId) };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Discussion bonus (facilitator only): added after a lesson is completed, once per lesson, with a
+// private reason. The client's write id becomes the ledger row's id, so a retry adds it once.
+// ---------------------------------------------------------------------------
+const bonusSchema = awardSchema.extend({ id: uuid });
+
+export async function addBonus(req: ApiRequest, attemptId: string): Promise<ApiResult> {
+  if (!uuid.safeParse(attemptId).success) throw new HttpError(404, 'no_attempt', 'Lesson not found.');
+  const parsed = bonusSchema.safeParse(req.body ?? {});
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'The bonus could not be read.');
+  const { id, ...award } = parsed.data;
+  return tx(async (c) => {
+    const { attempt, lesson } = await lockAttempt(c, attemptId, { active: false });
+    const again = await query(c, 'select 1 from progression_events where id = $1', [id]);
+    if (again.length) return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried request
+    if (attempt.status !== 'completed') throw new HttpError(409, 'not_completed', 'Complete the lesson first.');
+    await recordGrowth(c, attempt, lesson);
+    const existing = await query(c, `select 1 from progression_events where attempt_id = $1 and kind = 'bonus'`, [attemptId]);
+    if (existing.length) throw new HttpError(409, 'bonus_exists', 'This lesson already has a discussion bonus. Use a correction to change it.');
+    const problem = checkAward(CONTENT.progression, 'bonus', award);
+    if (problem) throw new HttpError(400, 'invalid', problem);
+    if (isEmptyAward(award)) throw new HttpError(400, 'invalid', 'Add some XP or trait points for the bonus.');
+    await query(
+      c,
+      `insert into progression_events (id, team_id, attempt_id, kind, xp, traits, ability, reason, decision_id)
+       values ($1, $2, $3, 'bonus', $4, $5, null, $6, null)`,
+      [id, attempt.teamId, attemptId, award.xp, JSON.stringify(award.traits), award.reason.trim()],
+    );
     return { status: 200, body: await teamLessonState(c, attempt.teamId) };
   });
 }
@@ -169,7 +194,7 @@ export async function addCorrection(req: ApiRequest, teamRaw: string): Promise<A
       // at approval, with an adjustment).
       const rows = await query<{ team_id: number; approved_at: Date | null }>(c, 'select team_id, approved_at from attempts where id = $1', [attemptId]);
       if (!rows.length || Number(rows[0].team_id) !== teamId) throw new HttpError(404, 'no_attempt', 'Lesson not found.');
-      if (!rows[0].approved_at) throw new HttpError(409, 'not_approved', 'This lesson is waiting for approval: correct it there, with an adjustment.');
+      if (!rows[0].approved_at) throw new HttpError(409, 'not_approved', 'This lesson is not finished yet: correct it once it is completed.');
     }
     await query(
       c,
@@ -191,7 +216,7 @@ export async function abandonAttempt(req: ApiRequest, attemptId: string): Promis
   return tx(async (c) => {
     const { attempt } = await lockAttempt(c, attemptId, { active: false });
     if (attempt.status === 'abandoned') return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried
-    if (attempt.approvedAt) throw new HttpError(409, 'already_approved', 'An approved lesson stays in the record; void a decision or add an adjustment instead.');
+    if (attempt.approvedAt) throw new HttpError(409, 'already_approved', 'A completed lesson stays in the record; void a decision or correct the lesson instead.');
     await query(c, `update attempts set status = 'abandoned', abandon_reason = $2, updated_at = now() where id = $1`, [attemptId, parsed.data.reason]);
     return { status: 200, body: await teamLessonState(c, attempt.teamId) };
   });

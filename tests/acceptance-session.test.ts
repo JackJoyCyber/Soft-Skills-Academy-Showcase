@@ -38,10 +38,10 @@ function noTeamB(r: ApiResult) {
 beforeAll(async () => {
   await resetDb();
   cookie = await setupAndSignIn();
-  // Team B: an approved Week 1 with a bonus, a void after approval, an unlock, a note, and an open Week 2.
+  // Team B: a completed Week 1 with a bonus, a void after completion, an unlock, a note, and an open Week 2.
   await call('POST', '/api/session/start', { id: uuid(), teamId: B }, cookie);
   bAttempt = await play(B, 1, ['B', 'D', 'C']);
-  await call('POST', `/api/attempts/${bAttempt}/approve`, { bonus: { xp: 15, traits: { judgment: 2 }, reason: `${SECRET} bonus` } }, cookie);
+  await call('POST', `/api/attempts/${bAttempt}/bonus`, { id: uuid(), xp: 15, traits: { judgment: 2 }, reason: `${SECRET} bonus` }, cookie);
   const h = (await call('GET', `/api/teams/${B}/history`, undefined, cookie)).body as TeamHistory;
   bDecision = h.attempts[0].decisions[1].id;
   await call('POST', `/api/decisions/${bDecision}/void`, { reason: `${SECRET} void` }, cookie);
@@ -112,6 +112,7 @@ describe('session-team separation with Team A in session and Team B holding prog
       ['POST', `${b(bOpenAttempt)}/complete`, {}],
       ['POST', `${b(bOpenAttempt)}/abandon`, { reason: 'Not allowed' }],
       ['POST', `${b(bAttempt)}/approve`, {}],
+      ['POST', `${b(bAttempt)}/bonus`, { id: uuid(), xp: 5, traits: {}, reason: 'Not allowed' }],
       ['POST', `/api/decisions/${bDecision}/void`, { reason: 'Not allowed' }],
       ['POST', `/api/decisions/${bDecision}/undo`, {}],
     ] as const) {

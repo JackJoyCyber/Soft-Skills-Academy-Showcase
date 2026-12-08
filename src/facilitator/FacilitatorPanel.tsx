@@ -57,7 +57,7 @@ export function FacilitatorPanel() {
           </li>
           <li>
             Lesson: <Kbd>1</Kbd>–<Kbd>4</Kbd> select · hold <Kbd>Enter</Kbd> lock in · <Kbd>U</Kbd> undo · hold <Kbd>R</Kbd> reveal · <Kbd>E</Kbd> explore · <Kbd>T</Kbd> timer ·{' '}
-            <Kbd>→</Kbd>/<Kbd>N</Kbd> next · <Kbd>←</Kbd>/<Kbd>B</Kbd> back · hold <Kbd>Enter</Kbd> on the takeaway to complete, on the summary to approve as proposed
+            <Kbd>→</Kbd>/<Kbd>N</Kbd> next · <Kbd>←</Kbd>/<Kbd>B</Kbd> back · hold <Kbd>Enter</Kbd> on the Wrap to complete (the growth counts at once)
           </li>
           <li>
             <Kbd>F</Kbd> full screen · <Kbd>H</Kbd> hide or show presentation controls
@@ -257,11 +257,6 @@ function RunningSession({ team, startedAt }: { team: TeamCard; startedAt: string
       <p className="mt-3 text-sm text-ink-soft" data-testid="session-purpose">
         {corrections ? 'Open for corrections only (Admin → History & corrections). No lesson runs in it. ' : ''}Other teams' progress stays closed until this session ends.
       </p>
-      {team.progress && team.progress.awaitingApproval.length > 0 && (
-        <p className="mt-3 rounded-xl border border-[#ffd27a]/40 bg-[#ffd27a]/10 p-3 text-sm text-ink" data-testid="approval-reminder">
-          Reminder: Week {team.progress.awaitingApproval.join(', ')} is waiting for approval. Open it from the office to approve, or abandon it with a reason.
-        </p>
-      )}
       <HoldButton
         label="End session"
         onConfirm={() => void end()}

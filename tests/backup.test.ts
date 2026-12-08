@@ -29,14 +29,14 @@ async function play(teamId: number, week: number, picks: string[], replay = fals
   return id;
 }
 
-/** Two teams with approvals, a bonus, an adjustment, a void after approval, an abandon, an unlock and a note. */
+/** Two teams with completed lessons, a bonus, a correction, a void after completion, an abandon, an unlock and a note. */
 async function richData() {
   await call('PUT', '/api/teams/2/identity', { teamName: 'Team Peak', characterName: 'Theo', pronouns: { subject: 'he', object: 'him', possessive: 'his' }, paletteKey: 'mustard' }, cookie);
   await start(1);
   const a1 = await play(1, 1, ['B', 'A', 'C']);
-  await call('POST', `/api/attempts/${a1}/approve`, { bonus: { xp: 10, traits: { empathy: 1 }, reason: 'Great discussion' } }, cookie);
+  expect((await call('POST', `/api/attempts/${a1}/bonus`, { id: uuid(), xp: 10, traits: { empathy: 1 }, reason: 'Great discussion' }, cookie)).status).toBe(200);
   const a2 = await play(1, 2, ['C', 'A', 'D']);
-  await call('POST', `/api/attempts/${a2}/approve`, { adjustment: { xp: -5, traits: {}, reason: 'Hint given on D2' } }, cookie);
+  expect((await call('POST', '/api/teams/1/corrections', { id: uuid(), xp: -5, traits: {}, reason: 'Hint given on D2', attemptId: a2 }, cookie)).status).toBe(200);
   const d = (await history(1)).attempts.find((x) => x.id === a2)!.decisions[2];
   expect((await call('POST', `/api/decisions/${d.id}/void`, { reason: 'Team asked to redo D3' }, cookie)).status).toBe(200);
   await end();

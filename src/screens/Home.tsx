@@ -99,7 +99,7 @@ export function TeamDetails({ team, sessionRunning }: { team: TeamCard; sessionR
           </div>
           {p.awaitingApproval.length > 0 && (
             <div className="mt-2 text-[20px] text-[#ffd27a]" data-testid="awaiting-approval-note">
-              Week {p.awaitingApproval.join(', ')} growth waiting for approval
+              Week {p.awaitingApproval.join(', ')} growth is added when this team's next session starts
             </div>
           )}
 

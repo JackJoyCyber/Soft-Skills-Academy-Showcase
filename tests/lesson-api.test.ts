@@ -60,13 +60,13 @@ describe('lesson attempts', () => {
     await lock(id, 'd3', 'C');
     const done = await call('POST', `/api/attempts/${id}/complete`, {}, cookie);
     expect(done.status).toBe(200);
-    expect(done.body).toMatchObject({ attempt: { status: 'completed', approvedAt: null }, proposal: { xp: 80 } }); // B, A, C: only the two strongest moves earn
+    expect(done.body).toMatchObject({ attempt: { status: 'completed', approvedAt: expect.any(String) }, proposal: { xp: 80 } }); // B, A, C: only the two strongest moves earn
     expect((await call('POST', `/api/attempts/${id}/complete`, {}, cookie)).status).toBe(200); // idempotent
 
-    // Pending approval: completion counts as a lesson, but no XP is awarded until approval (Day 4).
+    // Completing records the growth at once (no approval step since 2026-12-08), only once.
     const team = (await call('GET', '/api/teams/1', undefined, cookie)).body as { team: { progress: { xp: number; lessonsCompleted: number } } };
-    expect(team.team.progress).toMatchObject({ xp: 0, lessonsCompleted: 1 });
-    expect((await begin(1, 1)).body).toMatchObject({ error: 'approval_pending' }); // approve before starting another
+    expect(team.team.progress).toMatchObject({ xp: 80, lessonsCompleted: 1 });
+    expect((await begin(1, 1)).body).toMatchObject({ error: 'already_completed' }); // week 1 is done; replay it as practice instead
     const snap = await sql<{ scenario_snapshot: string; choice_snapshot: string }>(`select scenario_snapshot, choice_snapshot from decisions where decision_key = 'd2'`);
     expect(snap[0].scenario_snapshot).toMatch(/^9:40\. Marcus hands over a call/);
     expect(snap[0].scenario_snapshot).not.toContain('emailed again');

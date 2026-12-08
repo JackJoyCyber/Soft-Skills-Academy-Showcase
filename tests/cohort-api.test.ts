@@ -4,7 +4,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { call, resetDb, setupAndSignIn, sql, uuid } from './helpers.js';
 import { closePool } from '../server/db.js';
-import { csvCell, resultsToCsv, resultsToHtml } from '../shared/results.js';
+import { csvCell, resultsFileName, resultsToCsv, resultsToHtml, teamOnly } from '../shared/results.js';
 import type { AppState, BackupStatus, CohortResults, TeamLessonState } from '../shared/types.js';
 
 afterAll(closePool);
@@ -27,14 +27,16 @@ async function play(week: number, picks: string[], teamId = 1) {
   return id;
 }
 
-/** Team 1 plays and gets Week 1 approved with a bonus; team 2 completes Week 1 but waits for approval. */
+/** Team 1 completes Week 1 and gets a bonus; team 2's Week 1 was completed by the code before 2026-12-08 (growth not yet added). */
 async function playGroup() {
   await start(1);
   const a = await play(1, ['B', 'A', 'C']);
-  expect((await call('POST', `/api/attempts/${a}/approve`, { bonus: { xp: 5, traits: {}, reason: 'Great debate about the queue' } }, cookie)).status).toBe(200);
+  expect((await call('POST', `/api/attempts/${a}/bonus`, { id: uuid(), xp: 5, traits: {}, reason: 'Great debate about the queue' }, cookie)).status).toBe(200);
   await end();
   await start(2);
-  await play(1, ['A', 'D', 'B'], 2);
+  const b = state(await call('POST', '/api/teams/2/attempts', { id: uuid(), week: 1 }, cookie)).attempt!.id;
+  for (const [i, k] of ['A', 'D', 'B'].entries()) await call('POST', `/api/attempts/${b}/decisions`, { id: uuid(), decisionKey: `d${i + 1}`, choiceKey: k }, cookie);
+  await sql(`update attempts set status = 'completed', completed_at = now() where id = $1`, [b]);
   await end();
 }
 
@@ -65,12 +67,34 @@ describe('finishing a group of teams', () => {
     expect(html).toContain('<h1>Soft Skills Academy: final results</h1>');
     expect(html).toContain('The Saturday Scramble');
     expect(html).toContain('Great debate about the queue');
-    expect(html).toContain('waiting for approval');
+    expect(html).toContain("growth added at the team's next session");
     expect(html).toContain('<td class="n"><span class="muted">pending</span></td>'); // team 2's XP is not shown as 0
     expect(html).not.toMatch(/<script/i);
     const csv = resultsToCsv(r).split('\r\n');
     expect(csv[0]).toMatch(/^Team,Character,Status,Level,XP,Stage,/);
     expect(csv[1]).toMatch(/^Team Harbor,Avery,Active,1,85,New Hire,1,1,1,Timekeeper,2,3,/);
+  });
+
+  it("gives one team its own report and table (Admin → Data → Results by team)", async () => {
+    await playGroup();
+    const r = await results();
+    const one = teamOnly(r, 1);
+    expect(one).toMatchObject({ team: 'Team Harbor', sessions: 1 });
+    expect(one.teams.map((t) => t.id)).toEqual([1]);
+    expect(resultsFileName(one, 'html')).toMatch(/^ssa-results-team-harbor-\d{4}-\d{2}-\d{2}\.html$/);
+    expect(resultsFileName(r, 'csv')).toMatch(/^ssa-results-\d{4}-\d{2}-\d{2}\.csv$/); // the whole group's name is unchanged
+    const html = resultsToHtml(one);
+    expect(html).toContain('<h1>Soft Skills Academy: results for Team Harbor</h1>');
+    expect(html).toContain('Great debate about the queue');
+    expect(html).not.toContain('Team Summit');
+    expect(html).not.toContain('By lesson');
+    const csv = resultsToCsv(one).trim().split('\r\n');
+    expect(csv).toHaveLength(2);
+    expect(csv[1]).toMatch(/^Team Harbor,/);
+    expect(() => teamOnly(r, 99)).toThrow();
+    // Results include every team, so they stay closed during a session, like the export.
+    await start(1);
+    expect((await call('GET', '/api/results', undefined, cookie)).status).toBe(409);
   });
 
   it('escapes team names in the report and the table', async () => {

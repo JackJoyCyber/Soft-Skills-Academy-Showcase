@@ -1,6 +1,6 @@
-// Facilitator Mode, on the lesson summary: approve the proposed growth as it is, or with a
-// discussion bonus (0–15 XP, up to 2 trait points) and/or an adjustment (±30 XP, ±3 per trait).
-// Both need a reason, which stays in the history and is never shown on stage.
+// Facilitator Mode, on the lesson summary: the growth that completing the lesson recorded, and
+// (facilitator only) a discussion or replay bonus (0–15 XP, up to 2 trait points) with a private
+// reason, once per lesson. Mistakes are fixed afterwards with Void or Correct this lesson.
 import { useState } from 'react';
 import { HoldButton } from '../components/HoldButton';
 import { CONTENT } from '../lib/content';
@@ -8,7 +8,7 @@ import { useLesson } from '../lesson/store';
 import { useIsFacilitator } from '../store';
 import { proposeLesson, type Picks } from '../../shared/lessons';
 import { TRAITS } from '../../shared/constants';
-import { addTraits, checkAward, isEmptyAward, type Award, type AwardKind, type TraitMap } from '../../shared/progression';
+import { checkAward, isEmptyAward, type Award, type AwardKind, type TraitMap } from '../../shared/progression';
 import type { ChoiceKey } from '../../shared/schema';
 
 export const blankAward = (): Award => ({ xp: 0, traits: {}, reason: '' });
@@ -20,92 +20,83 @@ const traitText = (t: TraitMap) =>
     .map(([k, v]) => `${k} ${signed(v as number)}`)
     .join(', ') || 'no trait points';
 
-export function ApprovalForm() {
-  const { lesson, attempt, decisions, awards, recoveryXp: pendingRecoveryXp } = useLesson();
+export function GrowthNote() {
+  const { lesson, attempt, decisions, awards, recoveryXp: storedRecoveryXp } = useLesson();
   const isFacilitator = useIsFacilitator();
   const [bonusOn, setBonusOn] = useState(false);
-  const [adjustOn, setAdjustOn] = useState(false);
   const [bonus, setBonus] = useState<Award>(blankAward);
-  const [adjustment, setAdjustment] = useState<Award>(blankAward);
+  const [saving, setSaving] = useState(false);
   if (!lesson || !attempt || attempt.status !== 'completed') return null;
   const replay = attempt.kind === 'replay';
   const p = CONTENT.progression;
   const picks: Picks = Object.fromEntries(decisions.map((d) => [d.decisionKey, d.choiceKey as ChoiceKey]));
   const proposal = proposeLesson(p, lesson, picks);
-  const recoveryXp = replay ? 0 : pendingRecoveryXp;
-
-  if (attempt.approvedAt) {
-    return (
-      <div className="rounded-xl border border-[#3fd39a]/40 bg-[#3fd39a]/10 p-3 text-sm text-ink-soft" data-testid="approved-note">
-        <b className="text-ink">Approved.</b> {replay ? 'Practice recorded in the history.' : `${proposal.xp} XP from the lesson is now in the team's totals.`}
-        {awards.map((a) => (
-          <div key={a.kind} className="mt-1">
-            {a.kind === 'bonus' ? 'Bonus' : 'Adjustment'}: {signed(a.xp)} XP, {traitText(a.traits)}. <i>“{a.reason}”</i>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  const b = bonusOn && !isEmptyAward(bonus) ? bonus : null;
-  const a = !replay && adjustOn && !isEmptyAward(adjustment) ? adjustment : null;
-  const problem = (bonusOn && checkAward(p, 'bonus', bonus)) || (!replay && adjustOn && checkAward(p, 'adjustment', adjustment)) || null;
-  const baseXp = replay ? 0 : proposal.xp + recoveryXp;
-  const total = baseXp + (b?.xp ?? 0) + (a?.xp ?? 0);
-  const traits = addTraits(addTraits(replay ? {} : proposal.traits, b?.traits ?? {}), a?.traits ?? {});
+  const recoveryXp = replay ? 0 : storedRecoveryXp;
+  const hasBonus = awards.some((a) => a.kind === 'bonus');
+  const problem = bonusOn ? checkAward(p, 'bonus', bonus) || (isEmptyAward(bonus) ? 'Add some XP or trait points for the bonus.' : null) : null;
 
   return (
-    <div className="space-y-3" data-testid="approval-form">
-      <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm text-ink-soft">
+    <div className="space-y-3" data-testid="growth-note">
+      <div className="rounded-xl border border-[#3fd39a]/40 bg-[#3fd39a]/10 p-3 text-sm text-ink-soft" data-testid="approved-note">
         {replay ? (
           <>
-            <b className="text-ink">Replay (practice).</b> Nothing is awarded again: no decision XP, completion bonus, focus traits or ability. You may add a replay bonus.
+            <b className="text-ink">Practice recorded.</b> A replay adds nothing again: no decision XP, completion bonus, focus traits or ability.
           </>
         ) : (
           <>
-            <b className="text-ink">Proposed:</b> {proposal.xp + recoveryXp} XP ({proposal.decisions.map((d) => d.xp).join(' + ')} + {proposal.completionXp} completion{recoveryXp ? ` + ${recoveryXp} back on pace` : ''}), {traitText(proposal.traits)}, ability {proposal.ability}. Only strongest moves earn XP and trait points.
+            <b className="text-ink">Added to the team's totals:</b> {proposal.xp + recoveryXp} XP ({proposal.decisions.map((d) => d.xp).join(' + ')} + {proposal.completionXp} completion
+            {recoveryXp ? ` + ${recoveryXp} back on pace` : ''}), {traitText(proposal.traits)}, ability {proposal.ability}. Only strongest moves earn XP and trait points.
           </>
         )}
+        {awards.map((a) => (
+          <div key={a.kind} className="mt-1" data-testid={`award-${a.kind}`}>
+            {a.kind === 'bonus' ? (replay ? 'Replay bonus' : 'Discussion bonus') : 'Adjustment'}: {signed(a.xp)} XP, {traitText(a.traits)}. <i>“{a.reason}”</i>
+          </div>
+        ))}
       </div>
 
       {!isFacilitator && (
         <p className="text-xs text-ink-faint" data-testid="presenter-approval-note">
-          Signed in as presenter: approve as proposed, or leave it for the facilitator to add a bonus or an adjustment.
+          Signed in as presenter. The facilitator can add a bonus or fix a decision later, in Admin → History &amp; corrections.
         </p>
+      )}
+      {isFacilitator && !hasBonus && (
+        <>
+          <Toggle on={bonusOn} onChange={setBonusOn} testId="toggle-bonus">
+            {replay ? 'Add a replay bonus' : 'Add a discussion bonus'}
+          </Toggle>
+          {bonusOn && <AwardEditor kind="bonus" value={bonus} onChange={setBonus} />}
+          {bonusOn && problem && (
+            <p className="text-sm text-[#ffb4aa]" role="alert" data-testid="bonus-problem">
+              {problem}
+            </p>
+          )}
+          {bonusOn && (
+            <HoldButton
+              label="Add the bonus"
+              onConfirm={async () => {
+                if (problem || saving) return;
+                setSaving(true);
+                try {
+                  await useLesson.getState().addBonus(bonus);
+                  setBonusOn(false);
+                  setBonus(blankAward());
+                } catch {
+                  /* the error shows in the panel */
+                } finally {
+                  setSaving(false);
+                }
+              }}
+              className={`w-full rounded-xl bg-[#ffd27a] px-3 py-2.5 text-sm font-semibold text-[#1a1404] ${problem || saving ? 'pointer-events-none opacity-40' : ''}`}
+            >
+              Hold to add the bonus
+            </HoldButton>
+          )}
+        </>
       )}
       {isFacilitator && (
-      <Toggle on={bonusOn} onChange={setBonusOn} testId="toggle-bonus">
-        {replay ? 'Add a replay bonus' : 'Add a discussion bonus'}
-      </Toggle>
+        <p className="text-xs text-ink-faint">To fix a decision or the totals later: Admin → History &amp; corrections (Void… or Correct this lesson…).</p>
       )}
-      {isFacilitator && bonusOn && <AwardEditor kind="bonus" value={bonus} onChange={setBonus} />}
-      {isFacilitator && !replay && (
-        <Toggle on={adjustOn} onChange={setAdjustOn} testId="toggle-adjustment">
-          Adjust (correction)
-        </Toggle>
-      )}
-      {isFacilitator && !replay && adjustOn && <AwardEditor kind="adjustment" value={adjustment} onChange={setAdjustment} />}
-
-      <div className="text-sm">
-        <div className="text-ink-soft">To approve</div>
-        <div className="font-bold text-ink" data-testid="approve-total">
-          {signed(total)} XP · {traitText(traits)}
-        </div>
-      </div>
-      {problem && (
-        <p className="text-sm text-[#ffb4aa]" role="alert" data-testid="approval-problem">
-          {problem}
-        </p>
-      )}
-      <HoldButton
-        label="Approve"
-        onConfirm={() => {
-          if (!problem) useLesson.getState().approve(b, a);
-        }}
-        className={`w-full rounded-xl bg-[#ffd27a] px-3 py-2.5 text-sm font-semibold text-[#1a1404] ${problem ? 'pointer-events-none opacity-40' : ''}`}
-      >
-        {b || a ? 'Hold to approve with changes' : 'Hold to approve as proposed'}
-      </HoldButton>
     </div>
   );
 }

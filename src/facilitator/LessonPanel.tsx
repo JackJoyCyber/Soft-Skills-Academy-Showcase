@@ -12,7 +12,7 @@ import { choiceGrowth, findChoice, findDecision, lessonSteps, parseStep, stronge
 import { TimingCard } from './TimingCard';
 import { CONTENT } from '../lib/content';
 import type { Choice, Decision, Lesson } from '../../shared/schema';
-import { ApprovalForm } from './ApprovalForm';
+import { GrowthNote } from './ApprovalForm';
 import { ReasonDialog } from './ReasonDialog';
 
 const STEP_NAME: Record<string, string> = { intro: 'Hook: title and objectives', hook: 'Hook: scene and question', model: 'Model: what good sounds like', takeaway: 'Wrap: takeaway and commitment', summary: 'Summary' };
@@ -112,7 +112,7 @@ export function LessonPanel() {
             {attempt.status === 'completed' ? 'Completed: show summary' : 'Hold to complete the lesson'}
           </HoldButton>
         )}
-        {progress.step === 'summary' && <ApprovalForm />}
+        {progress.step === 'summary' && <GrowthNote />}
         {isFacilitator && (st.phase === 'feedback' || st.phase === 'debrief') && st.locked && !st.canUndo && attempt.status === 'active' && (
           <button type="button" className="focus-ring w-full rounded-lg px-2 py-1 text-left text-xs text-ink-faint hover:bg-white/10 hover:text-ink" onClick={() => setDialog('void')} data-testid="panel-void">
             Void this decision (with a reason) so it can be locked in again…
@@ -140,7 +140,7 @@ export function LessonPanel() {
           {attempt.kind === 'replay' && ' · replay (practice)'}
         </span>
         <span className="flex gap-1">
-          {isFacilitator && !attempt.approvedAt && (
+          {isFacilitator && attempt.status === 'active' && (
             <button type="button" className="focus-ring rounded-lg px-2 py-1 hover:bg-white/10 hover:text-ink" onClick={() => setDialog('abandon')} data-testid="panel-abandon">
               Abandon…
             </button>
@@ -284,8 +284,8 @@ function Notes({ lesson, step }: { lesson: Lesson; step: string }) {
   }
   if (step === 'summary') {
     return (
-      <Note title="Approving">
-        Nothing counts toward the team's totals until you approve. Approve as proposed (also from the stage: hold Enter), or add a discussion bonus or a correction, each with a reason. Reasons stay here and in the history; the stage only shows amounts.
+      <Note title="Growth">
+        Completing the lesson added its growth to the team's totals. You may add a discussion bonus here, with a reason. Reasons stay here and in the history; the stage only shows amounts. To fix a decision later, use Void… or Correct this lesson… in Admin → History &amp; corrections.
       </Note>
     );
   }

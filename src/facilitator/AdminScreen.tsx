@@ -1,6 +1,7 @@
 // Facilitator Mode → Admin: everything that is not running today's session, in one place, with tabs.
 // Teams (identities, looks, add/remove/bring back, start over), History and corrections (any team's
-// record; corrections to past lessons in a session opened for corrections), Data and finishing a group,
+// record; corrections to past lessons in a session opened for corrections), Data and finishing a group
+// (with each team's results on screen and its own report and table),
 // and Sign-in. Presenters never see it (the server refuses the admin routes anyway). It covers the stage
 // in this window only: an open audience window keeps showing the stage.
 import { useEffect, useState } from 'react';
@@ -14,6 +15,7 @@ import { DataPanel, useExportPrompt } from './DataPanel';
 import { HistoryPanel } from './HistoryPanel';
 import { IdentityEditor } from './FacilitatorPanel';
 import { SignInPanel } from './SignInPanel';
+import { TeamResults } from './TeamResults';
 import { TeamsPanel } from './TeamsPanel';
 
 export type AdminTab = 'teams' | 'history' | 'data' | 'signin';
@@ -80,8 +82,9 @@ export function AdminScreen() {
         )}
         {tab === 'history' && <HistoryTab />}
         {tab === 'data' && (
-          <div className="max-w-[720px]">
+          <div className="grid max-w-[1500px] grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,640px)_minmax(0,1fr)]">
             <DataPanel />
+            <TeamResults />
           </div>
         )}
         {tab === 'signin' && (
@@ -180,7 +183,7 @@ function HistoryTab() {
         {session && open && session.purpose === 'corrections' && (
           <>
             <p className="text-ink" data-testid="corrections-open">
-              <b>{team.teamName}'s record is open for corrections.</b> Use <i>Void…</i> on a decision, <i>Correct this lesson…</i> on an approved lesson, or{' '}
+              <b>{team.teamName}'s record is open for corrections.</b> Use <i>Void…</i> on a decision, <i>Correct this lesson…</i> on a completed lesson, or{' '}
               <i>Add a correction…</i> below. Every change needs a reason and is kept in the history.
             </p>
             <HoldButton

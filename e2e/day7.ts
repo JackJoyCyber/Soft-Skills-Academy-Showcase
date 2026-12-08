@@ -113,6 +113,29 @@ await reportPage.emulateMedia({ media: 'print' });
 await reportPage.pdf?.({ path: `${OUT}/02-results-report.pdf`, format: 'A4' }).catch(() => undefined);
 await reportPage.close();
 
+// ---------- Results by team: picker, on-screen results, the team's own downloads ----------
+const picker = page.getByTestId('results-team-picker');
+await picker.waitFor();
+check('the Data tab lists every team, removed ones too, in a team picker', (await page.getByTestId('results-team').count()) === before.teams.length + before.archivedTeams.length);
+await page.getByTestId('results-team-picker').getByRole('radio', { name: 'Team Harbor', exact: true }).click();
+const detail = page.getByTestId('team-results-detail');
+await detail.waitFor();
+const harborSummary = await page.getByTestId('team-results-summary').innerText();
+check('picking a team shows its level, XP and stage on screen', harborSummary.includes(`Level ${harbor.progress!.level}`) && harborSummary.includes(`${harbor.progress!.xp} XP`) && harborSummary.includes(harbor.progress!.stageName), harborSummary);
+check('…its abilities and each lesson with its decisions against the strongest move', (await page.getByTestId('team-results-abilities').innerText()).includes('Timekeeper') && (await page.getByTestId('team-results-lessons').innerText()).includes('The Saturday Scramble') && (await page.getByTestId('team-results-lessons').innerText()).includes('Strongest'));
+check('the results on screen are read-only (no void or correction controls)', (await detail.locator('button').count()) === 0 && (await detail.locator('input, textarea').count()) === 0);
+await page.getByTestId('team-results').screenshot({ path: `${OUT}/02b-results-by-team.png` });
+const teamReport = await downloadBy('team-results-html');
+check('the team report downloads with the team in its name and only that team inside', /^ssa-results-team-harbor-\d{4}-\d{2}-\d{2}\.html$/.test(teamReport.name) && teamReport.text.includes('<h1>Soft Skills Academy: results for Team Harbor</h1>') && !before.teams.filter((t) => t.id !== 1).some((t) => teamReport.text.includes(`>${t.teamName}<`)), teamReport.name);
+const teamCsv = await downloadBy('team-results-csv');
+const teamCsvLines = teamCsv.text.split('\r\n').filter(Boolean);
+check('the team table has the header and one row for that team', teamCsvLines.length === 2 && teamCsvLines[1].startsWith('Team Harbor,'), `${teamCsvLines.length} lines`);
+const other = before.teams.find((t) => t.id !== 1)!;
+await page.getByTestId('results-team-picker').getByRole('radio', { name: other.teamName, exact: true }).click();
+await page.locator(`[data-testid="team-results-detail"][data-team="${other.id}"]`).waitFor();
+check('picking another team switches the results on screen', (await page.getByTestId('team-results-name').innerText()).includes(other.teamName));
+await axeScan(page, 'Data tab with results by team');
+
 // ---------- Start one team over ----------
 await openAdmin(page, 'teams');
 await page.getByTestId('team-row-1').click();

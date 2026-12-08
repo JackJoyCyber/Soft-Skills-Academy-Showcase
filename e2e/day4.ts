@@ -1,10 +1,10 @@
-// Browser walkthrough of the Day 4 build: the approval reminder, approving Week 1 with a discussion
-// bonus (reason kept private), level, ability and team card, the history table, voiding an
-// approved decision, Week 2 played with a mid-lesson void and approved from the stage (new stage:
-// Developing), a replay as practice with only a replay bonus, abandoning a lesson, opening a week
-// early, and session separation for the history. Every summary is scanned for private reasons.
-// Needs a running server and the database left by day1.ts, day2.ts and day3.ts (Team Harbor has
-// completed Week 1, not yet approved; no session running).
+// Browser walkthrough of the Day 4 build (no approval step since 2026-12-08): Week 1 counted at once,
+// level, ability and team card, the history table, voiding a decision of a completed lesson, Week 2
+// played with a mid-lesson void and completed (new stage: Developing), a discussion bonus added after
+// completing (reason kept private), a replay as practice with only a replay bonus, abandoning a lesson,
+// opening a week early, and session separation for the history. Every summary is scanned for private
+// reasons. Needs a running server and the database left by day1.ts, day2.ts and day3.ts (Team Harbor
+// has completed Week 1; no session running).
 // Usage: npx tsx e2e/day4.ts [baseUrl] [screenshotDir]   (CHROME_PATH overrides the Chrome location)
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
@@ -143,64 +143,26 @@ if (await page.getByTestId('running-session').count()) await endSession();
 const week2 = ((await api('GET', '/api/lessons/2')).body as { lesson: Lesson }).lesson;
 check('Week 2 is served and published', week2.title === 'The Rainy Saturday' && week2.status === 'published');
 const before = await teamCard(1);
-check('Week 1 waits for approval and nothing counts yet', before.progress!.xp === 0 && before.progress!.awaitingApproval.join() === '1', JSON.stringify(before.progress));
+check('Week 1 counted as soon as day3 completed it: nothing waits for approval', before.progress!.xp === 110 && before.progress!.awaitingApproval.length === 0 && before.progress!.abilities.join() === 'Timekeeper', JSON.stringify(before.progress));
 
-// ---------- The reminder and the office ----------
+// ---------- No approval step: the next week is open at once ----------
 await startSession('Team Harbor');
-check('starting the session reminds the facilitator about the unapproved lesson', (await page.getByTestId('approval-reminder').innerText()).includes('Week 1 is waiting for approval'));
-check('the team card shows the growth waiting for approval', (await page.getByTestId('awaiting-approval-note').innerText()).includes('Week 1'));
+check('starting the session shows no approval reminder', (await page.getByTestId('approval-reminder').count()) === 0 && (await page.getByTestId('awaiting-approval-note').count()) === 0);
 await openWeek(2);
-check('no office emblem while the ability is still waiting for approval', (await page.getByTestId('office-emblems').getAttribute('data-count')) === '0');
-check('Week 2 waits until Week 1 is approved', (await page.getByTestId('awaiting-approval').count()) === 1 && (await page.getByTestId('start-lesson').count()) === 0);
-await openWeek(1);
-await page.getByTestId('resume-lesson').click();
-await page.getByTestId('lesson-summary').waitFor();
-check('the Week 1 summary opens, waiting for approval', (await page.getByTestId('approval-chip').innerText()).includes('Waiting'));
-
-// ---------- Approve Week 1 with a discussion bonus ----------
-const BONUS_REASON = 'Excellent debate about status posts in D1';
-await page.getByTestId('toggle-bonus').check();
-await page.getByTestId('bonus-xp').fill('10');
-await page.getByTestId('bonus-empathy-plus').click();
-await page.getByTestId('bonus-empathy-plus').click();
-await page.getByTestId('bonus-empathy-plus').click(); // capped at 2
-check('a bonus without a reason cannot be approved', (await page.getByTestId('approval-problem').innerText()).includes('needs a reason'));
-check('the bonus is capped at 2 trait points', (await page.getByTestId('bonus-empathy').innerText()) === '2');
-await page.getByTestId('bonus-xp').fill('20');
-check('the bonus is capped at 15 XP', (await page.getByTestId('approval-problem').innerText()).includes('0 to 15 XP'));
-await page.getByTestId('bonus-xp').fill('10');
-await page.getByTestId('bonus-reason').fill(BONUS_REASON);
-const proposedXp = Number((await page.getByTestId('proposed-xp').innerText()).replace(/[^0-9]/g, ''));
-check('the panel shows the total to approve, bonus included', (await page.getByTestId('approve-total').innerText()).startsWith(`+${proposedXp + 10} XP`), await page.getByTestId('approve-total').innerText());
-await page.getByTestId('lesson-panel').screenshot({ path: `${OUT}/01-approval-form.png` });
-await holdOn(/^Hold to approve.*\(press and hold\)$/);
-await page.getByTestId('approved-note').waitFor();
-await wait(1200);
-const afterW1 = await teamCard(1);
-check('approval adds the proposal and the bonus to the totals', afterW1.progress!.xp === proposedXp + 10, `${afterW1.progress!.xp} vs ${proposedXp + 10}`);
-check('the stage shows Approved, the bonus amount and the new level', (await page.getByTestId('approval-chip').innerText()).includes('Approved') && (await page.getByTestId('bonus-row').innerText()).includes('+10 XP') && (await page.getByTestId('summary-level').innerText()).includes(`Level ${afterW1.progress!.level}`));
-check('the Timekeeper ability is earned', afterW1.progress!.abilities.join() === 'Timekeeper' && (await page.getByTestId('summary-ability').innerText()) === 'Timekeeper');
-check('a level up is announced when the level rises', afterW1.progress!.level === 1 || (await page.getByTestId('level-up').count()) === 1);
-await scanStage('Week 1 summary', [BONUS_REASON]);
-await presentation();
-await press('h');
-await wait(400);
-await page.screenshot({ path: `${OUT}/02-week1-approved.png` });
-await press('h');
-await facilitator();
-
+check('the Week 1 emblem already stands in the office', (await page.getByTestId('office-emblems').getAttribute('data-count')) === '1');
+check('Week 2 can start straight away', (await page.getByTestId('hotspot-2').getAttribute('data-status')) === 'next' && (await page.getByTestId('start-lesson').count()) === 1 && (await page.getByTestId('awaiting-approval').count()) === 0);
+const afterW1 = before;
 // ---------- Team card and history ----------
 await page.getByTestId('nav-home').click();
 await page.getByTestId('team-details').waitFor();
 await wait(600);
 check('the team card shows the level and the earned ability', (await page.getByTestId('team-details').innerText()).includes(`Level ${afterW1.progress!.level}`) && (await page.getByTestId('ability-slots').innerText()).includes('Timekeeper'));
-check('the reminder is gone after approval', (await page.getByTestId('approval-reminder').count()) === 0);
 await page.getByTestId('history-toggle').click();
 await page.getByTestId('history-attempt').first().waitFor();
 const histText = await page.getByTestId('history-panel').innerText();
-check('history shows the approved lesson, its ledger and the bonus reason', histText.includes('Approved') && histText.includes('Completion') && histText.includes(BONUS_REASON) && histText.includes('Ability: Timekeeper'));
+check('history shows the completed lesson and its ledger', histText.includes('Completed') && !histText.includes('Approved') && histText.includes('Completion') && histText.includes('Ability: Timekeeper'));
 
-// Void an approved decision: an offsetting entry, the original kept.
+// Void a decision of a completed lesson: an offsetting entry, the original kept.
 const VOID_REASON = 'Team asked to reconsider decision 3';
 const w1Decisions = (await history(1)).attempts[0].decisions;
 const d3Index = w1Decisions.findIndex((d) => d.decisionKey === 'd3' && !d.voided);
@@ -216,7 +178,7 @@ const lostRecovery = w1Events
   .filter((e) => e.kind === 'void' && e.reason?.startsWith('Recovery recalculated after a void'))
   .reduce((n, e) => n + (w1Events.find((x) => x.id === e.refEventId && x.kind === 'recovery')?.xp ?? 0), 0);
 check(
-  'voiding an approved decision removes what it earned, and the step it no longer wins back',
+  'voiding a decision of a completed lesson removes what it earned, and the step it no longer wins back',
   lostRecovery === 30 && afterVoid.progress!.xp === afterW1.progress!.xp - d3.xp - lostRecovery,
   `${afterW1.progress!.xp} → ${afterVoid.progress!.xp} (recovery −${lostRecovery})`,
 );
@@ -225,9 +187,9 @@ check('the history table marks the voided decision', (await page.getByTestId('hi
 await page.getByTestId('history-panel').screenshot({ path: `${OUT}/03-history.png` });
 await page.getByTestId('history-toggle').click();
 
-// ---------- Week 2, with a mid-lesson void, approved from the stage ----------
+// ---------- Week 2, with a mid-lesson void; completing it adds the growth at once ----------
 await openWeek(2);
-check('Week 2 is up next once Week 1 is approved', (await page.getByTestId('hotspot-2').getAttribute('data-status')) === 'next');
+check('Week 2 is up next', (await page.getByTestId('hotspot-2').getAttribute('data-status')) === 'next');
 await page.getByTestId('start-lesson').click();
 await page.getByTestId('lesson').waitFor();
 check('Week 2 starts on its title screen', (await step()) === 'intro' && (await stageText()).includes('The Rainy Saturday'));
@@ -245,28 +207,57 @@ check('Decision 2 shows the variant for a good first reply', (await step()) === 
 await playDecision(1); // A, strongest
 await playDecision(4); // D, strongest
 check('the lesson reaches the Wrap', (await step()) === 'takeaway');
-await holdKey('Enter'); // complete
-await page.getByTestId('lesson-summary').waitFor();
-await wait(800);
-check('the stage offers Approve on the summary', (await page.getByTestId('approval-chip').innerText()).includes('Waiting'));
 const beforeW2 = await teamCard(1);
-await holdKey('Enter'); // approve as proposed, from the stage
+await holdKey('Enter'); // complete
 await page.locator('[data-testid="lesson-summary"][data-approved="true"]').waitFor();
 await wait(1500);
+check('the stage says the growth was added, with no approval step', (await page.getByTestId('approval-chip').innerText()).includes('Added to progress'));
 const afterW2 = await teamCard(1);
 check(
-  'approving from the stage adds 110 XP for three strongest moves, plus 30 for the step the streak wins back',
+  'completing adds 110 XP for three strongest moves, plus 30 for the step the streak wins back',
   afterW2.progress!.xp === beforeW2.progress!.xp + 110 + 30,
   `${beforeW2.progress!.xp} → ${afterW2.progress!.xp}`,
 );
-check('two approved lessons reach the Developing stage with both abilities', afterW2.progress!.stage === 2 && afterW2.progress!.stageName === 'Developing' && afterW2.progress!.abilities.join() === 'Timekeeper,Connector');
+check('two completed lessons reach the Developing stage with both abilities', afterW2.progress!.stage === 2 && afterW2.progress!.stageName === 'Developing' && afterW2.progress!.abilities.join() === 'Timekeeper,Connector');
 check('the stage announces the new stage', (await page.getByTestId('level-up').innerText()).includes('Developing'));
-const h2 = await history(1);
-check('the mid-lesson void is kept in the history with its reason', h2.attempts[0].decisions.some((d) => d.voided?.reason === 'Locked B by mistake; the team chose C'));
+check('the Connector ability shows on the summary', (await page.getByTestId('summary-ability').innerText()) === 'Connector');
 await press('h');
 await wait(400);
-await page.screenshot({ path: `${OUT}/04-week2-approved-new-stage.png` });
+await page.screenshot({ path: `${OUT}/04-week2-new-stage.png` });
 await press('h');
+
+// ---------- A discussion bonus, added from Facilitator Mode after completing ----------
+await facilitator();
+const BONUS_REASON = 'Excellent debate about the public reply in D1';
+check('the panel says the growth was added and offers a bonus', (await page.getByTestId('approved-note').innerText()).includes("Added to the team's totals") && (await page.getByTestId('toggle-bonus').count()) === 1);
+await page.getByTestId('toggle-bonus').check();
+await page.getByTestId('bonus-xp').fill('10');
+await page.getByTestId('bonus-empathy-plus').click();
+await page.getByTestId('bonus-empathy-plus').click();
+await page.getByTestId('bonus-empathy-plus').click(); // capped at 2
+check('a bonus without a reason cannot be added', (await page.getByTestId('bonus-problem').innerText()).includes('needs a reason'));
+check('the bonus is capped at 2 trait points', (await page.getByTestId('bonus-empathy').innerText()) === '2');
+await page.getByTestId('bonus-xp').fill('20');
+check('the bonus is capped at 15 XP', (await page.getByTestId('bonus-problem').innerText()).includes('0 to 15 XP'));
+await page.getByTestId('bonus-xp').fill('10');
+await page.getByTestId('bonus-reason').fill(BONUS_REASON);
+await page.getByTestId('lesson-panel').screenshot({ path: `${OUT}/01-bonus-form.png` });
+await holdOn(/^Hold to add the bonus.*\(press and hold\)$/);
+await page.getByTestId('award-bonus').waitFor();
+await wait(1200);
+const afterBonus = await teamCard(1);
+check('the bonus is added to the totals once', afterBonus.progress!.xp === afterW2.progress!.xp + 10, `${afterW2.progress!.xp} → ${afterBonus.progress!.xp}`);
+check('only one bonus per lesson: the offer is gone', (await page.getByTestId('toggle-bonus').count()) === 0);
+check('the stage shows the bonus amount', (await page.getByTestId('bonus-row').innerText()).includes('+10 XP'));
+await scanStage('Week 2 summary', [BONUS_REASON]);
+await presentation();
+await press('h');
+await wait(400);
+await page.screenshot({ path: `${OUT}/02-week2-bonus.png` });
+await press('h');
+const h2 = await history(1);
+check('the mid-lesson void is kept in the history with its reason', h2.attempts[0].decisions.some((d) => d.voided?.reason === 'Locked B by mistake; the team chose C'));
+check('history keeps the bonus with its private reason', h2.attempts[0].events.some((e) => e.kind === 'bonus' && e.reason === BONUS_REASON && e.xp === 10));
 await press('n'); // back to the office
 await page.getByTestId('office').waitFor();
 await wait(800);
@@ -305,13 +296,13 @@ await holdKey('Enter');
 await page.getByTestId('lesson-summary').waitFor();
 check('the replay summary says practice and strikes through the decision XP', (await page.getByTestId('lesson-summary').getAttribute('data-replay')) === 'true' && (await stageText()).includes('Practice complete') && (await page.getByTestId('proposed-xp').innerText()).includes('+0 XP'));
 await facilitator();
-check('the approval form explains that a replay earns nothing again', (await page.getByTestId('approval-form').innerText()).includes('Nothing is awarded again') && (await page.getByTestId('toggle-adjustment').count()) === 0);
+check('the panel explains that a replay earns nothing again', (await page.getByTestId('approved-note').innerText()).includes('Practice recorded') && (await page.getByTestId('toggle-adjustment').count()) === 0);
 await page.getByTestId('toggle-bonus').check();
 await page.getByTestId('bonus-xp').fill('5');
 await page.getByTestId('bonus-reason').fill('Much clearer reasoning on the replay');
 const beforeReplay = await teamCard(1);
-await holdOn(/^Hold to approve.*\(press and hold\)$/);
-await page.getByTestId('approved-note').waitFor();
+await holdOn(/^Hold to add the bonus.*\(press and hold\)$/);
+await page.getByTestId('award-bonus').waitFor();
 await wait(1200);
 const afterReplay = await teamCard(1);
 check('the replay adds only its bonus: no decision XP, completion or ability again', afterReplay.progress!.xp === beforeReplay.progress!.xp + 5 && afterReplay.progress!.abilities.join() === 'Timekeeper,Connector' && afterReplay.progress!.lessonsCompleted === 2);
@@ -334,7 +325,7 @@ await page.getByTestId('panel-abandon').click();
 await fillReason('Ran out of time; restarting next week');
 await page.getByTestId('office').waitFor();
 await openWeek(1);
-check('a team with no approved lessons has no office emblems', (await page.getByTestId('office-emblems').getAttribute('data-count')) === '0');
+check('a team with no completed lessons has no office emblems', (await page.getByTestId('office-emblems').getAttribute('data-count')) === '0');
 check('an abandoned lesson awards nothing and the week opens again', (await page.getByTestId('start-lesson').count()) === 1 && (await teamCard(2)).progress!.xp === 0);
 const hs = await history(2);
 check('history keeps the abandoned lesson and its reason', hs.attempts[0].status === 'abandoned' && hs.attempts[0].abandonReason === 'Ran out of time; restarting next week');

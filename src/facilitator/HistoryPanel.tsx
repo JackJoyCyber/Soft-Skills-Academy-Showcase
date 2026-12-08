@@ -145,7 +145,7 @@ export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: Te
       {voiding && (
         <ReasonDialog
           title={`Void ${voiding.label}?`}
-          body="This decision stops counting. If the lesson was already approved, an offsetting entry removes what it earned; the original stays in the history."
+          body="This decision stops counting. If the lesson was already completed, an offsetting entry removes what it earned; the original stays in the history."
           confirmLabel="Void decision"
           placeholder="e.g. The team asked to redo this decision"
           onConfirm={async (reason) => {
@@ -176,7 +176,7 @@ function AttemptRow({
   const voided = new Set(a.events.filter((e) => e.kind === 'void').map((e) => e.refEventId));
   const counted = a.events.filter((e) => e.kind !== 'void' && !voided.has(e.id));
   const xp = counted.reduce((s, e) => s + e.xp, 0);
-  const status = a.status === 'abandoned' ? 'Abandoned' : a.status === 'active' ? 'In progress' : a.approvedAt ? 'Approved' : 'Waiting for approval';
+  const status = a.status === 'abandoned' ? 'Abandoned' : a.status === 'active' ? 'In progress' : a.approvedAt ? 'Completed' : 'Completed (added at the next session)';
   return (
     <div className="rounded-xl border border-white/10 p-3" data-testid="history-attempt" data-kind={a.kind} data-status={status}>
       <div className="flex items-baseline justify-between gap-2">
@@ -186,7 +186,7 @@ function AttemptRow({
         <span className={a.approvedAt ? 'text-[#3fd39a]' : a.status === 'abandoned' ? 'text-ink-faint' : 'text-[#ffd27a]'}>{status}</span>
       </div>
       <div className="text-xs text-ink-faint">
-        Started {date(a.startedAt)} · completed {date(a.completedAt)} · approved {date(a.approvedAt)}
+        Started {date(a.startedAt)} · completed {date(a.completedAt)}
       </div>
       {a.abandonReason && <div className="mt-1 text-xs">Reason: <i>{a.abandonReason}</i></div>}
       <table className="mt-2 w-full text-xs">

@@ -128,6 +128,7 @@ await page.getByTestId('running-session').waitFor();
 await wait(600);
 await openAdmin(page, 'data');
 check('during a session the Data panel has no export or restore', (await page.getByTestId('data-locked').count()) === 1 && (await page.getByTestId('download-export').count()) === 0);
+check('during a session the results by team stay closed too', (await page.getByTestId('team-results-locked').count()) === 1 && (await page.getByTestId('results-team-picker').count()) === 0);
 check('the export is refused by the server during a session (S3)', (await api(page, 'GET', '/api/export')).status === 409);
 await shotPanel(page, '01-data-during-session');
 await closeAdmin(page);

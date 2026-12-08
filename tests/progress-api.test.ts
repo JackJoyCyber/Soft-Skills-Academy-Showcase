@@ -1,4 +1,4 @@
-// Day 4: approval with bonus and adjustment, levels/stages/abilities, voids, abandon,
+// Day 4 (approval dropped 2026-12-08): growth at completion, discussion bonus, levels/stages/abilities, voids, abandon,
 // order override, replay without XP, and history, including session-team separation.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { call, resetDb, setupAndSignIn, sql, uuid } from './helpers.js';
@@ -14,6 +14,9 @@ const begin = (teamId = 1, week = 1, replay = false) => call('POST', `/api/teams
 const lock = (attemptId: string, decisionKey: string, choiceKey: string) => call('POST', `/api/attempts/${attemptId}/decisions`, { id: uuid(), decisionKey, choiceKey }, cookie);
 const complete = (attemptId: string) => call('POST', `/api/attempts/${attemptId}/complete`, {}, cookie);
 const approve = (attemptId: string, body: unknown = {}) => call('POST', `/api/attempts/${attemptId}/approve`, body, cookie);
+const bonus = (attemptId: string, award: unknown, id = uuid()) => call('POST', `/api/attempts/${attemptId}/bonus`, { id, ...(award as object) }, cookie);
+/** Marks a lesson completed the way the code before 2026-12-08 did: growth not yet recorded. */
+const completeWithoutGrowth = (attemptId: string) => sql(`update attempts set status = 'completed', completed_at = now(), progress = '{"step":"summary"}' where id = $1`, [attemptId]);
 const team = async (id = 1) => ((await call('GET', `/api/teams/${id}`, undefined, cookie)).body as { team: TeamCard }).team;
 const history = async (id = 1) => (await call('GET', `/api/teams/${id}/history`, undefined, cookie)).body as TeamHistory;
 const state = (r: { body?: unknown }) => r.body as TeamLessonState;
@@ -28,19 +31,20 @@ async function play(week: number, picks: [string, string, string], teamId = 1, r
   return id;
 }
 
-describe('approval and progression', () => {
+describe('growth and progression', () => {
   beforeEach(async () => {
     await resetDb();
     cookie = await setupAndSignIn();
   });
 
-  it('awards nothing until approval, then the proposal plus the ability (Revision 3 worked example)', async () => {
+  it('records the growth as soon as the lesson is completed (Revision 3 worked example)', async () => {
     await start(1);
-    const id = await play(1, ['B', 'A', 'C']);
-    expect((await team()).progress).toMatchObject({ xp: 0, abilities: [], awaitingApproval: [1], lessonsApproved: 0 });
-    const r = await approve(id);
+    const id = state(await begin()).attempt!.id;
+    for (const [k, c] of [['d1', 'B'], ['d2', 'A'], ['d3', 'C']]) await lock(id, k, c);
+    expect((await team()).progress).toMatchObject({ xp: 0, abilities: [], lessonsApproved: 0 }); // nothing before completing
+    const r = await complete(id);
     expect(r.status).toBe(200);
-    expect(state(r).attempt).toMatchObject({ id, approvedAt: expect.any(String) }); // summary still shown this session
+    expect(state(r).attempt).toMatchObject({ id, status: 'completed', approvedAt: expect.any(String) }); // summary still shown this session
     const p = (await team()).progress!;
     // B, A, C: strongest, almost there (no points), strongest; + 20 for completing.
     expect(p).toMatchObject({ xp: 80, level: 1, abilities: ['Timekeeper'], awaitingApproval: [], lessonsApproved: 1, stage: 1 });
@@ -48,56 +52,91 @@ describe('approval and progression', () => {
     // Hire, and the look stays a little messy until the team catches up
     expect(p).toMatchObject({ outcomes: ['hit', 'miss', 'hit'], steps: 2, par: 3, rough: true, mess: 1 });
     expect(p.traits).toMatchObject({ prioritization: 15, communication: 15, composure: 12, judgment: 11, empathy: 10 });
-    // A retried approval writes nothing twice.
+    // A retried completion, and an approval queued by an older page, write nothing twice.
+    expect((await complete(id)).status).toBe(200);
     expect((await approve(id)).status).toBe(200);
     expect((await team()).progress!.xp).toBe(80);
     const kinds = (await sql<{ kind: string }>('select kind from progression_events order by created_at, kind')).map((e) => e.kind).sort();
     expect(kinds).toEqual(['ability', 'completion', 'decision', 'decision', 'decision', 'focus']);
-  });
-
-  it('needs a completed lesson, and blocks the next lesson until the last one is approved', async () => {
-    await start(1);
-    const first = state(await begin()).attempt!.id;
-    expect((await approve(first)).body).toMatchObject({ error: 'not_completed' });
-    for (const [k, c] of [['d1', 'B'], ['d2', 'D'], ['d3', 'C']]) await lock(first, k, c);
-    await complete(first);
-    expect((await begin(1, 2)).body).toMatchObject({ error: 'approval_pending' });
-    await approve(first);
+    // The next lesson can start straight away.
     expect((await begin(1, 2)).status).toBe(200);
   });
 
-  it('checks the bonus and the adjustment, and records both with their reasons', async () => {
+  it('records a lesson completed by an older page (no growth yet) when the team next starts a session or a lesson', async () => {
     await start(1);
-    const id = await play(1, ['A', 'A', 'A']); // no strongest move: 0 + 0 + 0 + 20 for completing
+    const first = state(await begin()).attempt!.id;
+    for (const [k, c] of [['d1', 'B'], ['d2', 'D'], ['d3', 'C']]) await lock(first, k, c);
+    await completeWithoutGrowth(first);
+    expect((await team()).progress).toMatchObject({ xp: 0, awaitingApproval: [1] });
+    expect((await begin(1, 2)).status).toBe(200); // starting the next lesson records it first
+    expect((await team()).progress).toMatchObject({ xp: 110, awaitingApproval: [], lessonsApproved: 1 });
+    await end();
+    // The same when the next session starts.
+    await start(2);
+    const other = state(await begin(2)).attempt!.id;
+    for (const [k, c] of [['d1', 'A'], ['d2', 'A'], ['d3', 'A']]) await lock(other, k, c);
+    await completeWithoutGrowth(other);
+    await end();
+    expect((await team(2)).progress).toMatchObject({ xp: 0, awaitingApproval: [1] });
+    await start(2);
+    expect((await team(2)).progress).toMatchObject({ xp: 20, awaitingApproval: [], lessonsApproved: 1 });
+    expect((await call('POST', `/api/attempts/${other}/approve`, {}, cookie)).status).toBe(200); // nothing twice
+    expect((await team(2)).progress!.xp).toBe(20);
+  });
+
+  it('adds a discussion bonus once, within its limits, only from the facilitator, and a retry adds it once', async () => {
+    await start(1);
+    const notDone = state(await begin()).attempt!.id;
+    expect((await bonus(notDone, { xp: 5, traits: {}, reason: 'Great debate' })).body).toMatchObject({ error: 'not_completed' });
+    for (const [k, c] of [['d1', 'A'], ['d2', 'A'], ['d3', 'A']]) await lock(notDone, k, c); // no strongest move: 20 for completing
+    await complete(notDone);
+    const id = notDone;
+    const bad = [
+      { xp: 16, traits: {}, reason: 'Great debate' },
+      { xp: 5, traits: { empathy: 2, judgment: 1 }, reason: 'Great debate' },
+      { xp: 5, traits: {}, reason: '' },
+      { xp: 0, traits: { empathy: -1 }, reason: 'Great debate' },
+      { xp: 0, traits: {}, reason: 'Nothing at all' },
+    ];
+    for (const body of bad) expect((await bonus(id, body)).status, JSON.stringify(body)).toBe(400);
+    expect((await team()).progress!.xp).toBe(20);
+    const write = uuid();
+    const award = { xp: 15, traits: { empathy: 1, judgment: 1 }, reason: 'Strong reasoning in the D2 discussion' };
+    const r = await bonus(id, award, write);
+    expect(r.status).toBe(200);
+    expect(state(r).awards).toEqual([{ kind: 'bonus', ...award }]);
+    expect((await bonus(id, award, write)).status).toBe(200); // the same write again: added once
+    expect((await bonus(id, { xp: 5, traits: {}, reason: 'Another one' })).body).toMatchObject({ error: 'bonus_exists' });
+    expect((await team()).progress).toMatchObject({ xp: 20 + 15, rough: true, steps: 0, par: 3 });
+    expect((await team()).progress!.traits).toMatchObject({ empathy: 11, judgment: 11 });
+  });
+
+  it('still checks a bonus and an adjustment sent with an approval queued by an older page', async () => {
+    await start(1);
+    const id = state(await begin()).attempt!.id;
+    for (const [k, c] of [['d1', 'A'], ['d2', 'A'], ['d3', 'A']]) await lock(id, k, c);
+    await completeWithoutGrowth(id);
     const bad = [
       { bonus: { xp: 16, traits: {}, reason: 'Great debate' } },
-      { bonus: { xp: 5, traits: { empathy: 2, judgment: 1 }, reason: 'Great debate' } },
-      { bonus: { xp: 5, traits: {}, reason: '' } },
-      { bonus: { xp: 0, traits: { empathy: -1 }, reason: 'Great debate' } },
       { adjustment: { xp: -31, traits: {}, reason: 'Correction' } },
       { adjustment: { xp: 0, traits: { judgment: 4 }, reason: 'Correction' } },
       { adjustment: { xp: 0, traits: { charisma: 1 }, reason: 'Correction' } },
     ];
     for (const body of bad) expect((await approve(id, body)).status, JSON.stringify(body)).toBe(400);
-    expect((await team()).progress!.xp).toBe(0);
     const r = await approve(id, {
       bonus: { xp: 15, traits: { empathy: 1, judgment: 1 }, reason: 'Strong reasoning in the D2 discussion' },
       adjustment: { xp: -10, traits: { prioritization: -1 }, reason: 'D1 was locked in by mistake' },
     });
     expect(r.status).toBe(200);
-    expect(state(r).awards).toEqual([
-      { kind: 'bonus', xp: 15, traits: { empathy: 1, judgment: 1 }, reason: 'Strong reasoning in the D2 discussion' },
-      { kind: 'adjustment', xp: -10, traits: { prioritization: -1 }, reason: 'D1 was locked in by mistake' },
-    ]);
+    expect(state(r).awards.map((a) => a.kind)).toEqual(['bonus', 'adjustment']);
     expect((await team()).progress!.xp).toBe(20 + 15 - 10);
-    expect((await team()).progress).toMatchObject({ rough: true, steps: 0, par: 3 });
   });
 
   it('reaches the Developing stage after two approved lessons, with both abilities', async () => {
     await start(1);
-    await approve(await play(1, ['B', 'D', 'C'])); // 110
+    await play(1, ['B', 'D', 'C']); // 110
     expect((await team()).progress).toMatchObject({ stage: 1, stageName: 'New Hire' });
-    await approve(await play(2, ['C', 'A', 'D'])); // 110
+    await play(2, ['C', 'A', 'D']); // 110
     expect((await team()).progress).toMatchObject({ xp: 220, level: 3, stage: 2, stageName: 'Developing', abilities: ['Timekeeper', 'Connector'], lessonsApproved: 2 });
   });
 });
@@ -110,10 +149,9 @@ describe('growth and setbacks', () => {
 
   it('a missed lesson leaves the character rough; a streak in the next lesson wins a step back with a recovery entry', async () => {
     await start(1);
-    await approve(await play(1, ['A', 'A', 'A'])); // three misses: completion only
+    await play(1, ['A', 'A', 'A']); // three misses: completion only
     expect((await team()).progress).toMatchObject({ xp: 20, rough: true, mess: 3, steps: 0, par: 3, stage: 1 });
-    const r = await approve(await play(2, ['C', 'A', 'D'])); // three strongest moves in a row
-    expect(r.status).toBe(200);
+    await play(2, ['C', 'A', 'D']); // three strongest moves in a row
     const p = (await team()).progress!;
     // 90 for the strongest moves + 20 completion + 30 for the step won back at two in a row;
     // still two steps behind (four in a row would win back the rest), so two approved lessons still
@@ -125,17 +163,15 @@ describe('growth and setbacks', () => {
 
   it('never wins the same miss back twice, even after a void', async () => {
     await start(1);
-    const w1 = await play(1, ['C', 'D', 'C']); // miss, then two strongest moves: the step is won back
+    await play(1, ['C', 'D', 'C']); // miss, then two strongest moves: the step is won back
     expect((await call('GET', '/api/teams/1/lesson', undefined, cookie)).body).toMatchObject({ recoveryXp: 30 });
-    await approve(w1);
     expect((await team()).progress).toMatchObject({ xp: 0 + 30 + 30 + 20 + 30, steps: 3, par: 3 });
     const d3 = (await history()).attempts[0].decisions.find((d) => d.decisionKey === 'd3')!;
     // The void breaks the streak, so the step is no longer won back: its recovery row is voided too.
     expect((await call('POST', `/api/decisions/${d3.id}/void`, { reason: 'Team asked to reconsider' }, cookie)).status).toBe(200);
     expect((await team()).progress).toMatchObject({ xp: 30 + 20, steps: 1, par: 2, rough: true });
-    const w2 = await play(2, ['C', 'A', 'D']); // a fresh streak wins the step back once
+    await play(2, ['C', 'A', 'D']); // a fresh streak wins the step back once
     expect((await call('GET', '/api/teams/1/lesson', undefined, cookie)).body).toMatchObject({ recoveryXp: 30 });
-    await approve(w2);
     const events = (await history()).attempts.flatMap((a) => a.events);
     const recovery = events.filter((e) => e.kind === 'recovery');
     const voided = new Set(events.filter((e) => e.kind === 'void').map((e) => e.refEventId));
@@ -145,8 +181,8 @@ describe('growth and setbacks', () => {
 
   it('a void after approval cuts a two-step recovery to one with a correcting entry', async () => {
     await start(1);
-    await approve(await play(1, ['A', 'A', 'C'])); // miss, miss, strongest
-    await approve(await play(2, ['C', 'A', 'D'])); // three more in a row: four in a row wins back both steps
+    await play(1, ['A', 'A', 'C']); // miss, miss, strongest
+    await play(2, ['C', 'A', 'D']); // three more in a row: four in a row wins back both steps
     expect((await team()).progress).toMatchObject({ xp: 30 + 20 + 90 + 20 + 60, steps: 6, par: 6, rough: false });
     const d3 = (await history()).attempts.find((a) => a.week === 2)!.decisions.find((d) => d.decisionKey === 'd3')!;
     expect((await call('POST', `/api/decisions/${d3.id}/void`, { reason: 'Facilitator misread the vote' }, cookie)).status).toBe(200);
@@ -160,8 +196,8 @@ describe('growth and setbacks', () => {
 
   it('a void after approval that joins a streak writes the step it now wins back', async () => {
     await start(1);
-    await approve(await play(1, ['A', 'D', 'A'])); // miss, strongest, miss
-    await approve(await play(2, ['C', 'B', 'D'])); // strongest, miss, strongest: never two in a row
+    await play(1, ['A', 'D', 'A']); // miss, strongest, miss
+    await play(2, ['C', 'B', 'D']); // strongest, miss, strongest: never two in a row
     expect((await team()).progress).toMatchObject({ xp: 30 + 20 + 60 + 20, steps: 3, par: 6 });
     const d3 = (await history()).attempts.find((a) => a.week === 1)!.decisions.find((d) => d.decisionKey === 'd3')!;
     expect((await call('POST', `/api/decisions/${d3.id}/void`, { reason: 'Recorded the wrong choice' }, cookie)).status).toBe(200);
@@ -174,7 +210,6 @@ describe('growth and setbacks', () => {
   it('after the upgrade, a void moves recovery only by what it changes, and a replay void changes nothing', async () => {
     await start(1);
     const original = await play(1, ['A', 'D', 'C']); // miss, strongest, strongest: one step won back
-    await approve(original);
     // A lesson approved before recovery existed has no recovery row: remove it to stand in for one.
     await sql(`begin; set local ssa.reset = 'on'; delete from progression_events where kind = 'recovery'; commit`);
     const xp = (await team()).progress!.xp;
@@ -182,7 +217,6 @@ describe('growth and setbacks', () => {
     const recovery = async () => (await sql<{ xp: number }>(`select xp from progression_events where kind = 'recovery'`)).map((r) => Number(r.xp));
     // A replay's decisions never count, so voiding one recounts nothing (and pays no old shortfall).
     const replay = await play(1, ['B', 'D', 'C'], 1, true);
-    await approve(replay);
     const rd = (await history()).attempts.find((a) => a.id === replay)!.decisions[0];
     expect((await call('POST', `/api/decisions/${rd.id}/void`, { reason: 'Practice pick recorded twice' }, cookie)).status).toBe(200);
     expect(await recovery()).toEqual([]);
@@ -202,7 +236,6 @@ describe('growth and setbacks', () => {
     expect((await call('POST', `/api/decisions/${d1}/void`, { reason: 'Team changed its mind' }, cookie)).status).toBe(200);
     await lock(id, 'd1', 'A'); // made last, but it is Decision 1: miss, strongest, strongest
     expect((await complete(id)).status).toBe(200);
-    await approve(id);
     expect((await team()).progress).toMatchObject({ steps: 3, par: 3, rough: false, mess: 0, xp: 60 + 20 + 30 });
   });
 });
@@ -225,10 +258,9 @@ describe('voids, abandon, order override and replay', () => {
     expect(state(await lock(id, 'd1', 'B')).decisions).toMatchObject([{ decisionKey: 'd1', choiceKey: 'B' }]);
   });
 
-  it('offsets an approved decision with a void entry, and history shows the original and the void', async () => {
+  it('offsets a decision of a completed lesson with a void entry, and history shows the original and the void', async () => {
     await start(1);
-    const id = await play(1, ['B', 'D', 'C']);
-    await approve(id);
+    await play(1, ['B', 'D', 'C']);
     expect((await team()).progress!.xp).toBe(110);
     const h = await history();
     const d3 = h.attempts[0].decisions.find((d) => d.decisionKey === 'd3')!;
@@ -243,21 +275,21 @@ describe('voids, abandon, order override and replay', () => {
     await expect(sql(`update progression_events set xp = 0`)).rejects.toThrow(/add-only/);
   });
 
-  it('abandons an unapproved lesson with a reason: nothing is awarded and the week opens again', async () => {
+  it('abandons a lesson still running with a reason: nothing is awarded and the week opens again', async () => {
     await start(1);
-    const id = await play(1, ['B', 'D', 'C']);
+    const id = state(await begin()).attempt!.id;
+    for (const [k, c] of [['d1', 'B'], ['d2', 'D']]) await lock(id, k, c);
     expect((await call('POST', `/api/attempts/${id}/abandon`, {}, cookie)).status).toBe(400);
     expect((await call('POST', `/api/attempts/${id}/abandon`, { reason: 'Ran out of time; replaying next week' }, cookie)).status).toBe(200);
     expect((await team()).progress).toMatchObject({ xp: 0, completedWeeks: [], awaitingApproval: [] });
     expect((await begin(1, 1)).status).toBe(200);
-    const approvedId = state(await call('GET', '/api/teams/1/lesson', undefined, cookie)).attempt!.id;
-    expect(approvedId).not.toBe(id);
+    const fresh = state(await call('GET', '/api/teams/1/lesson', undefined, cookie)).attempt!.id;
+    expect(fresh).not.toBe(id);
   });
 
-  it('refuses to abandon an approved lesson', async () => {
+  it('refuses to abandon a completed lesson', async () => {
     await start(1);
     const id = await play(1, ['B', 'D', 'C']);
-    await approve(id);
     expect((await call('POST', `/api/attempts/${id}/abandon`, { reason: 'Changed my mind' }, cookie)).body).toMatchObject({ error: 'already_approved' });
   });
 
@@ -276,11 +308,10 @@ describe('voids, abandon, order override and replay', () => {
   it('replays a completed lesson as practice: no XP, completion, focus or ability again, only an optional bonus', async () => {
     await start(1);
     expect((await begin(1, 1, true)).body).toMatchObject({ error: 'not_completed' });
-    await approve(await play(1, ['A', 'A', 'A'])); // 20: completion only
+    await play(1, ['A', 'A', 'A']); // 20: completion only
     const replay = await play(1, ['B', 'D', 'C'], 1, true);
     expect(state(await call('GET', '/api/teams/1/lesson', undefined, cookie)).attempt).toMatchObject({ id: replay, kind: 'replay', status: 'completed' });
-    expect((await approve(replay, { adjustment: { xp: 5, traits: {}, reason: 'Nope' } })).status).toBe(400);
-    await approve(replay, { bonus: { xp: 10, traits: { composure: 1 }, reason: 'Much stronger second time' } });
+    expect((await bonus(replay, { xp: 10, traits: { composure: 1 }, reason: 'Much stronger second time' })).status).toBe(200);
     const p = (await team()).progress!;
     expect(p).toMatchObject({ xp: 30, abilities: ['Timekeeper'], lessonsCompleted: 1, completedWeeks: [1] });
     expect(p).toMatchObject({ rough: true, steps: 0 }); // a replay is practice: it doesn't change the character either
@@ -292,7 +323,7 @@ describe('voids, abandon, order override and replay', () => {
 
   it('keeps history and every new write to the session team', async () => {
     await start(1);
-    await approve(await play(1, ['B', 'D', 'C']));
+    await play(1, ['B', 'D', 'C']);
     await end();
     await start(2);
     expect((await call('GET', '/api/teams/1/history', undefined, cookie)).status).toBe(403);
@@ -300,7 +331,7 @@ describe('voids, abandon, order override and replay', () => {
     const t1 = await sql<{ id: string }>(`select id from decisions where team_id = 1 limit 1`);
     expect((await call('POST', `/api/decisions/${t1[0].id}/void`, { reason: 'Not allowed' }, cookie)).status).toBe(403);
     const a1 = await sql<{ id: string }>(`select id from attempts where team_id = 1 limit 1`);
-    expect((await approve(a1[0].id)).status).toBe(403);
+    expect((await bonus(a1[0].id, { xp: 5, traits: {}, reason: 'Not allowed' })).status).toBe(403);
     expect((await history(2)).attempts).toEqual([]);
     // Between sessions the facilitator can read any team's history, but not change it.
     await end();

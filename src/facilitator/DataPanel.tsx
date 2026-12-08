@@ -35,7 +35,7 @@ interface RestoreReport {
 const when = (r: TransferRecord | null) => (r ? new Date(r.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : null);
 const fileName = (exportedAt: string) => `ssa-export-${exportedAt.slice(0, 16).replace(/:/g, '')}Z.json`;
 
-function saveFile(name: string, text: string, type: string) {
+export function saveFile(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
   a.href = url;
@@ -263,7 +263,7 @@ export function DataPanel() {
             </>
           }
         >
-          <p>This clears every lesson, decision, approval, note and session, and deletes removed teams. Your download from step 2 can restore all of it.</p>
+          <p>This clears every lesson, decision, bonus, note and session, and deletes removed teams. Your download from step 2 can restore all of it.</p>
           <fieldset className="mt-3 space-y-2" data-testid="reset-teams-choice">
             <legend className="sr-only">Teams after the reset</legend>
             <label className="flex items-start gap-2">

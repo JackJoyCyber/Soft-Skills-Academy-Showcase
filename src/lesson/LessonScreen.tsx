@@ -693,7 +693,7 @@ function SummaryView({ lesson, team, accent }: { lesson: Lesson; team: TeamCard;
   // On stage the facilitator's bonus and adjustment show as amounts only, never the reason.
   const bonus = awards.find((a) => a.kind === 'bonus');
   const adjustment = awards.find((a) => a.kind === 'adjustment');
-  // Missed steps won back by a streak after an earlier miss (a "recovery" entry at approval).
+  // Missed steps won back by a streak after an earlier miss (a "recovery" entry at completion).
   const progress = team.progress;
   const recoveryXp = replay ? 0 : storedRecoveryXp;
   const recovered = Math.round(recoveryXp / (CONTENT.progression.recovery.xpPerStep || 1));
@@ -703,13 +703,9 @@ function SummaryView({ lesson, team, accent }: { lesson: Lesson; team: TeamCard;
   const traitList = (Object.entries(traits).filter(([, v]) => v) as [string, number][]).sort((a, b) => b[1] - a[1]);
   const levelUp = approved && before && progress && progress.level > before.level;
   const stageUp = approved && before && progress && progress.stage > before.stage;
-  const chip = approved ? (
+  const chip = (
     <Chip color={accent} testId="approval-chip">
-      Approved
-    </Chip>
-  ) : (
-    <Chip color="#ffd27a" testId="approval-chip">
-      Waiting for facilitator approval
+      {replay ? 'Practice recorded' : 'Added to progress'}
     </Chip>
   );
   const sign = (n: number) => (n < 0 ? `−${Math.abs(n)}` : `+${n}`);
@@ -723,9 +719,7 @@ function SummaryView({ lesson, team, accent }: { lesson: Lesson; team: TeamCard;
         <p className="mt-3 text-[25px] text-ink-soft">
           {replay
             ? 'A replay is practice: these choices show what they would have earned, and nothing is added again.'
-            : approved
-              ? `Growth added for ${team.teamName}`
-              : `Proposed growth for ${team.teamName}`}
+            : `Growth added for ${team.teamName}`}
         </p>
         <Panel className="mt-6 px-8 py-5">
           <table className="w-full text-[23px]">
@@ -829,7 +823,7 @@ function SummaryView({ lesson, team, accent }: { lesson: Lesson; team: TeamCard;
 // ---------------------------------------------------------------------------
 // Overlays: hold-to-confirm progress and the 5-second undo
 // ---------------------------------------------------------------------------
-const HOLD_LABEL = { lock: 'Locking in…', reveal: 'Revealing the strongest move…', complete: 'Completing the lesson…', approve: 'Approving…' } as const;
+const HOLD_LABEL = { lock: 'Locking in…', reveal: 'Revealing the strongest move…', complete: 'Completing the lesson…' } as const;
 
 function HoldMeter() {
   const hold = useLesson((s) => s.hold);

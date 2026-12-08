@@ -361,7 +361,7 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
     return button('Show the lesson summary', showSummary, 'resume-lesson');
   }
   if (mine?.status === 'active') return note(`Week ${mine.week} is still in progress. Finish it first.`);
-  if (mine?.status === 'completed' && !mine.approvedAt) return note(`Week ${mine.week} is waiting for approval. Open its summary first.`, 'awaiting-approval');
+  if (mine?.status === 'completed' && !mine.approvedAt) return note(`Week ${mine.week} is being saved. Open its summary first.`, 'awaiting-approval');
 
   if (status === 'completed') {
     return (

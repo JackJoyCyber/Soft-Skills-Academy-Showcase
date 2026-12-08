@@ -4,7 +4,7 @@
 import { TRAITS } from './constants';
 import type { CohortResults, ResultsLesson, ResultsTeam } from './types';
 
-const RATING_LABEL: Record<string, string> = { strongest: 'Strongest', almost: 'Almost there', partly: 'Partly effective', backfires: 'Backfires' };
+export const RATING_LABEL: Record<string, string> = { strongest: 'Strongest', almost: 'Almost there', partly: 'Partly effective', backfires: 'Backfires' };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—');
@@ -16,7 +16,7 @@ function originals(t: ResultsTeam): ResultsLesson[] {
   return t.lessons.filter((l) => l.kind === 'original').sort((a, b) => a.week - b.week);
 }
 
-function strongestShare(t: ResultsTeam) {
+export function strongestShare(t: ResultsTeam) {
   const live = originals(t)
     .filter((l) => l.status === 'completed')
     .flatMap((l) => l.decisions.filter((d) => !d.voidReason));
@@ -24,8 +24,16 @@ function strongestShare(t: ResultsTeam) {
   return { best, total: live.length };
 }
 
+/** One team's results, for its own report and table (Admin → Data → Results by team). */
+export function teamOnly(r: CohortResults, teamId: number): CohortResults {
+  const t = r.teams.find((x) => x.id === teamId);
+  if (!t) throw new Error(`No results for team ${teamId}`);
+  return { ...r, team: t.teamName, sessions: t.sessions, teams: [t] };
+}
+
 export function resultsFileName(r: CohortResults, ext: 'html' | 'csv'): string {
-  return `ssa-results-${r.generatedAt.slice(0, 10)}.${ext}`;
+  const slug = r.team ? `${r.team.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'team'}-` : '';
+  return `ssa-results-${slug}${r.generatedAt.slice(0, 10)}.${ext}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -47,7 +55,7 @@ export function resultsToCsv(r: CohortResults): string {
     'XP',
     'Stage',
     'Lessons completed',
-    'Lessons approved',
+    'Lessons counted',
     'Weeks completed',
     'Abilities',
     'Strongest moves',
@@ -108,8 +116,8 @@ function lessonRows(t: ResultsTeam): string {
           : l.status === 'active'
             ? 'Not finished'
             : l.approvedAt
-              ? `Approved ${day(l.approvedAt)}`
-              : `Completed ${day(l.completedAt)}, waiting for approval`;
+              ? `Completed ${day(l.completedAt ?? l.approvedAt)}`
+              : `Completed ${day(l.completedAt)}, growth added at the team's next session`;
       const choices = l.decisions
         .map((d) => {
           const label = `${esc(d.title)}: <b>${esc(d.choice)}</b> <span class="r-${esc(d.rating)}">${RATING_LABEL[d.rating] ?? esc(d.rating)}</span>${
@@ -137,8 +145,8 @@ function teamSection(t: ResultsTeam, max: number, first: boolean): string {
   return `<section class="team">
 <h2${first ? ' class="first"' : ''}>${esc(t.teamName)} <span class="muted">· ${esc(t.characterName)}</span></h2>
 ${t.removedAt ? `<p class="note">Removed from the ring on ${day(t.removedAt)}; its history is included here.</p>` : ''}
-<p><b>Level ${p.level}</b> · ${p.xp} XP · stage <b>${esc(p.stageName)}</b> · ${p.lessonsApproved} of 8 lessons approved${
-    p.awaitingApproval.length ? ` · waiting for approval: week ${p.awaitingApproval.join(', ')}` : ''
+<p><b>Level ${p.level}</b> · ${p.xp} XP · stage <b>${esc(p.stageName)}</b> · ${p.lessonsApproved} of 8 lessons counted${
+    p.awaitingApproval.length ? ` · added at the next session: week ${p.awaitingApproval.join(', ')}` : ''
   } · ${t.sessions} session${t.sessions === 1 ? '' : 's'}</p>
 <p>Strongest moves: <b>${s.best} of ${s.total}</b> decisions${s.total ? ` (${Math.round((s.best / s.total) * 100)}%)` : ''}</p>
 <h3>Abilities earned</h3>
@@ -188,19 +196,21 @@ export function resultsToHtml(r: CohortResults): string {
     })
     .join('');
   const period = r.firstSessionAt ? `${day(r.firstSessionAt)} to ${day(r.lastSessionAt)}` : 'no sessions yet';
+  const heading = r.team ? `results for ${esc(r.team)}` : 'final results';
+  const scope = r.team
+    ? `${r.sessions} training session${r.sessions === 1 ? '' : 's'}${removed.length ? ' · removed from the ring' : ''}`
+    : `${esc(period)} · ${r.sessions} training session${r.sessions === 1 ? '' : 's'} · ${active.length} team${active.length === 1 ? '' : 's'}${removed.length ? ` and ${removed.length} removed` : ''}`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Soft Skills Academy: final results (${esc(day(r.generatedAt))})</title><style>${CSS}</style></head>
+<title>Soft Skills Academy: ${heading} (${esc(day(r.generatedAt))})</title><style>${CSS}</style></head>
 <body><main>
-<h1>Soft Skills Academy: final results</h1>
-<p class="muted">${esc(period)} · ${r.sessions} training session${r.sessions === 1 ? '' : 's'} · ${active.length} team${active.length === 1 ? '' : 's'}${
-    removed.length ? ` and ${removed.length} removed` : ''
-  } · generated ${esc(new Date(r.generatedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</p>
+<h1>Soft Skills Academy: ${heading}</h1>
+<p class="muted">${scope} · generated ${esc(new Date(r.generatedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</p>
 <p class="note">Facilitator copy. Teams are identified only by team name and fictional character. Bonus, adjustment, void and abandon reasons are included because they explain the numbers.</p>
 <h2 class="first">Summary</h2>
 <table><thead><tr><th>Team</th><th>Character</th><th class="n">Level</th><th class="n">XP</th><th>Stage</th><th class="n">Lessons</th><th class="n">Strongest</th><th>Abilities</th></tr></thead><tbody>${summary}</tbody></table>
-<p class="small muted">Lessons: approved out of 8. Strongest: decisions where the team chose the strongest move.</p>
-${byLesson(r)}
+<p class="small muted">Lessons: completed out of 8. Strongest: decisions where the team chose the strongest move.</p>
+${r.team ? '' : byLesson(r)}
 ${r.teams.map((t) => teamSection(t, max, false)).join('\n')}
 <p class="small muted" style="margin-top:40px">Content version ${esc(r.contentVersion)}. The full data export (JSON) downloaded alongside this report can restore everything into the app.</p>
 </main></body></html>

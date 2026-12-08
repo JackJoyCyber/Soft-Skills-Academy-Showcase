@@ -1,7 +1,10 @@
 // Lesson attempts: start, save the step, lock in a decision, undo within 5 seconds, complete.
+// Completing a lesson records its growth in the ledger at once (since 2026-12-08 there is no separate
+// approval step); mistakes are fixed afterwards with a void or a correction.
 // Every write needs an active training session for the attempt's team (the database triggers
 // enforce the same rule); reads go through the scoped views. Writes carry client UUIDs, so a
 // retried request returns the first result instead of creating a duplicate.
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getPool, query, tx, type Db } from './db.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
@@ -9,7 +12,7 @@ import { assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js'
 import { approvedOutcomes, loadIdentities } from './teams.js';
 import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
-import { developmentFrom, type Outcome } from '../shared/progression.js';
+import { approvalEntries, developmentFrom, type Award, type Outcome } from '../shared/progression.js';
 import { choiceGrowth, fillTokens, findChoice, findDecision, lessonFingerprint, lessonSteps, proposeLesson, scenarioText, type Picks } from '../shared/lessons.js';
 import type { ChoiceKey, Lesson } from '../shared/schema.js';
 import type { AttemptInfo, DecisionRecord, LessonProgress, TeamLessonState } from '../shared/types.js';
@@ -161,6 +164,44 @@ export async function lockAttempt(db: Db, attemptId: string, opts: { active?: bo
   return { attempt, lesson };
 }
 
+/**
+ * Writes a completed lesson's growth to the ledger (decisions, completion, focus traits, ability,
+ * steps won back, and an optional bonus or adjustment) and marks it approved. Does nothing if it
+ * was already recorded. Needs the team's session (the database triggers check it too).
+ */
+export async function recordGrowth(c: Db, attempt: AttemptInfo, lesson: Lesson, bonus: Award | null = null, adjustment: Award | null = null): Promise<void> {
+  if (attempt.approvedAt || attempt.status !== 'completed') return;
+  const decisions = await liveDecisions(c, attempt.id);
+  const recovered = await pendingRecoverySteps(c, attempt, decisions);
+  const entries = approvalEntries(CONTENT.progression, lesson, attempt.kind, decisions, bonus, adjustment, recovered);
+  for (const e of entries) {
+    await query(
+      c,
+      `insert into progression_events (id, team_id, attempt_id, kind, xp, traits, ability, reason, decision_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [randomUUID(), attempt.teamId, attempt.id, e.kind, e.xp, JSON.stringify(e.traits), e.ability, e.reason, e.decisionId],
+    );
+  }
+  await query(c, 'update attempts set approved_at = now(), updated_at = now() where id = $1', [attempt.id]);
+}
+
+/**
+ * Lessons completed before growth was recorded at completion (they waited for an approval step that
+ * no longer exists): recorded as proposed, oldest first. Called when the team's session starts and
+ * before a lesson starts; needs the team's session.
+ */
+export async function recordPendingGrowth(c: Db, teamId: number): Promise<void> {
+  const rows = await query<AttemptRow>(
+    c,
+    `select * from attempts where team_id = $1 and status = 'completed' and approved_at is null order by completed_at, started_at for update`,
+    [teamId],
+  );
+  for (const r of rows) {
+    const lesson = lessonFor(Number(r.week));
+    if (lesson) await recordGrowth(c, toAttempt(r), lesson);
+  }
+}
+
 const startSchema = z.object({ id: uuid, week: z.number().int().min(1).max(8), replay: z.boolean().optional() });
 
 export async function startAttempt(req: ApiRequest, idRaw: string): Promise<ApiResult> {
@@ -180,8 +221,7 @@ export async function startAttempt(req: ApiRequest, idRaw: string): Promise<ApiR
     if (!lesson || lesson.status !== 'published') throw new HttpError(409, 'not_published', 'This lesson is not open yet.');
     const active = await query<{ week: number }>(c, `select week from attempts where team_id = $1 and status = 'active'`, [teamId]);
     if (active.length) throw new HttpError(409, 'attempt_active', `Week ${active[0].week} is still in progress for this team. Finish it first.`);
-    const waiting = await query<{ week: number }>(c, `select week from attempts where team_id = $1 and status = 'completed' and approved_at is null`, [teamId]);
-    if (waiting.length) throw new HttpError(409, 'approval_pending', `Week ${waiting[0].week} is waiting for approval. Approve it first.`);
+    await recordPendingGrowth(c, teamId);
     const done = await query(c, `select 1 from attempts where team_id = $1 and week = $2 and kind = 'original' and status = 'completed'`, [teamId, week]);
     if (replay) {
       // A replay is practice on a lesson the team has already completed; it never repeats rewards.
@@ -300,6 +340,8 @@ export async function completeAttempt(_req: ApiRequest, attemptId: string): Prom
       if (missing) throw new HttpError(409, 'decisions_missing', `Decision ${missing.key.slice(1)} hasn't been locked in yet.`);
       await query(c, `update attempts set status = 'completed', completed_at = now(), updated_at = now() where id = $1`, [attemptId]);
     }
+    // The growth counts at once (also for a lesson completed before this rule, opened again).
+    await recordGrowth(c, { ...attempt, status: 'completed' }, lesson);
     return { status: 200, body: { ...(await teamLessonState(c, attempt.teamId)), proposal: proposeLesson(CONTENT.progression, lesson, picks) } };
   });
 }

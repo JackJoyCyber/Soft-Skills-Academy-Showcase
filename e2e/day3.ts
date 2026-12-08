@@ -311,13 +311,13 @@ check('holding Enter completes the lesson and shows the summary', (await step(pa
 // d1 C backfires 0 + d2 D strongest 30 + d3 C strongest 30 + 20 completion + 30 for the missed step
 // won back by two strongest moves in a row
 await page.waitForFunction(() => document.querySelector('[data-testid="proposed-xp"]')?.textContent?.includes('+110'), undefined, { timeout: 5000 }).catch(() => {});
-check('summary proposes 110 XP, pending approval', (await page.getByTestId('proposed-xp').innerText()).includes('+110 XP') && (await page.getByTestId('approval-chip').innerText()).includes('Waiting'));
+check('summary shows 110 XP, added to the team at once', (await page.getByTestId('proposed-xp').innerText()).includes('+110 XP') && (await page.getByTestId('approval-chip').innerText()).includes('Added to progress'));
 check('…including the step won back by a streak after the miss', (await page.getByTestId('recovery-row').innerText()).includes('+30 XP'));
 await scanStage(page, 'summary');
 await page.screenshot({ path: `${OUT}/09-summary.png` });
 await page.waitForTimeout(800);
 const team = await api(page, 'GET', '/api/teams/1');
-check('the server records the completed lesson (XP waits for approval)', (team.body as { team: { progress: { lessonsCompleted: number; xp: number } } }).team.progress.lessonsCompleted === 1 && (team.body as { team: { progress: { xp: number } } }).team.progress.xp === 0);
+check('the server records the completed lesson and its growth (no approval step)', (team.body as { team: { progress: { lessonsCompleted: number; xp: number } } }).team.progress.lessonsCompleted === 1 && (team.body as { team: { progress: { xp: number } } }).team.progress.xp === 110, JSON.stringify((team.body as { team: { progress: unknown } }).team.progress));
 check('no private facilitator text appeared on the stage at any step', leaks.length === 0, leaks.join(' | '));
 
 // ---------- Facilitator Mode: notes and the Facilitator Guide ----------
@@ -355,6 +355,12 @@ check('on time, the presenter view offers no skip', (await page.getByTestId('ski
 // Fall behind: a Hook that took six minutes (the clock is kept in this tab only).
 const attemptId = ((await api(page, 'GET', '/api/teams/1/lesson')).body as { attempt: { id: string } }).attempt.id;
 await page.evaluate((id) => sessionStorage.setItem(`ssa-clock:${id}`, JSON.stringify({ Hook: 6 * 60_000, 'Teach 1': 30_000 })), attemptId);
+// The step on Teach 1 must be saved before the reload, or the lesson reopens where it was saved last.
+for (let i = 0; i < 40; i++) {
+  const saved = ((await api(page, 'GET', '/api/teams/1/lesson')).body as { attempt: { progress: { step: string } } }).attempt.progress.step;
+  if (saved === 'teach:1') break;
+  await page.waitForTimeout(250);
+}
 await page.reload();
 await page.getByTestId('skip-offer').waitFor({ timeout: 10000 });
 check('running behind, the presenter view says by how much and offers to skip the optional slides ahead', (await page.getByTestId('timing-pace').innerText()).includes('behind') && (await page.getByTestId('skip-offer').innerText()).includes('Model'));

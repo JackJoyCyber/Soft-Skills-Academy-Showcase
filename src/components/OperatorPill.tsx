@@ -108,7 +108,6 @@ function LessonControls({ onExit }: { onExit: () => void }) {
       {st.phase === 'feedback' && <Btn label="Explore other choices (E)" icon="explore" onClick={s.exploreNext} disabled={!st.canExplore} testId="pill-explore" />}
       {(st.phase === 'present' || st.phase === 'feedback') && <Btn label="Discussion timer (T)" icon="timer" onClick={s.toggleTimer} testId="pill-timer" />}
       {s.progress.step === 'takeaway' && <HoldBtn label="Complete the lesson (hold Enter)" icon="complete" action="complete" disabled={!st.canComplete} testId="pill-complete" />}
-      {s.progress.step === 'summary' && st.canApprove && <HoldBtn label="Approve as proposed (hold Enter)" icon="approve" action="approve" testId="pill-approve" />}
       <Btn label="Next (→)" icon="right" onClick={s.next} testId="pill-next" />
     </>
   );

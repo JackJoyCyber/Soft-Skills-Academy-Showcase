@@ -124,7 +124,7 @@ function PresenterPassphrase() {
         Presenter passphrase <span className="text-sm font-normal text-ink-faint" data-testid="presenter-state">{enabled ? '· on' : '· off'}</span>
       </h3>
       <p className="text-sm text-ink-soft">
-        For a co-facilitator: signs in on the same page and runs sessions and lessons (approve as proposed included). No team changes, data, bonuses, adjustments, voids or
+        For a co-facilitator: signs in on the same page and runs sessions and lessons (completing one adds its growth). No team changes, data, bonuses, voids, corrections or
         sign-in settings.
       </p>
       <label className="block text-sm text-ink-soft">

@@ -12,7 +12,7 @@ import { CONTENT } from '../lib/content';
 import { useStore } from '../store';
 
 export const UNDO_MS = 5000;
-export type HoldAction = 'lock' | 'reveal' | 'complete' | 'approve';
+export type HoldAction = 'lock' | 'reveal' | 'complete';
 
 interface LessonStore {
   teamId: number | null;
@@ -20,11 +20,11 @@ interface LessonStore {
   lesson: Lesson | null;
   fingerprint: string | null;
   decisions: DecisionRecord[];
-  /** Bonus and adjustment approved with the lesson. */
+  /** Discussion bonus (and, for lessons from before, an adjustment) recorded with the lesson. */
   awards: AwardRecord[];
-  /** XP for missed steps won back by a streak (proposed, or awarded once approved). */
+  /** XP for missed steps won back by a streak. */
   recoveryXp: number;
-  /** The team's progress just before approval, to show what changed (level up, new stage). */
+  /** The team's progress just before the lesson was completed, to show what changed (level up, new stage). */
   before: TeamProgressSummary | null;
   progress: LessonProgress;
   loading: boolean;
@@ -40,7 +40,8 @@ interface LessonStore {
 
   load: (teamId: number) => Promise<void>;
   start: (teamId: number, week: number, replay?: boolean) => Promise<void>;
-  approve: (bonus: Award | null, adjustment: Award | null) => void;
+  /** Facilitator only: a discussion (or replay) bonus with a private reason, once per lesson. */
+  addBonus: (bonus: Award) => Promise<void>;
   voidDecision: (decisionId: string, reason: string) => Promise<void>;
   abandon: (reason: string) => Promise<void>;
   go: (step: StepId) => void;
@@ -128,6 +129,12 @@ export const useLesson = create<LessonStore>((set, get) => {
         const lesson = s.attempt ? await fetchLesson(s.attempt.week) : undefined;
         apply(s, lesson);
         if (!s.attempt) set({ lesson: null, fingerprint: null });
+        // A lesson completed while growth still waited for approval: completing records it now.
+        if (s.attempt?.status === 'completed' && !s.attempt.approvedAt) {
+          const done = await enqueue<TeamLessonState>('POST', `/api/attempts/${s.attempt.id}/complete`, {});
+          if (done?.attempt?.id === s.attempt.id) set({ attempt: done.attempt, awards: done.awards, recoveryXp: done.recoveryXp ?? 0 });
+          await useStore.getState().refreshState();
+        }
       } catch (e) {
         set({ error: e instanceof ApiError ? e.message : 'The lesson could not be loaded.' });
       } finally {
@@ -263,35 +270,37 @@ export const useLesson = create<LessonStore>((set, get) => {
         const order = new Map(lesson.decisions.map((d, i) => [d.key, i]));
         const added = [...decisions].sort((a, b) => (order.get(a.decisionKey) ?? 0) - (order.get(b.decisionKey) ?? 0)).map((d): Outcome => (d.rating === 'strongest' ? 'hit' : 'miss'));
         const steps = attempt.kind === 'original' ? recoveredBy(CONTENT.progression, outcomes, added) : 0;
-        set({ attempt: { ...attempt, status: 'completed', completedAt: new Date().toISOString() }, recoveryXp: steps * CONTENT.progression.recovery.xpPerStep });
+        // Completing records the growth at once (no approval step); `before` shows what changed.
+        const before = useStore.getState().state?.teams.find((t) => t.id === attempt.teamId)?.progress ?? null;
+        const now = new Date().toISOString();
+        set({ attempt: { ...attempt, status: 'completed', completedAt: now, approvedAt: now }, recoveryXp: steps * CONTENT.progression.recovery.xpPerStep, before });
         enqueue<TeamLessonState>('POST', `/api/attempts/${attempt.id}/complete`, {})
           .then((s) => {
-            if (s?.attempt?.id === attempt.id) set({ recoveryXp: s.recoveryXp ?? 0 });
-            return useStore.getState().refreshState(); // the office and ring show the completed week
+            if (s?.attempt?.id === attempt.id) set({ attempt: s.attempt, awards: s.awards, recoveryXp: s.recoveryXp ?? 0 });
+            return useStore.getState().refreshState(); // the office, ring and team card show the new totals
           })
-          .catch(fail);
+          .catch((e) => {
+            set({ before: null });
+            fail(e);
+          });
       }
       get().go('summary');
     },
 
-    approve: (bonus, adjustment) => {
-      const { attempt } = get();
-      if (!attempt || attempt.status !== 'completed' || attempt.approvedAt) return;
-      const app = useStore.getState();
-      const before = app.state?.teams.find((t) => t.id === attempt.teamId)?.progress ?? null;
-      const awards: AwardRecord[] = [];
-      if (bonus) awards.push({ kind: 'bonus', ...bonus, reason: bonus.reason.trim() });
-      if (adjustment) awards.push({ kind: 'adjustment', ...adjustment, reason: adjustment.reason.trim() });
-      set({ attempt: { ...attempt, approvedAt: new Date().toISOString() }, awards, before, error: null });
-      enqueue<TeamLessonState>('POST', `/api/attempts/${attempt.id}/approve`, { bonus, adjustment })
-        .then((s) => {
-          if (s.attempt?.id === attempt.id) set({ attempt: s.attempt, awards: s.awards, recoveryXp: s.recoveryXp ?? 0 });
-          return app.refreshState(); // the team card shows the new totals, level, stage and ability
-        })
-        .catch((e) => {
-          set({ before: null });
-          fail(e);
-        });
+    addBonus: async (bonus) => {
+      const { attempt, awards } = get();
+      if (!attempt || attempt.status !== 'completed' || awards.some((a) => a.kind === 'bonus')) return;
+      const award: AwardRecord = { kind: 'bonus', ...bonus, reason: bonus.reason.trim() };
+      set({ awards: [...awards, award], error: null });
+      try {
+        const s = await enqueue<TeamLessonState>('POST', `/api/attempts/${attempt.id}/bonus`, { id: crypto.randomUUID(), ...award });
+        if (s.attempt?.id === attempt.id) set({ attempt: s.attempt, awards: s.awards, recoveryXp: s.recoveryXp ?? 0 });
+        await useStore.getState().refreshState(); // the team card shows the new totals
+      } catch (e) {
+        set({ awards: get().awards.filter((a) => a !== award) });
+        fail(e);
+        throw e;
+      }
     },
 
     voidDecision: async (decisionId, reason) => {

@@ -4,6 +4,7 @@ import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { requireFacilitator } from './auth.js';
 import { assertNoActiveSession, assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
 import { loadArchived, loadIdentities, loadProgress } from './teams.js';
+import { recordPendingGrowth } from './lessons.js';
 import { MAX_TEAM_ID } from '../shared/constants.js';
 import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
 import type { AppState, TeamCard } from '../shared/types.js';
@@ -52,6 +53,8 @@ export async function startSession(req: ApiRequest): Promise<ApiResult> {
     const team = await query(c, 'select 1 from teams where id = $1 and archived_at is null', [teamId]);
     if (!team.length) throw new HttpError(409, 'team_archived', 'That team is not on the ring. Bring it back first.');
     await query(c, 'insert into training_sessions (id, team_id, purpose) values ($1, $2, $3)', [id, teamId, purpose]);
+    // Lessons that were waiting for the old approval step count now, as proposed.
+    await recordPendingGrowth(c, teamId);
     return { status: 200, body: { session: await getActiveSession(c) } };
   });
 }
