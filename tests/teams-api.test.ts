@@ -60,19 +60,34 @@ describe('adding and removing teams', () => {
     expect((await appState()).teams[0].characterId).toBe('maya');
   });
 
-  it('deletes a team with no history and reuses its id; archives a team with history', async () => {
+  it('keeps every removed team for 14 days to bring back; after that one with no history is deleted, one with history stays listed', async () => {
     const added = await add('maya');
     expect(added.body).toMatchObject({ teamId: 6 });
-    expect((await remove(6)).body).toMatchObject({ outcome: 'deleted' });
-    expect(await sql('select id from teams where id = 6')).toHaveLength(0);
-    expect((await add('leo')).body).toMatchObject({ teamId: 6 });
+    const gone = await remove(6);
+    expect(gone.body).toMatchObject({ outcome: 'archived' });
+    const listed = (gone.body as { state: AppState }).state.archivedTeams;
+    expect(listed).toMatchObject([{ id: 6, characterId: 'maya', hasHistory: false }]);
+    const until = new Date(listed[0].restorableUntil!).getTime() - new Date(listed[0].archivedAt!).getTime();
+    expect(until).toBe(14 * 86_400_000);
+    // Day 13: still offered, and it comes back.
+    await sql(`update teams set archived_at = now() - interval '13 days' where id = 6`);
+    expect((await restore(6)).status).toBe(200);
+    // Removed again, and 14 days pass: with no history it is gone, its id free again.
+    await remove(6);
+    await sql(`update teams set archived_at = now() - interval '14 days 1 minute' where id = 6`);
+    expect((await appState()).archivedTeams).toEqual([]);
+    expect((await restore(6)).body).toMatchObject({ error: 'no_team' }) // cleared out on the spot;
+    expect((await add('leo')).body).toMatchObject({ teamId: 6 }); // the next team change clears it out
+    expect(await sql('select character_id from teams where id = 6')).toEqual([{ character_id: 'leo' }]);
+    await remove(6); // (back to five teams for the rest of the test)
+    await sql(`update teams set archived_at = now() - interval '15 days' where id = 6`);
 
     await start(2);
     await end();
     const r = await remove(2);
     expect(r.body).toMatchObject({ outcome: 'archived' });
     const s = (r.body as { state: AppState }).state;
-    expect(s.teams.map((t) => t.id)).toEqual([1, 3, 4, 5, 6]);
+    expect(s.teams.map((t) => t.id)).toEqual([1, 3, 4, 5]);
     expect(s.archivedTeams).toMatchObject([{ id: 2, teamName: 'Team Summit', characterId: 'theo' }]);
     expect(await sql('select count(*)::int as n from training_sessions where team_id = 2')).toEqual([{ n: 1 }]);
     // The archived team is off the ring: no session, no team card, no identity edits.
@@ -81,7 +96,13 @@ describe('adding and removing teams', () => {
     // The database refuses a running session for it too.
     await expect(sql('insert into training_sessions (id, team_id) values ($1, 2)', [uuid()])).rejects.toMatchObject({ code: 'P0003' });
     // Its look is free for a new team; an id is never reused while archived.
-    expect((await add('theo', 'Team Lantern')).body).toMatchObject({ teamId: 7 });
+    expect((await add('theo', 'Team Lantern')).body).toMatchObject({ teamId: 6 });
+    expect((await add('noor', 'Team Delta')).body).toMatchObject({ teamId: 7 });
+    // After 14 days a team with history stays listed (its results stay readable), without Bring back.
+    await sql(`update teams set archived_at = now() - interval '20 days' where id = 2`);
+    expect((await appState()).archivedTeams).toMatchObject([{ id: 2, hasHistory: true, restorableUntil: null }]);
+    expect((await restore(2)).body).toMatchObject({ error: 'restore_closed' });
+    expect(await sql('select id from teams where id = 2')).toHaveLength(1);
   });
 
   it('brings an archived team back with its history, taking a free look if its own is gone', async () => {
@@ -118,7 +139,7 @@ describe('adding and removing teams', () => {
     expect((await add('maya')).body).toMatchObject({ error: 'session_active' });
     expect((await remove(3)).body).toMatchObject({ error: 'session_active' });
     await end();
-    await remove(3); // no history: deleted, so nothing to bring back
+    await remove(3);
     await start(1);
     expect((await restore(3)).body).toMatchObject({ error: 'session_active' });
   });
@@ -127,19 +148,19 @@ describe('adding and removing teams', () => {
     await start(2);
     await end();
     await remove(2);
-    await remove(4); // deleted
+    await remove(4); // no history, kept 14 days to bring back like any removed team
     await add('maya', 'Team Orchard');
     const c = await getPool().connect();
     const file = await exportAll(c, 'test').finally(() => c.release());
-    expect(file.tables.teams.map((t) => t.id)).toEqual([1, 2, 3, 4, 5]);
+    expect(file.tables.teams.map((t) => t.id)).toEqual([1, 2, 3, 4, 5, 6]);
     await resetDb();
     const fresh = await getPool().connect();
     const report = await importAll(fresh, file).finally(() => fresh.release());
     expect(report.tables.every((t) => t.match)).toBe(true);
     cookie = await setupAndSignIn();
     const s = await appState();
-    expect(s.teams.map((t) => t.teamName)).toEqual(['Team Harbor', 'Team Ember', 'Team Orchard', 'Team Comet']);
-    expect(s.archivedTeams.map((t) => t.id)).toEqual([2]);
+    expect(s.teams.map((t) => t.teamName)).toEqual(['Team Harbor', 'Team Ember', 'Team Comet', 'Team Orchard']);
+    expect(s.archivedTeams.map((t) => t.id)).toEqual([4, 2]);
   });
 
   it('an export from before teams could be removed (no archived_at, migrations 001-003) still restores', async () => {

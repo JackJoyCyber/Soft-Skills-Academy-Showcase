@@ -5,6 +5,7 @@ import { Carousel, type CarouselHandle } from '../carousel/Carousel';
 import { AbilityGlyph } from '../components/AbilityGlyph';
 import { paletteHex, WEEKS } from '../lib/content';
 import { useStore } from '../store';
+import { flagLines } from '../office/model';
 import type { TeamCard } from '../../shared/types';
 
 let carouselHandle: CarouselHandle | null = null;
@@ -101,6 +102,14 @@ export function TeamDetails({ team, sessionRunning }: { team: TeamCard; sessionR
             <div className="mt-2 text-[20px] text-[#ffd27a]" data-testid="awaiting-approval-note">
               Week {p.awaitingApproval.join(', ')} growth is added when this team's next session starts
             </div>
+          )}
+
+          {flagLines(p).length > 0 && (
+            <ul className="mt-2 space-y-1 text-[20px] font-semibold text-[#ffd27a]" data-testid="team-flags">
+              {flagLines(p).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
           )}
 
           <div className="mt-6 text-[18px] font-semibold uppercase tracking-[0.12em] text-ink-faint">Abilities</div>

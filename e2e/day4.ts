@@ -281,16 +281,18 @@ check(
 check('the week marker names the earned ability for screen readers', ((await page.getByTestId('hotspot-1').getAttribute('aria-label')) ?? '').includes('Timekeeper ability earned'));
 await facilitator();
 
-// ---------- Replay Week 1 as practice ----------
+// ---------- Replay Week 2 as practice (Week 1 has a voided answer waiting: no practice until it is answered) ----------
 await openWeek(1);
+check('while an answer waits to be given again, the card offers that and no practice', (await page.getByTestId('redo-lesson').count()) === 1 && (await page.getByTestId('replay-lesson').count()) === 0);
+await openWeek(2);
 await page.getByTestId('replay-lesson').click();
 await page.getByTestId('lesson').waitFor();
 check('a replay is marked Practice on stage', await page.getByTestId('practice-tag').isVisible());
 await presentation();
 await toDecisions();
-await playDecision(2);
-await playDecision(4);
 await playDecision(3);
+await playDecision(1);
+await playDecision(4);
 await press('n');
 await holdKey('Enter');
 await page.getByTestId('lesson-summary').waitFor();

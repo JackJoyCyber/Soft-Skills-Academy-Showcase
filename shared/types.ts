@@ -1,4 +1,5 @@
 import type { Trait } from './schema.js';
+import type { LessonEarnings } from './lessons.js';
 
 export interface TeamIdentity {
   id: number;
@@ -9,6 +10,10 @@ export interface TeamIdentity {
   paletteKey: string;
   /** Only on removed teams: when the team was removed (or started over). */
   archivedAt?: string;
+  /** Only on removed teams: until when Bring back is offered (REMOVED_KEEP_DAYS), null once that has passed. */
+  restorableUntil?: string | null;
+  /** Only on removed teams: whether it has any history (one without is deleted once Bring back closes). */
+  hasHistory?: boolean;
 }
 
 export interface TeamProgressSummary {
@@ -37,6 +42,8 @@ export interface TeamProgressSummary {
   unlockedWeeks: number[];
   /** Completed weeks with a voided question to answer again (at the next training session). */
   redoWeeks: number[];
+  /** Week → how many of its questions wait to be answered again (the weeks in `redoWeeks`). */
+  redoQuestions: Record<number, number>;
   /** Weeks set aside to be retaken and not completed again yet (they count as done for the order). */
   retakenWeeks: number[];
   abilities: string[];
@@ -176,6 +183,8 @@ export interface HistoryAttempt {
   retakenAt: string | null;
   /** Questions still to answer again after a void (a completed original lesson). */
   redoPending: string[];
+  /** A completed original lesson: what it counts now, by source, and the limits for a correction. */
+  earnings: LessonEarnings | null;
   decisions: HistoryDecision[];
   events: HistoryEvent[];
 }

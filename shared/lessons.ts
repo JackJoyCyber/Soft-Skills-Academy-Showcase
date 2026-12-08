@@ -515,3 +515,92 @@ export function checkLesson(lesson: Lesson, content: ContentBundle, fileWeek?: n
   if (cardWords > 380) errors.push(`Practice card: ${cardWords} words won't print on one page (at most 380).`);
   return { errors, warnings };
 }
+
+// ---------------------------------------------------------------------------
+// What a completed lesson earned, and how far a correction may move it (shown above the correction form;
+// the server checks the same limits). Pure: the server passes the lesson's ledger rows.
+// ---------------------------------------------------------------------------
+export interface LedgerRowLite {
+  id: string;
+  kind: string;
+  xp: number;
+  traits: TraitMap;
+}
+
+export interface LessonEarnings {
+  /** XP the lesson counts now, by where it came from (voided rows left out). */
+  xp: { decisions: number; completion: number; recovery: number; bonus: number; corrections: number; total: number };
+  /** Trait points the lesson counts now. */
+  traits: TraitMap;
+  /** A correction keeps the lesson's totals between 0 and these. */
+  max: { xp: number; traits: TraitMap };
+  /** How the maximum XP is made up, for the form. */
+  maxParts: { decisions: number; perDecision: number; completion: number; recovery: number; bonusRoom: number };
+  /** For each trait the lesson can score: where its points come from ("Decision 1 +3", "completion +1"). */
+  scoring: { trait: Trait; from: string[] }[];
+}
+
+export function lessonEarnings(p: Progression, lesson: Lesson, rows: LedgerRowLite[], voided: ReadonlySet<string>): LessonEarnings {
+  const live = rows.filter((r) => r.kind !== 'void' && !voided.has(r.id));
+  const sum = (kinds: string[]) => live.filter((r) => kinds.includes(r.kind)).reduce((s, r) => s + r.xp, 0);
+  const xp = {
+    decisions: sum(['decision']),
+    completion: sum(['completion', 'focus', 'ability']),
+    recovery: sum(['recovery']),
+    bonus: sum(['bonus', 'adjustment']),
+    corrections: sum(['correction']),
+    total: 0,
+  };
+  xp.total = xp.decisions + xp.completion + xp.recovery + xp.bonus + xp.corrections;
+  let traits: TraitMap = {};
+  for (const r of live) traits = addTraits(traits, r.traits);
+
+  const from = new Map<Trait, string[]>();
+  let maxTraits: TraitMap = {};
+  const strongestXp = p.ratings.strongest.xp;
+  for (const [i, d] of lesson.decisions.entries()) {
+    const best = d.choices.find((c) => c.rating === 'strongest');
+    if (!best) continue;
+    const g = choiceGrowth(p, best);
+    for (const [t, v] of Object.entries(g.traits) as [Trait, number][]) {
+      if (!v) continue;
+      from.set(t, [...(from.get(t) ?? []), `Decision ${i + 1} +${v}`]);
+    }
+    maxTraits = addTraits(maxTraits, g.traits);
+  }
+  for (const t of lesson.focusTraits) {
+    from.set(t, [...(from.get(t) ?? []), `completion +${p.focusTraitBonus}`]);
+    maxTraits = addTraits(maxTraits, { [t]: p.focusTraitBonus });
+  }
+  const bonusRoom = p.bonus.maxTraitPoints;
+  const max: TraitMap = {};
+  for (const t of TRAITS) max[t] = (maxTraits[t] ?? 0) + bonusRoom;
+  const maxParts = { decisions: lesson.decisions.length, perDecision: strongestXp, completion: p.completionXp, recovery: Math.max(0, xp.recovery), bonusRoom: p.bonus.maxXp };
+  return {
+    xp,
+    traits,
+    max: { xp: maxParts.decisions * maxParts.perDecision + maxParts.completion + maxParts.recovery + maxParts.bonusRoom, traits: max },
+    maxParts,
+    scoring: TRAITS.filter((t) => from.has(t)).map((t) => ({ trait: t, from: from.get(t)! })),
+  };
+}
+
+const traitName = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** A correction to a lesson keeps its XP and each trait between 0 and the lesson's maximum. */
+export function checkLessonCorrection(e: LessonEarnings, change: { xp: number; traits: TraitMap }): string | null {
+  // Only a change that moves a total further out of range is refused (a lesson corrected before this
+  // limit existed can still be brought back toward it).
+  const xp = e.xp.total + change.xp;
+  if ((xp < 0 && change.xp < 0) || (xp > e.max.xp && change.xp > 0)) {
+    const m = e.maxParts;
+    return `This lesson would count ${xp} XP. A lesson stays between 0 and ${e.max.xp} XP (${m.decisions} decisions × ${m.perDecision}, completion ${m.completion}${m.recovery ? `, recovery ${m.recovery}` : ''}, bonus room ${m.bonusRoom}).`;
+  }
+  for (const [t, v] of Object.entries(change.traits) as [Trait, number][]) {
+    if (!v) continue;
+    const now = (e.traits[t] ?? 0) + v;
+    const top = e.max.traits[t] ?? 0;
+    if ((now < 0 && v < 0) || (now > top && v > 0)) return `${traitName(t)} would count ${now} from this lesson. It stays between 0 and ${top} here.`;
+  }
+  return null;
+}

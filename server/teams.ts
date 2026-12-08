@@ -4,6 +4,7 @@ import { CONTENT } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
 import { levelForXp, lookFor, totalsFromLedger, type LedgerEvent, type Outcome } from '../shared/progression.js';
 import type { TeamIdentity, TeamProgressSummary } from '../shared/types.js';
+import { REMOVED_KEEP_DAYS } from '../shared/constants.js';
 
 interface TeamRow {
   id: number;
@@ -33,10 +34,28 @@ export async function loadIdentities(db: Db): Promise<TeamIdentity[]> {
   return rows.map(toIdentity);
 }
 
-/** Removed teams that kept their history (identity only). */
+/** Every history row needs a session of that team, so a team with no session has no history. */
+export const HAS_HISTORY = (alias: string) => `exists (select 1 from training_sessions s where s.team_id = ${alias}.id)`;
+/** Still within the days Bring back is offered. */
+export const RESTORABLE = (alias: string) => `${alias}.archived_at > now() - make_interval(days => ${REMOVED_KEEP_DAYS})`;
+
+/**
+ * Removed teams (identity only): every one can be brought back for REMOVED_KEEP_DAYS; after that a team
+ * with history stays listed (its results stay readable), one without is gone (deleted by `purgeRemoved`).
+ */
 export async function loadArchived(db: Db): Promise<TeamIdentity[]> {
-  const rows = await query<TeamRow & { archived_at: Date }>(db, 'select * from teams where archived_at is not null order by archived_at desc, id');
-  return rows.map((r) => ({ ...toIdentity(r), archivedAt: r.archived_at.toISOString() }));
+  const rows = await query<TeamRow & { archived_at: Date; has_history: boolean; restorable: boolean }>(
+    db,
+    `select t.*, ${HAS_HISTORY('t')} as has_history, ${RESTORABLE('t')} as restorable from teams t
+      where t.archived_at is not null and (${HAS_HISTORY('t')} or ${RESTORABLE('t')})
+      order by t.archived_at desc, t.id`,
+  );
+  return rows.map((r) => ({
+    ...toIdentity(r),
+    archivedAt: r.archived_at.toISOString(),
+    restorableUntil: r.restorable ? new Date(r.archived_at.getTime() + REMOVED_KEEP_DAYS * 86_400_000).toISOString() : null,
+    hasHistory: r.has_history,
+  }));
 }
 
 /**
@@ -156,6 +175,13 @@ export async function loadProgress(db: Db, teamIds: number[]): Promise<Map<numbe
     // setbacks and streaks; shared/progression.ts).
     const mineOutcomes = outcomes.get(id) ?? [];
     const look = lookFor(p, mineOutcomes, approved);
+    // Week → how many of its questions wait to be answered again.
+    const redo: Record<number, number> = {};
+    for (const r of answered) {
+      if (Number(r.team_id) !== id) continue;
+      const waiting = (LESSONS.find((l) => l.week === Number(r.week))?.decisions.length ?? 0) - Number(r.live);
+      if (waiting > 0) redo[Number(r.week)] = waiting;
+    }
     out.set(id, {
       xp: totals.xp,
       level: lvl.level,
@@ -173,10 +199,8 @@ export async function loadProgress(db: Db, teamIds: number[]): Promise<Map<numbe
       mess: look.mess,
       awaitingApproval: pending.filter((r) => Number(r.team_id) === id).map((r) => Number(r.week)),
       unlockedWeeks: unlocks.filter((r) => Number(r.team_id) === id).map((r) => Number(r.week)),
-      redoWeeks: answered
-        .filter((r) => Number(r.team_id) === id && Number(r.live) < (LESSONS.find((l) => l.week === Number(r.week))?.decisions.length ?? 0))
-        .map((r) => Number(r.week))
-        .sort((a, b) => a - b),
+      redoWeeks: Object.keys(redo).map(Number).sort((a, b) => a - b),
+      redoQuestions: redo,
       retakenWeeks: retaken.filter((r) => Number(r.team_id) === id).map((r) => Number(r.week)).sort((a, b) => a - b),
       abilities: totals.abilities,
       traits: totals.traits,

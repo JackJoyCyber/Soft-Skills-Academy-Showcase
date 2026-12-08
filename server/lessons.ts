@@ -208,6 +208,29 @@ export async function recordPendingGrowth(c: Db, teamId: number): Promise<void> 
   }
 }
 
+export const PRACTICE_CLOSED = 'Practice closed unfinished';
+
+/**
+ * An unfinished practice run (replay) never stands in the way: it is closed, recorded as abandoned with
+ * PRACTICE_CLOSED (it earned nothing). `week` limits it to that week's practice. Returns how many closed.
+ */
+export async function closePractice(c: Db, teamId: number, week?: number): Promise<number> {
+  const rows = await query(
+    c,
+    `update attempts set status = 'abandoned', abandon_reason = $2, updated_at = now()
+      where team_id = $1 and status = 'active' and kind = 'replay' and ($3::smallint is null or week = $3) returning id`,
+    [teamId, PRACTICE_CLOSED, week ?? null],
+  );
+  return rows.length;
+}
+
+/** A practice run closes on its own; a lesson that counts (an original still running) must be finished or abandoned first. */
+async function refuseIfLessonRunning(c: Db, teamId: number) {
+  await closePractice(c, teamId);
+  const active = await query<{ week: number }>(c, `select week from attempts where team_id = $1 and status = 'active'`, [teamId]);
+  if (active.length) throw new HttpError(409, 'attempt_active', `Week ${active[0].week} is still in progress for this team. Finish it first.`);
+}
+
 const startSchema = z.object({ id: uuid, week: z.number().int().min(1).max(8), replay: z.boolean().optional() });
 
 export async function startAttempt(req: ApiRequest, idRaw: string): Promise<ApiResult> {
@@ -225,8 +248,7 @@ export async function startAttempt(req: ApiRequest, idRaw: string): Promise<ApiR
     if (session.purpose === 'corrections') throw new HttpError(409, 'corrections_session', 'This session is open for corrections only. Finish it and start a training session to play a lesson.');
     const lesson = lessonFor(week);
     if (!lesson || lesson.status !== 'published') throw new HttpError(409, 'not_published', 'This lesson is not open yet.');
-    const active = await query<{ week: number }>(c, `select week from attempts where team_id = $1 and status = 'active'`, [teamId]);
-    if (active.length) throw new HttpError(409, 'attempt_active', `Week ${active[0].week} is still in progress for this team. Finish it first.`);
+    await refuseIfLessonRunning(c, teamId);
     await recordPendingGrowth(c, teamId);
     const done = await query(c, `select 1 from attempts where team_id = $1 and week = $2 and kind = 'original' and status = 'completed'`, [teamId, week]);
     if (replay) {
@@ -456,8 +478,7 @@ export async function openRedo(req: ApiRequest, teamRaw: string): Promise<ApiRes
     const session = await requireSessionTeam(c, attempt.teamId);
     if (session.purpose === 'corrections') throw new HttpError(409, 'corrections_session', 'This session is open for corrections only. Start a training session to answer the question again.');
     if (attempt.kind !== 'original' || attempt.status !== 'completed' || !attempt.approvedAt) throw new HttpError(409, 'not_redoable', 'Only a completed lesson can be opened to answer a question again.');
-    const active = await query<{ week: number }>(c, `select week from attempts where team_id = $1 and status = 'active'`, [attempt.teamId]);
-    if (active.length) throw new HttpError(409, 'attempt_active', `Week ${active[0].week} is still in progress for this team. Finish it first.`);
+    await refuseIfLessonRunning(c, attempt.teamId);
     const missing = missingKeys(lesson, await liveDecisions(c, attempt.id));
     const open = await openRedoOf(c, attempt);
     if (!missing.length && !open) throw new HttpError(409, 'nothing_to_redo', 'Every question in this lesson has a live answer.');

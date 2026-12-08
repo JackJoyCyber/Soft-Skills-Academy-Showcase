@@ -1,11 +1,12 @@
 // Browser walkthrough of adding and removing teams: up to ten teams on the ring, each with its own
-// look (the five extra looks included); a look another team has can't be chosen; removing a team
-// with no history deletes it, removing one with history keeps it under "Removed teams" with its
-// history; bringing a team back; no team changes during a session; accessibility scan; screenshots
-// of the ring with six and ten teams.
+// look (the five extra looks included); a look another team has can't be chosen; a removed team goes
+// under "Removed teams" (history kept) and can be brought back for 14 days, after which one with no
+// history is gone (the clock is turned back in the database for that check); bringing a team back; no
+// team changes during a session; accessibility scan; screenshots of the ring with six and ten teams.
 // Run after day5.ts on the same database, with `npm run local` running.
 // Usage: npx tsx e2e/day6.ts [baseUrl] [screenshotDir]   (CHROME_PATH overrides the Chrome location)
 import { chromium } from 'playwright-core';
+import pg from 'pg';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { AppState, TeamCard } from '../shared/types';
@@ -140,7 +141,7 @@ await page.getByTestId('facilitator-mode').waitFor();
 await openAdmin(page, 'teams');
 await wait(800);
 
-// ---------- Removing: no history → deleted ----------
+// ---------- Removing a team with no history: kept 14 days to bring back ----------
 await page.getByTestId('team-row-6').click();
 await wait(900);
 await page.getByTestId('remove-team').click();
@@ -148,7 +149,11 @@ await wait(300);
 check('a click does not remove a team', (await count()) === '10 of 10');
 await removeFront();
 check('a team with no history is removed', (await count()) === '9 of 10' && !(await ringIds()).includes('6'));
-check('…and deleted, not kept under Removed teams', (await page.getByTestId('archived-teams').count()) === 0, await message());
+check(
+  '…and listed under Removed teams, to bring back for 14 days',
+  (await page.getByTestId('restore-team-6').count()) === 1 && /can come back until \w+ \d+/.test(await page.getByTestId('removed-when-6').innerText()) && (await message()).includes('for 14 days'),
+  await message(),
+);
 check('the ring moves to another team', (await frontId()) !== '6');
 
 // ---------- Change a look in Team details (Maya's look is free again) ----------
@@ -167,7 +172,7 @@ await wait(900);
 await removeFront();
 check('Team Harbor is off the ring', !(await ringIds()).includes('1'));
 check('Team Harbor is listed under Removed teams', (await page.getByTestId('archived-teams').innerText()).includes('Team Harbor'));
-check('the message says its history is kept', (await message()).includes('history is kept'), await message());
+check('the message says it can be brought back', (await message()).includes('brought back from Removed teams'), await message());
 check('Team Harbor is not offered for a session', !(await page.getByRole('radiogroup', { name: 'Team for this session' }).innerText()).includes('Team Harbor'));
 await page.screenshot({ path: `${OUT}/03-removed-teams.png` });
 await page.getByTestId('teams-panel').screenshot({ path: `${OUT}/04-teams-panel.png` });
@@ -185,8 +190,18 @@ await wait(1000);
 const back = (await state()).teams.find((t) => t.id === 1);
 check('Team Harbor is back on the ring with its look', back?.characterId === 'avery' && (await ringIds()).includes('1'));
 check('…and its history is intact', back?.progress?.xp === harborXp, `${back?.progress?.xp} XP`);
-check('the Removed teams list is empty again', (await page.getByTestId('archived-teams').count()) === 0);
+check('Team Harbor is no longer under Removed teams', (await page.getByTestId('restore-team-1').count()) === 0 && (await page.getByTestId('removed-when-1').count()) === 0 && !(await state()).archivedTeams.some((t) => t.id === 1));
 check('the ring brings the returning team to the front', (await frontId()) === '1');
+// 14 days on, a removed team with no history is gone (turn its clock back in the database).
+const db = new pg.Client({ connectionString: process.env.WALK_DB ?? 'postgres://postgres@127.0.0.1:54329/ssa_dev' });
+await db.connect();
+await db.query(`update teams set archived_at = now() - interval '15 days' where id = 6`);
+await db.end();
+await page.reload();
+await page.getByTestId('facilitator-mode').waitFor();
+await openAdmin(page, 'teams');
+await wait(600);
+check('after 14 days a removed team with no history is gone', (await page.getByTestId('restore-team-6').count()) === 0 && !(await state()).archivedTeams.some((t) => t.id === 6));
 
 // ---------- No team changes during a session ----------
 await closeAdmin(page);

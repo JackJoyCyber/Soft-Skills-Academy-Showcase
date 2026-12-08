@@ -363,6 +363,26 @@ const xpBeforeLesson = opened.teams.find((t) => t.id === 1)!.progress!.xp;
 const approvedRow = page.locator('[data-testid="history-attempt"][data-status="Completed"]').first();
 await approvedRow.getByTestId('correct-lesson').click();
 await approvedRow.getByTestId('correction-form').waitFor();
+const earned = (await getJson<TeamHistory>('/api/teams/1/history')).attempts.find((a) => a.status === 'completed' && a.earnings)!.earnings!;
+const earnedCard = approvedRow.getByTestId('correction-context');
+check(
+  'the correction form shows what the lesson earned by source, the team’s traits and where each trait scores',
+  (await earnedCard.innerText()).includes(`This lesson counts ${earned.xp.total} XP`) &&
+    (await earnedCard.getByTestId('earned-sources').innerText()).includes(`decisions ${earned.xp.decisions}`) &&
+    (await earnedCard.getByTestId('lesson-limit').innerText()).includes(`between 0 and ${earned.max.xp} XP`) &&
+    (await earnedCard.getByTestId('trait-sources').locator('tbody tr').count()) >= earned.scoring.length &&
+    (await earnedCard.getByTestId('trait-sources').innerText()).includes('Decision 1 +3'),
+);
+await approvedRow.locator('[data-testid$="-xp"]').fill('30');
+await wait(200);
+const overLimit = earned.xp.total + 30 > earned.max.xp;
+check(
+  'a correction past the lesson’s maximum is refused in the form (and on the server)',
+  overLimit === (await approvedRow.getByTestId('correction-problem').innerText().catch(() => '')).includes(`between 0 and ${earned.max.xp} XP`),
+  `${earned.xp.total} + 30 of ${earned.max.xp}`,
+);
+check('the reason hint no longer suggests a correction for a mistaken answer', !(await approvedRow.getByTestId('correction-form').getByPlaceholder(/./).getAttribute('placeholder'))!.includes('by mistake'));
+await approvedRow.getByTestId('correction-form').screenshot({ path: `${OUT}/07a-correction-form.png` });
 await approvedRow.locator('[data-testid$="-xp"]').fill('-5');
 await approvedRow.getByTestId('correction-form').getByPlaceholder(/./).fill('Counted twice in the room');
 await holdTestId(page, 'save-correction');
@@ -389,9 +409,24 @@ await closeAdmin(page);
 await page.getByRole('radiogroup', { name: 'Team for this session' }).getByText('Team Harbor').click();
 await holdTestId(page, 'start-session');
 await page.getByTestId('running-session').waitFor();
+// A practice run of Week 1 left unfinished (as if Replay as practice had been pressed earlier).
+const practiceId = await page.evaluate(async () => {
+  const id = crypto.randomUUID();
+  await fetch('/api/teams/1/attempts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, week: 1, replay: true }) });
+  return id;
+});
+await page.reload();
+await page.getByTestId('running-session').waitFor();
+await wait(600);
+check('the team card on the ring lists the answer to redo', (await page.getByTestId('team-flags').innerText()).includes('Week 1: 1 answer to redo'));
 await page.getByTestId('nav-office').click();
 await page.getByTestId('office').waitFor();
 await wait(600);
+check(
+  'the office index and the week’s marker show it in amber',
+  (await page.getByTestId('index-status-1').innerText()) === 'Completed · 1 to answer again' && (await page.getByTestId('hotspot-flag-1').count()) === 1 && (await page.getByTestId('hotspot-1').getAttribute('data-flag')) === 'redo',
+  await page.getByTestId('index-status-1').innerText(),
+);
 await page.keyboard.press('1');
 await page.locator('[data-testid="destination-card"][data-week="1"]').waitFor();
 await page.getByTestId('redo-lesson').waitFor({ timeout: 5000 }).catch(async () => console.log('card:', await page.getByTestId('destination-card').innerText()));
@@ -399,8 +434,17 @@ check(
   'the office card offers to answer the voided decision again (later weeks stay open)',
   (await page.getByTestId('redo-note').count()) === 1 && (await page.getByTestId('redo-lesson').count()) === 1 && (await page.getByTestId('hotspot-2').getAttribute('data-status')) === 'next',
 );
+check(
+  'an unfinished practice run does not hide it: the card says it closes, and offers no practice while an answer waits',
+  (await page.getByTestId('practice-closes').count()) === 1 && (await page.getByTestId('replay-lesson').count()) === 0 && (await page.getByTestId('resume-lesson').count()) === 0,
+  await page.getByTestId('destination-card').innerText(),
+);
 await page.getByTestId('redo-lesson').click();
 await page.getByTestId('lesson').waitFor();
+check(
+  'answering again closes the practice run (recorded as abandoned, nothing earned)',
+  (await getJson<TeamHistory>('/api/teams/1/history')).attempts.find((a) => a.id === practiceId)?.abandonReason === 'Practice closed unfinished',
+);
 await wait(600);
 check(
   'the lesson opens directly at that decision, marked as answered again in the panel (no lesson timing)',
@@ -408,7 +452,7 @@ check(
 );
 await page.screenshot({ path: `${OUT}/08-redo-decision.png` });
 // Week 1's Decision 2 reads differently when Decision 1 was A or C: answer so that it changes.
-const voidedD1 = (await getJson<TeamHistory>('/api/teams/1/history')).attempts.find((a) => a.week === 1)!.decisions.find((d) => d.decisionKey === 'd1' && d.voided)!.choiceKey;
+const voidedD1 = (await getJson<TeamHistory>('/api/teams/1/history')).attempts.find((a) => a.week === 1 && a.kind === 'original' && a.status === 'completed')!.decisions.find((d) => d.decisionKey === 'd1' && d.voided)!.choiceKey;
 const newD1 = ['A', 'C'].includes(voidedD1) ? 'B' : 'A';
 await page.keyboard.press(newD1 === 'B' ? '2' : '1');
 await page.keyboard.down('Enter');
@@ -448,7 +492,7 @@ await wait(500);
 check('the office shows Week 1 completed again', (await page.getByTestId('redo-note').count()) === 0 && (await page.getByTestId('hotspot-1').getAttribute('data-status')) === 'completed');
 const historyRows = page.getByTestId('history-attempt');
 if (!(await historyRows.count())) await page.getByTestId('history-toggle').click();
-const week1Row = historyRows.filter({ hasText: 'Week 1' }).first();
+const week1Row = page.locator('[data-testid="history-attempt"][data-kind="original"][data-status="Completed"]').filter({ hasText: 'Week 1' }).first();
 await week1Row.getByTestId('retake-lesson').click();
 await page.getByTestId('reason-input').fill('Played with half the team');
 await page.getByTestId('reason-confirm').click();
@@ -460,6 +504,10 @@ await page.keyboard.press('1');
 await page.locator('[data-testid="destination-card"][data-week="1"]').waitFor();
 await wait(500);
 check('Week 1 is up next again, to play from the start', (await page.getByTestId('hotspot-1').getAttribute('data-status')) === 'next' && (await page.getByTestId('retake-note').count()) === 1 && (await page.getByTestId('start-lesson').count()) === 1);
+check(
+  'the index reads "Retake · up next", the marker is amber and the card says the emblem comes back with the retake',
+  (await page.getByTestId('index-status-1').innerText()) === 'Retake · up next' && (await page.getByTestId('hotspot-1').getAttribute('data-flag')) === 'retake' && (await page.getByTestId('retake-note').innerText()).includes('emblem comes back'),
+);
 await page.screenshot({ path: `${OUT}/09-retake.png` });
 await holdTestId(page, 'end-session');
 await page.getByTestId('running-session').waitFor({ state: 'detached' });

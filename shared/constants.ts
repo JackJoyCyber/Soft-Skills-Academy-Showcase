@@ -6,5 +6,7 @@ export const REACTIONS = ['neutral', 'thinking', 'pleased', 'concerned'] as cons
 export const CHOICE_KEYS = ['A', 'B', 'C', 'D'] as const;
 /** Active teams the app can hold at once (removed teams with history are archived, not counted). */
 export const MAX_ACTIVE_TEAMS = 10;
+/** A removed team can be brought back for this many days; after that one with no history is deleted. */
+export const REMOVED_KEEP_DAYS = 14;
 /** Archived teams keep their id, so ids run up to this. */
 export const MAX_TEAM_ID = 99;

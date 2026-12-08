@@ -8,6 +8,7 @@
 // Usage: npx tsx e2e/day7.ts [baseUrl] [screenshotDir]   (CHROME_PATH overrides the Chrome location)
 import { chromium, type Page } from 'playwright-core';
 import { mkdirSync, readFileSync } from 'node:fs';
+import pg from 'pg';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type { AppState, BackupStatus } from '../shared/types';
@@ -97,7 +98,7 @@ check('…with no scripts and nothing personal beyond team and character names',
 check('the panel confirms the report', (await dataMessage()).includes(report.name));
 const csv = await downloadBy('results-csv');
 const csvLines = csv.text.split('\r\n').filter(Boolean);
-check('the results table downloads as CSV with one row per team', /^ssa-results-\d{4}-\d{2}-\d{2}\.csv$/.test(csv.name) && csvLines.length === 1 + before.teams.length + before.archivedTeams.length, `${csvLines.length - 1} rows`);
+check('the results table downloads as CSV with one row per team', /^ssa-results-\d{4}-\d{2}-\d{2}\.csv$/.test(csv.name) && csvLines.length === 1 + before.teams.length + before.archivedTeams.filter((t) => t.hasHistory).length, `${csvLines.length - 1} rows`);
 check('…with level, XP, stage, abilities and the seven traits as columns', /^Team,Character,Status,Level,XP,Stage,.*Abilities.*Empathy/.test(csvLines[0]));
 check('…and Team Harbor’s XP as on the team card', csvLines.some((l) => l.startsWith(`Team Harbor,Avery,Active,`) && l.split(',')[4] === String(harbor.progress!.xp)));
 
@@ -116,7 +117,7 @@ await reportPage.close();
 // ---------- Results by team: picker, on-screen results, the team's own downloads ----------
 const picker = page.getByTestId('results-team-picker');
 await picker.waitFor();
-check('the Data tab lists every team, removed ones too, in a team picker', (await page.getByTestId('results-team').count()) === before.teams.length + before.archivedTeams.length);
+check('the Data tab lists every team, removed ones with history too, in a team picker', (await page.getByTestId('results-team').count()) === before.teams.length + before.archivedTeams.filter((t) => t.hasHistory).length);
 await page.getByTestId('results-team-picker').getByRole('radio', { name: 'Team Harbor', exact: true }).click();
 const detail = page.getByTestId('team-results-detail');
 await detail.waitFor();
@@ -151,6 +152,20 @@ check('the ring still holds ten teams', afterRestart.teams.length === 10);
 check('the earlier run is under Removed teams with the date', afterRestart.archivedTeams.some((t) => t.id === 1 && t.archivedAt) && /removed \w+/.test(await page.getByTestId('archived-teams').innerText()));
 check('the fresh team is at the front and offers no "Start over"', (await page.locator('[data-front="true"]').getAttribute('data-testid')) === `carousel-item-${fresh?.id}` && (await page.getByTestId('restart-team').count()) === 0);
 await page.getByTestId('teams-panel').screenshot({ path: `${OUT}/03-started-over.png` });
+check('the earlier run can be brought back for 14 days', (await page.getByTestId('restore-team-1').count()) === 1 && (await page.getByTestId('removed-when-1').innerText()).includes('can come back until'));
+// 14 days on (the clock turned back in the database): it stays listed with its results, without Bring back.
+const db = new pg.Client({ connectionString: process.env.WALK_DB ?? 'postgres://postgres@127.0.0.1:54329/ssa_dev' });
+await db.connect();
+await db.query(`update teams set archived_at = now() - interval '20 days' where id = 1`);
+await db.end();
+await page.reload();
+await page.getByTestId('facilitator-mode').waitFor();
+await openAdmin(page, 'teams');
+await wait(600);
+check(
+  'after 14 days a removed team with history stays listed, results kept, without Bring back',
+  (await page.getByTestId('restore-team-1').count()) === 0 && (await page.getByTestId('removed-when-1').innerText()).includes('results kept') && (await getJson<{ teams: { id: number }[] }>('/api/results')).teams.some((t) => t.id === 1),
+);
 
 // ---------- The reset waits for a full download ----------
 await openAdmin(page, 'data');

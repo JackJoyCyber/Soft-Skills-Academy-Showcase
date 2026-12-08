@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT } from '../shared/generated/content.js';
 import { iso, FLOOR } from '../src/office/iso.js';
 import { CHAR_H, COWORKER_H, emblemFlag, propBox, FEET, FRAME_RATIO, SEATED_DROP, isLocationId, OFFICE_LAYOUT, PIN_R, PIN_Z, SLOT, zoneCenter, zonePoint, type LocationId } from '../src/office/layout.js';
-import { destinationStatus, nextWeek, stepWeek } from '../src/office/model.js';
+import { destinationStatus, flagLines, nextWeek, statusLine, stepWeek, weekFlag } from '../src/office/model.js';
 import { earnedEmblems } from '../src/office/Emblems.js';
 import type { TeamProgressSummary } from '../shared/types.js';
 
 const weeks = CONTENT.curriculum.weeks;
-const progress = (completedWeeks: number[], unlockedWeeks: number[] = [], retakenWeeks: number[] = []): TeamProgressSummary => ({
+const progress = (completedWeeks: number[], unlockedWeeks: number[] = [], retakenWeeks: number[] = [], redoQuestions: Record<number, number> = {}): TeamProgressSummary => ({
   xp: 0, level: 1, levelFloor: 0, nextLevelAt: 100, stage: 1, stageName: 'New Hire', lessonsCompleted: completedWeeks.length,
-  completedWeeks, outcomes: [], steps: 0, par: 0, rough: false, mess: 0, lessonsApproved: completedWeeks.length, awaitingApproval: [], unlockedWeeks, redoWeeks: [], retakenWeeks, abilities: [], traits: {} as TeamProgressSummary['traits'],
+  completedWeeks, outcomes: [], steps: 0, par: 0, rough: false, mess: 0, lessonsApproved: completedWeeks.length, awaitingApproval: [], unlockedWeeks, redoWeeks: Object.keys(redoQuestions).map(Number), redoQuestions, retakenWeeks, abilities: [], traits: {} as TeamProgressSummary['traits'],
 });
 
 describe('office layout', () => {
@@ -138,6 +138,20 @@ describe('destination status', () => {
     // Week 2 done early: week 3 still waits for week 1.
     expect(destinationStatus(published[2], published, progress([2]))).toBe('locked');
     expect(destinationStatus(published[0], published, progress([2]))).toBe('next');
+  });
+
+  it('flags answers to give again and lessons to retake, in the index, on the marker and on the team card', () => {
+    const all = weeks.map((w) => ({ ...w, status: 'published' as const }));
+    const p = progress([1, 2], [], [3], { 2: 1 });
+    expect(weekFlag(1, p)).toBeNull();
+    expect(weekFlag(2, p)).toEqual({ kind: 'redo', count: 1 });
+    expect(weekFlag(3, p)).toEqual({ kind: 'retake' });
+    expect(statusLine(destinationStatus(all[1], all, p), weekFlag(2, p))).toBe('Completed · 1 to answer again');
+    expect(statusLine(destinationStatus(all[2], all, p), weekFlag(3, p))).toBe('Retake · up next');
+    expect(statusLine(destinationStatus(all[3], all, p), weekFlag(4, p))).toBe('Open'); // later weeks never held back
+    expect(flagLines(p)).toEqual(['Week 2: 1 answer to redo', 'Week 3: set to retake']);
+    expect(flagLines(progress([1], [], [], { 1: 2 }))).toEqual(['Week 1: 2 answers to redo']);
+    expect(flagLines(progress([1]))).toEqual([]);
   });
 
   it('steps through the eight weeks with wrap-around', () => {

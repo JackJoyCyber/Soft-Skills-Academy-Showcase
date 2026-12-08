@@ -1,6 +1,7 @@
 // Adding, removing and bringing back teams (Facilitator Mode, between sessions only). Up to ten
-// teams, each with its own look. Removing a team with saved history keeps it under "Removed
-// teams" (history intact, off the ring); a team with no history is simply deleted.
+// teams, each with its own look. A removed team goes under "Removed teams" (off the ring, history kept)
+// and can be brought back for 14 days (REMOVED_KEEP_DAYS); after that a team with history stays listed
+// without Bring back, and one with no history is deleted by the server.
 import { useState } from 'react';
 import { api, ApiError } from '../api/client';
 import { Button } from '../components/Dialog';
@@ -8,6 +9,9 @@ import { HoldButton } from '../components/HoldButton';
 import { SoftCharacter } from '../components/SoftCharacter';
 import { CONTENT, PALETTE, paletteHex } from '../lib/content';
 import { useStore } from '../store';
+import { REMOVED_KEEP_DAYS } from '../../shared/constants';
+
+const day = (iso: string) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
 import { MAX_ACTIVE_TEAMS } from '../../shared/constants';
 import type { AppState, TeamIdentity } from '../../shared/types';
 
@@ -90,9 +94,9 @@ export function TeamsPanel({ disabled }: { disabled: boolean }) {
   const remove = () =>
     run(async () => {
       const name = front.teamName;
-      const r = await api<{ outcome: 'deleted' | 'archived'; state: AppState }>('POST', `/api/teams/${front.id}/remove`, {});
+      const r = await api<{ state: AppState }>('POST', `/api/teams/${front.id}/remove`, {});
       setState(r.state);
-      setMessage(r.outcome === 'archived' ? `${name} was removed. Its history is kept under Removed teams.` : `${name} was removed.`);
+      setMessage(`${name} was removed. It can be brought back from Removed teams for ${REMOVED_KEEP_DAYS} days.`);
     });
 
   const restart = () =>
@@ -154,7 +158,7 @@ export function TeamsPanel({ disabled }: { disabled: boolean }) {
             Hold to remove {front.teamName}
           </HoldButton>
           <p className="mt-1.5 text-xs text-ink-faint">
-            {teams.length <= 1 ? 'The app needs at least one team.' : 'A team with saved history is kept under Removed teams and can be brought back; a team with no history is deleted.'}
+            {teams.length <= 1 ? 'The app needs at least one team.' : `It goes under Removed teams and can be brought back for ${REMOVED_KEEP_DAYS} days. After that a team with history stays listed (its results are kept); one with none is deleted.`}
           </p>
           {front.progress && (front.progress.lessonsCompleted > 0 || front.progress.awaitingApproval.length > 0 || front.progress.unlockedWeeks.length > 0 || front.progress.xp > 0) && (
             <>
@@ -183,24 +187,31 @@ export function TeamsPanel({ disabled }: { disabled: boolean }) {
       {state.archivedTeams.length > 0 && (
         <div className="mt-4 border-t border-white/10 pt-3" data-testid="archived-teams">
           <h3 className="text-sm font-bold text-ink">Removed teams</h3>
-          <p className="mt-0.5 text-xs text-ink-faint">History kept. Bring a team back to put it on the ring again.</p>
+          <p className="mt-0.5 text-xs text-ink-faint">History kept. Bring a team back within {REMOVED_KEEP_DAYS} days to put it on the ring again.</p>
           <ul className="mt-2 space-y-1.5">
             {state.archivedTeams.map((t) => (
               <li key={t.id} className="flex items-center gap-2.5 rounded-xl border border-white/10 px-2 py-1.5">
                 <LookHead id={t.characterId} accent={paletteHex(t.paletteKey)} size={32} />
                 <span className="min-w-0 truncate text-ink">
                   {t.teamName} <span className="text-ink-soft">· {t.characterName}</span>
-                  {t.archivedAt && <span className="block text-xs text-ink-faint">removed {new Date(t.archivedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>}
+                  {t.archivedAt && (
+                    <span className="block text-xs text-ink-faint" data-testid={`removed-when-${t.id}`}>
+                      removed {day(t.archivedAt)}
+                      {t.restorableUntil ? ` · can come back until ${day(t.restorableUntil)}` : t.hasHistory === false ? '' : ' · results kept (Admin → Data)'}
+                    </span>
+                  )}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void restore(t)}
-                  disabled={disabled || busy || full}
-                  data-testid={`restore-team-${t.id}`}
-                  className="focus-ring ml-auto shrink-0 whitespace-nowrap rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-sm font-semibold text-ink hover:bg-white/15 disabled:opacity-40"
-                >
-                  Bring back
-                </button>
+                {t.restorableUntil !== null && (
+                  <button
+                    type="button"
+                    onClick={() => void restore(t)}
+                    disabled={disabled || busy || full}
+                    data-testid={`restore-team-${t.id}`}
+                    className="focus-ring ml-auto shrink-0 whitespace-nowrap rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-sm font-semibold text-ink hover:bg-white/15 disabled:opacity-40"
+                  >
+                    Bring back
+                  </button>
+                )}
               </li>
             ))}
           </ul>

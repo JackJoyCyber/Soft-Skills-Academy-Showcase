@@ -12,7 +12,7 @@ import { CharacterArt, CoworkerArt } from '../components/CharacterArt';
 import { CONTENT, paletteHex, WEEKS } from '../lib/content';
 import { iso, UNIT, type Pt } from '../office/iso';
 import { CHAR_H, COWORKER_H, FEET, FRAME_RATIO, isLocationId, OFFICE_LAYOUT, PIN_R, PIN_Z, zoneCenter, zonePoint, type LocationId } from '../office/layout';
-import { destinationStatus, nextWeek, STATUS_LABEL, type DestinationStatus } from '../office/model';
+import { destinationStatus, nextWeek, statusLine, weekFlag, type DestinationStatus, type WeekFlag } from '../office/model';
 import { OfficeEmblems } from '../office/Emblems';
 import { OFFICE_FRONT, OfficeScene } from '../office/OfficeScene';
 import { useStore } from '../store';
@@ -164,6 +164,7 @@ export function OfficeView({ team, focusWeek, onFocus, onBack, onlyWeeks }: View
             key={w.week}
             week={w}
             status={destinationStatus(w, weeks, progress)}
+            flag={weekFlag(w.week, progress)}
             earned={!!progress?.abilities.includes(w.ability)}
             accent={accent}
             focused={focus?.week === w.week}
@@ -209,7 +210,7 @@ export function OfficeView({ team, focusWeek, onFocus, onBack, onlyWeeks }: View
   );
 }
 
-function Hotspot({ week, status, earned, accent, focused, dimmed, here, hovered, onHover, onClick }: { week: WeekInfo; status: DestinationStatus; earned: boolean; accent: string; focused: boolean; dimmed: boolean; here: boolean; hovered: boolean; onHover: (on: boolean) => void; onClick: () => void }) {
+function Hotspot({ week, status, flag, earned, accent, focused, dimmed, here, hovered, onHover, onClick }: { week: WeekInfo; status: DestinationStatus; flag: WeekFlag | null; earned: boolean; accent: string; focused: boolean; dimmed: boolean; here: boolean; hovered: boolean; onHover: (on: boolean) => void; onClick: () => void }) {
   const [cx, cy] = zoneCenter(locationOf(week));
   const p = iso(cx, cy, PIN_Z);
   const completed = status === 'completed';
@@ -225,15 +226,26 @@ function Hotspot({ week, status, earned, accent, focused, dimmed, here, hovered,
       onBlur={() => onHover(false)}
       className={`focus-ring absolute h-[62px] w-[62px] rounded-full transition-opacity duration-500 ${dimmed ? 'opacity-0' : 'opacity-100'}`}
       style={{ left: p.x - PIN_R, top: p.y - PIN_R, pointerEvents: dimmed ? 'none' : undefined, zIndex: hovered ? 2 : 1 }}
-      aria-label={`Week ${week.week}: ${week.skill}, ${week.locationLabel.toLowerCase()}, ${STATUS_LABEL[status].toLowerCase()}${earned ? `, ${week.ability} ability earned` : ''}`}
+      aria-label={`Week ${week.week}: ${week.skill}, ${week.locationLabel.toLowerCase()}, ${statusLine(status, flag).toLowerCase()}${earned ? `, ${week.ability} ability earned` : ''}`}
       aria-pressed={focused}
       data-testid={`hotspot-${week.week}`}
       data-status={status}
+      data-flag={flag?.kind}
       tabIndex={dimmed ? -1 : 0}
     >
       <span className={`relative flex h-[62px] w-[62px] items-center justify-center rounded-full border-[3px] text-[28px] font-extrabold shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-transform ${focused ? '' : 'float-y'} ${hovered ? 'scale-115' : ''}`} style={{ borderColor: ring, background: completed ? accent : '#0f1830', color: completed ? '#0b1120' : soon ? '#c3cbdc' : '#ffd27a' }}>
         {(here || focused) && !soon && <span className="hotspot-pulse absolute inset-0 rounded-full border-[3px]" style={{ borderColor: ring }} />}
         {completed ? <AbilityGlyph week={week.week} color="#0b1120" size={36} /> : week.week}
+        {/* amber marker: an answer to give again, or the lesson set to be retaken */}
+        {flag && (
+          <span
+            className="absolute -right-2 -top-2 flex h-[26px] min-w-[26px] items-center justify-center rounded-full border-2 border-[#0b1120] bg-[#ffd27a] px-1 text-[15px] font-extrabold text-[#0b1120]"
+            data-testid={`hotspot-flag-${week.week}`}
+            aria-hidden="true"
+          >
+            {flag.kind === 'redo' ? flag.count : '↺'}
+          </span>
+        )}
       </span>
       {/* stem down to the zone floor, so the marker reads as belonging to this zone */}
       <span className="pointer-events-none absolute left-1/2 top-[62px] w-[3px] -translate-x-1/2 rounded-full" style={{ height: PIN_Z * UNIT - PIN_R, background: `linear-gradient(${ring}, transparent)` }} />
@@ -254,6 +266,7 @@ function WeekIndex({ weeks, team, accent, focusWeek, hoverWeek, onHover, onFocus
       <ol className="space-y-2">
         {weeks.map((w) => {
           const status = destinationStatus(w, weeks, team.progress);
+          const flag = weekFlag(w.week, team.progress);
           const active = focusWeek === w.week;
           return (
             <li key={w.week}>
@@ -277,7 +290,9 @@ function WeekIndex({ weeks, team, accent, focusWeek, hoverWeek, onHover, onFocus
                 </span>
                 <span className="min-w-0">
                   <span className={`block truncate text-[22px] font-semibold leading-tight ${status === 'soon' ? 'text-ink-soft' : 'text-ink'}`}>{w.skill}</span>
-                  <span className="block text-[16px] text-ink-faint">{STATUS_LABEL[status]}</span>
+                  <span className={`block text-[16px] ${flag ? 'font-semibold text-[#ffd27a]' : 'text-ink-faint'}`} data-testid={`index-status-${w.week}`}>
+                    {statusLine(status, flag)}
+                  </span>
                 </span>
               </button>
             </li>
@@ -370,10 +385,19 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
   }
   if (correctionsOnly) return note('Lessons start in a training session.');
   const mine = loadedTeam === team.id ? attempt : null;
-  if (mine && mine.week === week.week && mine.status === 'active') {
+  // An unfinished practice run never holds anything back: starting a lesson, answering again or a retake closes it.
+  const practice = mine?.status === 'active' && mine.kind === 'replay' ? mine : null;
+  const flag = weekFlag(week.week, team.progress);
+  const practiceNote = (action: string) =>
+    practice && (
+      <div className="mt-3 text-center text-[19px] text-ink-faint" data-testid="practice-closes">
+        {action} closes the unfinished practice run of Week {practice.week} (practice earns nothing).
+      </div>
+    );
+  if (mine && mine.week === week.week && mine.status === 'active' && (!practice || !flag)) {
     return (
       <>
-        {button(mine.kind === 'replay' ? 'Resume practice' : 'Resume lesson', () => setScreen('lesson'), 'resume-lesson')}
+        {button(practice ? 'Resume practice' : 'Resume lesson', () => setScreen('lesson'), 'resume-lesson')}
         <div className="mt-3 text-center text-[19px] text-ink-faint">Saved at: {stepName(step)}</div>
       </>
     );
@@ -381,20 +405,29 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
   if (mine && mine.week === week.week && mine.status === 'completed' && !mine.approvedAt) {
     return button('Show the lesson summary', showSummary, 'resume-lesson');
   }
-  if (mine?.status === 'active') return note(`Week ${mine.week} is still in progress. Finish it first.`);
+  if (mine?.status === 'active' && !practice) return note(`Week ${mine.week} is still in progress. Finish it first.`);
   if (mine?.status === 'completed' && !mine.approvedAt) return note(`Week ${mine.week} is being saved. Open its summary first.`, 'awaiting-approval');
 
   if (status === 'completed') {
-    const redoWaiting = !!team.progress?.redoWeeks.includes(week.week);
+    const redoWaiting = flag?.kind === 'redo';
     const redoOpen = !!(mine && mine.week === week.week && mine.status === 'completed' && mine.redo);
+    const count = flag?.kind === 'redo' ? flag.count : 0;
     return (
       <>
         {redoWaiting
-          ? note('A decision in this lesson was voided. Answer it again to finish the lesson’s score.', 'redo-note')
+          ? note(
+              count === 1
+                ? 'A decision in this lesson was voided. Answer it again to finish the lesson’s score.'
+                : `${count} decisions in this lesson were voided. Answer them again to finish the lesson’s score.`,
+              'redo-note',
+            )
           : note(`${team.characterName} completed this destination.`)}
-        {redoWaiting && (redoOpen ? button('Resume: answer it again', () => void redo(), 'resume-redo') : button('Answer the voided decision again', () => void redo(), 'redo-lesson'))}
+        {redoWaiting && (redoOpen ? button('Resume: answer it again', () => void redo(), 'resume-redo') : button(count === 1 ? 'Answer the voided decision again' : 'Answer the voided decisions again', () => void redo(), 'redo-lesson'))}
+        {redoWaiting && practiceNote('Answering again')}
         {!redoWaiting && mine && mine.week === week.week && mine.approvedAt && button('Show the lesson summary', showSummary, 'resume-lesson', true)}
-        {button('Replay as practice', () => void start(true), 'replay-lesson', true)}
+        {/* Practice waits until the lesson's own answers are complete. */}
+        {!redoWaiting && button('Replay as practice', () => void start(true), 'replay-lesson', true)}
+        {!redoWaiting && practiceNote('Starting a new one')}
         {errorLine}
       </>
     );
@@ -432,8 +465,9 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
   }
   return (
     <>
-      {team.progress?.retakenWeeks.includes(week.week) && note('Set aside to be retaken: play it again from the start. It is scored afresh.', 'retake-note')}
+      {flag?.kind === 'retake' && note(`Set aside to be retaken: play it again from the start. It is scored afresh, and the ${week.ability} emblem comes back when it is completed.`, 'retake-note')}
       {button(status === 'next' ? 'Start lesson' : 'Start this lesson', () => void start(false), 'start-lesson')}
+      {practiceNote('Starting')}
       {errorLine}
     </>
   );

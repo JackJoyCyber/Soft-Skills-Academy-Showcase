@@ -14,7 +14,7 @@ import { getPool, query, tx, type Db } from './db.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertNoActiveSession, getActiveSession, parseTeamId } from './scope.js';
 import { getState } from './handlers.js';
-import { loadProgress, toIdentity } from './teams.js';
+import { HAS_HISTORY, loadProgress, toIdentity } from './teams.js';
 import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
 import { MAX_TEAM_ID } from '../shared/constants.js';
@@ -56,7 +56,7 @@ export async function lastHistoryChange(db: Db): Promise<Date | null> {
 // Final results
 // ---------------------------------------------------------------------------
 export async function buildResults(db: Db): Promise<CohortResults> {
-  const teams = await query<Parameters<typeof toIdentity>[0] & { archived_at: Date | null }>(db, 'select * from teams order by archived_at nulls first, id');
+  const teams = await query<Parameters<typeof toIdentity>[0] & { archived_at: Date | null }>(db, `select * from teams t where t.archived_at is null or ${HAS_HISTORY('t')} order by archived_at nulls first, id`); // a removed team with no history has no results
   const ids = teams.map((t) => Number(t.id));
   const progress = await loadProgress(db, ids);
   // Sessions opened only to correct a record are not training sessions.

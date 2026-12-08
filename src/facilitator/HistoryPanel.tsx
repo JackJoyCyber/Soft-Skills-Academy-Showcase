@@ -15,6 +15,7 @@ import { AwardEditor, blankAward } from './ApprovalForm';
 import { HoldButton } from '../components/HoldButton';
 import { CONTENT } from '../lib/content';
 import { checkAward, isEmptyAward, REASON_MIN, type Award } from '../../shared/progression';
+import { checkLessonCorrection, type LessonEarnings } from '../../shared/lessons';
 
 const date = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '–');
 const signed = (n: number) => (n < 0 ? `−${Math.abs(n)}` : `+${n}`);
@@ -102,7 +103,7 @@ export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: Te
               correction={
                 canVoid && a.approvedAt && a.status === 'completed' ? (
                   correcting === a.id ? (
-                    <CorrectionForm team={team} attemptId={a.id} onDone={() => setCorrecting(null)} onSaved={load} />
+                    <CorrectionForm team={team} attemptId={a.id} earnings={a.earnings} onDone={() => setCorrecting(null)} onSaved={load} />
                   ) : (
                     <button
                       type="button"
@@ -123,7 +124,7 @@ export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: Te
               <CorrectionList items={history.corrections.filter((c) => !c.attemptId)} empty="None. A correction changes XP or traits, with a private reason. To correct a lesson, use Correct this lesson… above." />
               {canVoid &&
                 (correcting === 'team' ? (
-                  <CorrectionForm team={team} attemptId={null} onDone={() => setCorrecting(null)} onSaved={load} />
+                  <CorrectionForm team={team} attemptId={null} earnings={null} onDone={() => setCorrecting(null)} onSaved={load} />
                 ) : (
                   <button type="button" className="focus-ring mt-2 rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10 hover:text-ink" onClick={() => setCorrecting('team')} data-testid="add-correction">
                     Add a correction…
@@ -161,13 +162,14 @@ export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: Te
       {retaking && (
         <ReasonDialog
           title={`Retake Week ${retaking.week}?`}
-          body="Everything this lesson earned stops counting (offsetting entries; its answers stay in the history), and the week opens to be played again from the start, scored afresh. Later weeks stay open."
+          body={`Everything this lesson earned stops counting (offsetting entries; its answers stay in the history) and its ${WEEKS.find((w) => w.week === retaking.week)?.ability ?? 'ability'} emblem leaves the office until the retake is completed. The week opens to be played again from the start, scored afresh; an unfinished practice run of it closes. Later weeks stay open.`}
           confirmLabel="Set it to be retaken"
           placeholder="e.g. The team was missing half its members"
           onConfirm={async (reason) => {
             await api('POST', `/api/attempts/${retaking.id}/retake`, { reason });
             const lesson = useLesson.getState();
-            if (lesson.attempt?.id === retaking.id && lesson.teamId != null) await lesson.load(lesson.teamId);
+            // The lesson store may hold this lesson or a practice run of it that the retake closed.
+            if (lesson.teamId != null && lesson.attempt?.week === retaking.week) await lesson.load(lesson.teamId);
             await refreshState();
             await load();
           }}
@@ -312,7 +314,7 @@ function CorrectionList({ items, empty }: { items: CorrectionRecord[]; empty?: s
 
 /** A correction, to one lesson (attemptId) or to the team's record. Saved during the team's session
  *  (a training session or one opened for corrections). */
-function CorrectionForm({ team, attemptId, onDone, onSaved }: { team: TeamCard; attemptId: string | null; onDone: () => void; onSaved: () => Promise<void> }) {
+function CorrectionForm({ team, attemptId, earnings, onDone, onSaved }: { team: TeamCard; attemptId: string | null; earnings: LessonEarnings | null; onDone: () => void; onSaved: () => Promise<void> }) {
   const refreshState = useStore((s) => s.refreshState);
   const [draft, setDraft] = useState<Award>(blankAward);
   const [error, setError] = useState<string | null>(null);
@@ -321,7 +323,10 @@ function CorrectionForm({ team, attemptId, onDone, onSaved }: { team: TeamCard; 
   const [writeId] = useState(() => crypto.randomUUID());
   const problem = isEmptyAward(draft)
     ? 'Enter XP or trait points.'
-    : checkAward(CONTENT.progression, 'adjustment', draft)?.replace('The adjustment', 'The correction') ?? (draft.reason.trim().length < REASON_MIN ? 'Give a short reason.' : null);
+    : // The lesson's limit first: it says why the numbers can't be saved, before asking for a reason.
+      (earnings && checkLessonCorrection(earnings, draft)) ??
+      checkAward(CONTENT.progression, 'adjustment', draft)?.replace('The adjustment', 'The correction') ??
+      (draft.reason.trim().length < REASON_MIN ? 'Give a short reason.' : null);
 
   const save = async () => {
     setError(null);
@@ -338,7 +343,19 @@ function CorrectionForm({ team, attemptId, onDone, onSaved }: { team: TeamCard; 
   return (
     <div className="mt-2 space-y-2 rounded-xl border border-[#ffd27a]/30 p-3" data-testid="correction-form">
       <div className="text-xs font-semibold text-ink">{attemptId ? 'Correct this lesson' : "Correct the team's record"}</div>
-      <AwardEditor kind="adjustment" idPrefix={attemptId ? `correction-${attemptId.slice(0, 8)}` : 'correction'} value={draft} onChange={setDraft} />
+      {earnings && <LessonEarningsCard earnings={earnings} team={team} draft={draft} />}
+      {attemptId && (
+        <p className="text-xs text-ink-faint">
+          An answer locked in by mistake? Void it above instead: the team answers it again at its next training session.
+        </p>
+      )}
+      <AwardEditor
+        kind="adjustment"
+        idPrefix={attemptId ? `correction-${attemptId.slice(0, 8)}` : 'correction'}
+        value={draft}
+        onChange={setDraft}
+        placeholder={attemptId ? 'e.g. Points owed for a strong discussion' : undefined}
+      />
       {(problem || error) && (
         <p className="text-xs text-[#ffb4aa]" role="alert" data-testid="correction-problem">
           {error ?? problem}
@@ -362,3 +379,55 @@ function CorrectionForm({ team, attemptId, onDone, onSaved }: { team: TeamCard; 
     </div>
   );
 }
+
+const traitLabel = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** Above the lesson correction form: what the lesson counts now, by source; the team's traits; where each trait scores. */
+function LessonEarningsCard({ earnings: e, team, draft }: { earnings: LessonEarnings; team: TeamCard; draft: Award }) {
+  const m = e.maxParts;
+  const after = e.xp.total + draft.xp;
+  const shown = TRAITS_ORDER.filter((t) => e.scoring.some((s) => s.trait === t) || (e.traits[t] ?? 0) !== 0 || (draft.traits[t] ?? 0) !== 0);
+  return (
+    <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-ink-soft" data-testid="correction-context">
+      <div>
+        <span className="font-semibold text-ink">This lesson counts {e.xp.total} XP</span>
+        <span data-testid="earned-sources">
+          {' '}
+          · decisions {e.xp.decisions} · completion {e.xp.completion} · recovery {e.xp.recovery} · bonus {e.xp.bonus} · corrections {signedXp(e.xp.corrections)}
+        </span>
+        {draft.xp !== 0 && <span className="text-ink"> → {after} XP after this correction</span>}
+      </div>
+      <div data-testid="lesson-limit">
+        A lesson stays between 0 and {e.max.xp} XP ({m.decisions} decisions × {m.perDecision}, completion {m.completion}
+        {m.recovery ? `, recovery ${m.recovery}` : ''}, bonus room {m.bonusRoom}); each trait between 0 and what the lesson can give.
+      </div>
+      <table className="w-full text-left" data-testid="trait-sources">
+        <thead className="text-ink-faint">
+          <tr>
+            <th className="py-0.5 font-normal">Trait</th>
+            <th className="py-0.5 text-right font-normal">Team now</th>
+            <th className="py-0.5 text-right font-normal">This lesson</th>
+            <th className="py-0.5 pl-2 font-normal">Scored here by</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((t) => (
+            <tr key={t} className="border-t border-white/5">
+              <td className="py-0.5 text-ink">{traitLabel(t)}</td>
+              <td className="py-0.5 text-right tabular-nums">{team.progress?.traits[t] ?? '—'}</td>
+              <td className="py-0.5 text-right tabular-nums">
+                {e.traits[t] ?? 0}
+                <span className="text-ink-faint"> / {e.max.traits[t] ?? 0}</span>
+              </td>
+              <td className="py-0.5 pl-2">{e.scoring.find((s) => s.trait === t)?.from.join(', ') ?? 'bonus only'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="text-ink-faint">Other traits score here only through a bonus (up to {CONTENT.progression.bonus.maxTraitPoints} points).</div>
+    </div>
+  );
+}
+
+const TRAITS_ORDER = CONTENT.progression.traits;
+const signedXp = (n: number) => (n > 0 ? `+${n}` : String(n));

@@ -1,22 +1,27 @@
 // Adding, removing and bringing back teams (between sessions only). Up to MAX_ACTIVE_TEAMS teams
-// are active, each with its own look. Removing a team that has no history deletes it; a team with
-// any history is archived instead (hidden from the ring, history kept) and can be brought back.
+// are active, each with its own look. A removed team is archived (off the ring, history kept) and can be
+// brought back for REMOVED_KEEP_DAYS; after that a team with history stays listed under Removed teams
+// without Bring back, and one with no history is deleted (`purgeRemoved`, at the next team change).
 import { z } from 'zod';
 import { getPool, query, tx, type Db } from './db.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertNoActiveSession, getActiveSession, parseTeamId } from './scope.js';
 import { getState, identitySchema, lookIds } from './handlers.js';
 import { CONTENT } from '../shared/generated/content.js';
-import { MAX_ACTIVE_TEAMS, MAX_TEAM_ID } from '../shared/constants.js';
+import { MAX_ACTIVE_TEAMS, MAX_TEAM_ID, REMOVED_KEEP_DAYS } from '../shared/constants.js';
+import { HAS_HISTORY, RESTORABLE } from './teams.js';
 
 const createSchema = identitySchema.extend({ characterId: z.enum(lookIds) });
-
-/** Tables that hold a team's history: a team with a row in any of them is archived, not deleted. */
-const HISTORY = ['training_sessions', 'lesson_unlocks', 'attempts', 'decisions', 'decision_voids', 'progression_events', 'notes'];
 
 async function lockTeams(c: Db) {
   // Serialises team changes so two quick requests can't both take the last slot or the same look.
   await query(c, 'lock table teams in share row exclusive mode');
+  await purgeRemoved(c);
+}
+
+/** Removed teams with no history whose days to be brought back are over are deleted (their id is free again). */
+export async function purgeRemoved(c: Db) {
+  await query(c, `delete from teams t where t.archived_at is not null and not ${HAS_HISTORY('t')} and not ${RESTORABLE('t')}`);
 }
 
 async function activeCount(c: Db) {
@@ -56,24 +61,14 @@ export async function createTeam(req: ApiRequest): Promise<ApiResult> {
 
 export async function removeTeam(_req: ApiRequest, idRaw: string): Promise<ApiResult> {
   const teamId = parseTeamId(idRaw);
-  let outcome: 'deleted' | 'archived' = 'archived';
+  const outcome = 'archived';
   await tx(async (c) => {
     await lockTeams(c);
     assertNoActiveSession(await getActiveSession(c), 'remove a team');
     const team = await query(c, 'select 1 from teams where id = $1 and archived_at is null', [teamId]);
     if (!team.length) throw new HttpError(404, 'no_team', 'Team not found.');
     if ((await activeCount(c)) <= 1) throw new HttpError(409, 'last_team', 'The app needs at least one team.');
-    const history = await query<{ n: string }>(
-      c,
-      `select ${HISTORY.map((t) => `(select count(*) from ${t} where team_id = $1)`).join(' + ')} as n`,
-      [teamId],
-    );
-    if (Number(history[0].n) === 0) {
-      await query(c, 'delete from teams where id = $1', [teamId]);
-      outcome = 'deleted';
-    } else {
-      await query(c, 'update teams set archived_at = now(), updated_at = now() where id = $1', [teamId]);
-    }
+    await query(c, 'update teams set archived_at = now(), updated_at = now() where id = $1', [teamId]);
   });
   const state = await getState();
   return { status: 200, body: { outcome, state: state.body } };
@@ -85,8 +80,9 @@ export async function restoreTeam(_req: ApiRequest, idRaw: string): Promise<ApiR
   await tx(async (c) => {
     await lockTeams(c);
     assertNoActiveSession(await getActiveSession(c), 'bring a team back');
-    const rows = await query<{ character_id: string }>(c, 'select character_id from teams where id = $1 and archived_at is not null', [teamId]);
+    const rows = await query<{ character_id: string; restorable: boolean }>(c, `select t.character_id, ${RESTORABLE('t')} as restorable from teams t where t.id = $1 and t.archived_at is not null`, [teamId]);
     if (!rows.length) throw new HttpError(404, 'no_team', 'That team is not in the removed list.');
+    if (!rows[0].restorable) throw new HttpError(409, 'restore_closed', `A removed team can be brought back for ${REMOVED_KEEP_DAYS} days. Its history stays in the results.`);
     if ((await activeCount(c)) >= MAX_ACTIVE_TEAMS) full();
     // Its look may have gone to another team meanwhile: then it takes the first free look.
     const inUse = new Set((await query<{ character_id: string }>(c, 'select character_id from teams where archived_at is null')).map((r) => r.character_id));

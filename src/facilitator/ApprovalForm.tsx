@@ -110,7 +110,7 @@ function Toggle({ on, onChange, children, testId }: { on: boolean; onChange: (v:
   );
 }
 
-export function AwardEditor({ kind, value, onChange, idPrefix = kind }: { kind: AwardKind; value: Award; onChange: (a: Award) => void; idPrefix?: string }) {
+export function AwardEditor({ kind, value, onChange, idPrefix = kind, placeholder }: { kind: AwardKind; value: Award; onChange: (a: Award) => void; idPrefix?: string; placeholder?: string }) {
   const p = CONTENT.progression;
   const xpMin = kind === 'bonus' ? 0 : -p.adjustmentLimits.xp;
   const xpMax = kind === 'bonus' ? p.bonus.maxXp : p.adjustmentLimits.xp;
@@ -162,7 +162,7 @@ export function AwardEditor({ kind, value, onChange, idPrefix = kind }: { kind: 
           value={value.reason}
           maxLength={300}
           onChange={(e) => onChange({ ...value, reason: e.target.value })}
-          placeholder={kind === 'bonus' ? 'e.g. Strong reasoning in the D2 discussion' : 'e.g. D1 was locked in by mistake'}
+          placeholder={placeholder ?? (kind === 'bonus' ? 'e.g. Strong reasoning in the D2 discussion' : 'e.g. XP owed after a lost connection')}
           className="focus-ring mt-1 w-full rounded-lg border border-white/15 bg-night px-2 py-1.5 text-ink"
           data-testid={`${kind}-reason`}
         />

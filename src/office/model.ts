@@ -32,6 +32,34 @@ export const STATUS_LABEL: Record<DestinationStatus, string> = {
   soon: 'Coming soon',
 };
 
+/** Something waiting in a week: questions to answer again (a completed lesson) or the lesson set to be retaken. */
+export type WeekFlag = { kind: 'redo'; count: number } | { kind: 'retake' };
+
+export function weekFlag(week: number, progress: TeamProgressSummary | null): WeekFlag | null {
+  const count = progress?.redoQuestions?.[week] ?? (progress?.redoWeeks.includes(week) ? 1 : 0);
+  if (count > 0 && progress?.completedWeeks.includes(week)) return { kind: 'redo', count };
+  if (progress?.retakenWeeks.includes(week) && !progress.completedWeeks.includes(week)) return { kind: 'retake' };
+  return null;
+}
+
+/** The status line under a week in the index: "Completed · 1 to answer again", "Retake · up next". */
+export function statusLine(status: DestinationStatus, flag: WeekFlag | null): string {
+  if (flag?.kind === 'redo') return `${STATUS_LABEL[status]} · ${flag.count} to answer again`;
+  if (flag?.kind === 'retake') return `Retake · ${STATUS_LABEL[status].toLowerCase()}`;
+  return STATUS_LABEL[status];
+}
+
+/** For the team card: "Week 1: 1 answer to redo", "Week 3: set to retake". */
+export function flagLines(progress: TeamProgressSummary | null): string[] {
+  if (!progress) return [];
+  const weeks = [...new Set([...progress.redoWeeks, ...progress.retakenWeeks])].sort((a, b) => a - b);
+  return weeks.flatMap((w) => {
+    const f = weekFlag(w, progress);
+    if (!f) return [];
+    return f.kind === 'redo' ? [`Week ${w}: ${f.count} ${f.count === 1 ? 'answer' : 'answers'} to redo`] : [`Week ${w}: set to retake`];
+  });
+}
+
 /** Step through the weeks with wrap-around (arrow keys in the office). */
 export function stepWeek(current: number | null, dir: 1 | -1, count = 8): number {
   if (current === null) return dir === 1 ? 1 : count;

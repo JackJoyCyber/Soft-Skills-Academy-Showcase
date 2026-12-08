@@ -117,6 +117,47 @@ describe('redo a voided decision', () => {
   });
 });
 
+describe('an unfinished practice run never holds anything back', () => {
+  beforeEach(async () => {
+    await resetDb();
+    cookie = await setupAndSignIn();
+  });
+  const practise = async (week: number) => state(await call('POST', '/api/teams/1/attempts', { id: uuid(), week, replay: true }, cookie)).attempt!.id;
+  const closed = async (attemptId: string) => (await history()).attempts.find((a) => a.id === attemptId)!;
+
+  it('closes when the team starts a lesson, answers a voided question again, or the week is retaken', async () => {
+    await start();
+    const w1 = await play(1, ['B', 'D', 'A']);
+
+    // A practice run of Week 1 left open: starting the next lesson closes it.
+    const p0 = await practise(1);
+    const w2 = await begin(1, 2);
+    expect(w2.status, JSON.stringify(w2.body)).toBe(200);
+    expect(await closed(p0)).toMatchObject({ status: 'abandoned', abandonReason: 'Practice closed unfinished' });
+    // A lesson that counts still has to be finished (or abandoned) first.
+    expect((await call('POST', '/api/teams/1/attempts', { id: uuid(), week: 1, replay: true }, cookie)).body).toMatchObject({ error: 'attempt_active' });
+    for (const [k, c] of [['d1', 'C'], ['d2', 'A'], ['d3', 'D']]) await lock(state(w2).attempt!.id, k, c);
+    await complete(state(w2).attempt!.id);
+
+    // A practice run of Week 1 left open, then a Week 1 answer voided: answering again closes the practice.
+    const p1 = await practise(1);
+    await voidIt(live(await history(), w1, 'd3').id);
+    expect((await team()).progress).toMatchObject({ redoWeeks: [1], redoQuestions: { 1: 1 } });
+    expect(state(await redo(1)).attempt).toMatchObject({ id: w1, redo: ['d3'] });
+    expect(await closed(p1)).toMatchObject({ status: 'abandoned', abandonReason: 'Practice closed unfinished' });
+    expect((await lock(w1, 'd3', 'C')).status).toBe(200);
+    expect((await team()).progress).toMatchObject({ redoWeeks: [], redoQuestions: {} });
+
+    // A practice run of Week 2, then Week 2 retaken: the practice closes with it.
+    const p2 = await practise(2);
+    expect((await retake(state(w2).attempt!.id)).status).toBe(200);
+    expect(await closed(p2)).toMatchObject({ status: 'abandoned', abandonReason: 'Practice closed unfinished' });
+    expect((await team()).progress).toMatchObject({ retakenWeeks: [2] });
+    // Practice earned nothing, so closing it changes nothing but its status.
+    expect((await sql<{ n: string }>(`select count(*) as n from progression_events where attempt_id = any($1::uuid[])`, [[p0, p1, p2]]))[0].n).toBe('0');
+  });
+});
+
 describe('retake a lesson', () => {
   beforeEach(async () => {
     await resetDb();
