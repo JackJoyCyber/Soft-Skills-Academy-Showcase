@@ -45,6 +45,8 @@ export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: Te
   const [error, setError] = useState<string | null>(null);
   const stateVersion = useStore((s) => s.state);
   const [voiding, setVoiding] = useState<{ id: string; label: string } | null>(null);
+  const [retaking, setRetaking] = useState<HistoryAttempt | null>(null);
+  const refreshState = useStore((s) => s.refreshState);
   const isFacilitator = useIsFacilitator();
   const canVoid = canChange && isFacilitator;
 
@@ -95,9 +97,10 @@ export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: Te
               attempt={a}
               canChange={canVoid}
               onVoid={(id, label) => setVoiding({ id, label })}
+              onRetake={canVoid && a.kind === 'original' && a.status === 'completed' && a.approvedAt ? () => setRetaking(a) : null}
               corrections={history.corrections.filter((c) => c.attemptId === a.id)}
               correction={
-                canVoid && a.approvedAt && a.status !== 'abandoned' ? (
+                canVoid && a.approvedAt && a.status === 'completed' ? (
                   correcting === a.id ? (
                     <CorrectionForm team={team} attemptId={a.id} onDone={() => setCorrecting(null)} onSaved={load} />
                   ) : (
@@ -155,6 +158,22 @@ export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: Te
           onClose={() => setVoiding(null)}
         />
       )}
+      {retaking && (
+        <ReasonDialog
+          title={`Retake Week ${retaking.week}?`}
+          body="Everything this lesson earned stops counting (offsetting entries; its answers stay in the history), and the week opens to be played again from the start, scored afresh. Later weeks stay open."
+          confirmLabel="Set it to be retaken"
+          placeholder="e.g. The team was missing half its members"
+          onConfirm={async (reason) => {
+            await api('POST', `/api/attempts/${retaking.id}/retake`, { reason });
+            const lesson = useLesson.getState();
+            if (lesson.attempt?.id === retaking.id && lesson.teamId != null) await lesson.load(lesson.teamId);
+            await refreshState();
+            await load();
+          }}
+          onClose={() => setRetaking(null)}
+        />
+      )}
     </section>
   );
 }
@@ -163,12 +182,14 @@ function AttemptRow({
   attempt: a,
   canChange,
   onVoid,
+  onRetake,
   corrections,
   correction,
 }: {
   attempt: HistoryAttempt;
   canChange: boolean;
   onVoid: (id: string, label: string) => void;
+  onRetake: (() => void) | null;
   corrections: CorrectionRecord[];
   correction: ReactNode;
 }) {
@@ -176,33 +197,46 @@ function AttemptRow({
   const voided = new Set(a.events.filter((e) => e.kind === 'void').map((e) => e.refEventId));
   const counted = a.events.filter((e) => e.kind !== 'void' && !voided.has(e.id));
   const xp = counted.reduce((s, e) => s + e.xp, 0);
-  const status = a.status === 'abandoned' ? 'Abandoned' : a.status === 'active' ? 'In progress' : a.approvedAt ? 'Completed' : 'Completed (added at the next session)';
+  const status =
+    a.status === 'abandoned' ? 'Abandoned' : a.status === 'retaken' ? 'Retaken' : a.status === 'active' ? 'In progress' : a.approvedAt ? 'Completed' : 'Completed (added at the next session)';
   return (
     <div className="rounded-xl border border-white/10 p-3" data-testid="history-attempt" data-kind={a.kind} data-status={status}>
       <div className="flex items-baseline justify-between gap-2">
         <b className="text-ink">
           Week {a.week} · {week?.skill} {a.kind === 'replay' && <span className="font-normal text-ink-soft">(replay, practice)</span>}
         </b>
-        <span className={a.approvedAt ? 'text-[#3fd39a]' : a.status === 'abandoned' ? 'text-ink-faint' : 'text-[#ffd27a]'}>{status}</span>
+        <span className={a.status === 'abandoned' || a.status === 'retaken' ? 'text-ink-faint' : a.approvedAt ? 'text-[#3fd39a]' : 'text-[#ffd27a]'}>{status}</span>
       </div>
       <div className="text-xs text-ink-faint">
         Started {date(a.startedAt)} · completed {date(a.completedAt)}
       </div>
       {a.abandonReason && <div className="mt-1 text-xs">Reason: <i>{a.abandonReason}</i></div>}
+      {a.status === 'retaken' && (
+        <div className="mt-1 text-xs" data-testid="history-retaken">
+          Set aside {date(a.retakenAt)} to be retaken (this first run is kept as history and no longer counts) · <i>{a.retakeReason}</i>
+        </div>
+      )}
+      {a.redoPending.length > 0 && (
+        <div className="mt-1 rounded-lg bg-[#ffd27a]/10 px-2 py-1 text-xs text-[#ffd27a]" data-testid="history-redo">
+          {a.redoPending.map((k) => `Decision ${k.slice(1)}`).join(', ')} to answer again: in the team's next training session, open Week {a.week} in the office and choose{' '}
+          <b>Answer the voided decision again</b>.
+        </div>
+      )}
       <table className="mt-2 w-full text-xs">
         <tbody>
           {a.decisions.map((d) => (
             <tr key={d.id} className="border-t border-white/5" data-testid="history-decision" data-voided={!!d.voided}>
-              <td className={`py-1 ${d.voided ? 'line-through opacity-60' : ''}`}>
+              <td className={`py-1 ${d.voided ? 'line-through text-ink-faint' : ''}`}>
                 D{d.decisionKey.slice(1)} · {d.choiceKey} · <span style={{ color: RATING_COLOR[d.rating as Rating] }}>{ratingLabel(d.rating as Rating)}</span>
               </td>
-              <td className={`py-1 text-right tabular-nums ${d.voided ? 'line-through opacity-60' : ''}`}>{a.kind === 'replay' ? `(${d.xp} XP practice)` : `${d.xp} XP`}</td>
+              <td className={`py-1 text-right tabular-nums ${d.voided ? 'line-through text-ink-faint' : ''}`}>{a.kind === 'replay' ? `(${d.xp} XP practice)` : `${d.xp} XP`}</td>
               <td className="py-1 pl-2 text-right">
                 {d.voided ? (
                   <i title={date(d.voided.at)}>void: {d.voided.reason}</i>
                 ) : (
                   canChange &&
-                  a.status !== 'abandoned' && (
+                  a.status !== 'abandoned' &&
+                  a.status !== 'retaken' && (
                     <button type="button" className="rounded px-1.5 hover:bg-white/10 hover:text-ink" onClick={() => onVoid(d.id, `Week ${a.week}, decision ${d.decisionKey.slice(1)}`)} data-testid="history-void">
                       Void…
                     </button>
@@ -224,7 +258,7 @@ function AttemptRow({
           </thead>
           <tbody>
             {a.events.map((e) => (
-              <tr key={e.id} className={`border-t border-white/5 ${voided.has(e.id) ? 'line-through opacity-60' : ''}`}>
+              <tr key={e.id} className={`border-t border-white/5 ${voided.has(e.id) ? 'line-through text-ink-faint' : ''}`}>
                 <td className="py-1">{KIND_LABEL[e.kind]}{e.kind === 'ability' && e.ability ? `: ${e.ability}` : ''}</td>
                 <td className="py-1 text-right tabular-nums">{e.kind === 'void' ? '' : signed(e.xp)}</td>
                 <td className="py-1 pl-2">
@@ -253,6 +287,11 @@ function AttemptRow({
         </div>
       )}
       {correction}
+      {onRetake && (
+        <button type="button" className="focus-ring mt-2 ml-2 rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10 hover:text-ink" onClick={onRetake} data-testid="retake-lesson">
+          Retake this lesson…
+        </button>
+      )}
     </div>
   );
 }

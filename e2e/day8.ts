@@ -372,12 +372,97 @@ check('…and moves the team’s XP once', (await state()).teams.find((t) => t.i
 const linked = (await getJson<TeamHistory>('/api/teams/1/history')).corrections.find((c) => c.reason === 'Counted twice in the room');
 check('the server links it to that lesson', !!linked?.attemptId && linked.week === Number((await approvedRow.innerText()).match(/Week (\d)/)?.[1]));
 await page.getByTestId('admin-panel-history').screenshot({ path: `${OUT}/07-correct-a-lesson.png` });
+// Void Week 1's Decision 1 (a miss): it waits to be answered again at the next training session.
+await approvedRow.getByTestId('history-void').first().click();
+await page.getByTestId('reason-input').fill('The team asked to answer it again');
+await page.getByTestId('reason-confirm').click();
+await approvedRow.getByTestId('history-redo').waitFor();
+check('a voided answer in a completed lesson waits to be answered again', (await approvedRow.getByTestId('history-redo').innerText()).includes('Decision 1 to answer again'));
 await axeScan(page, 'Admin, History & corrections');
 await holdTestId(page, 'finish-corrections');
 await page.getByTestId('open-corrections').waitFor();
 check('finishing closes the record again', (await state()).session === null);
 check('the corrections session is not counted as a training session', (await getJson<Results>('/api/results')).teams.find((t) => t.id === 1)!.sessions === sessionsBefore);
 await closeAdmin(page);
+
+// ---------- Answer it again in the next training session, then retake the lesson ----------
+await page.getByRole('radiogroup', { name: 'Team for this session' }).getByText('Team Harbor').click();
+await holdTestId(page, 'start-session');
+await page.getByTestId('running-session').waitFor();
+await page.getByTestId('nav-office').click();
+await page.getByTestId('office').waitFor();
+await wait(600);
+await page.keyboard.press('1');
+await page.locator('[data-testid="destination-card"][data-week="1"]').waitFor();
+await page.getByTestId('redo-lesson').waitFor({ timeout: 5000 }).catch(async () => console.log('card:', await page.getByTestId('destination-card').innerText()));
+check(
+  'the office card offers to answer the voided decision again (later weeks stay open)',
+  (await page.getByTestId('redo-note').count()) === 1 && (await page.getByTestId('redo-lesson').count()) === 1 && (await page.getByTestId('hotspot-2').getAttribute('data-status')) === 'next',
+);
+await page.getByTestId('redo-lesson').click();
+await page.getByTestId('lesson').waitFor();
+await wait(600);
+check(
+  'the lesson opens directly at that decision, marked as answered again in the panel (no lesson timing)',
+  (await page.getByTestId('lesson').getAttribute('data-step')) === 'd1:present' && (await page.getByTestId('panel-redo').innerText()).includes('Decision 1') && (await page.getByTestId('timing-card').count()) === 0,
+);
+await page.screenshot({ path: `${OUT}/08-redo-decision.png` });
+// Week 1's Decision 2 reads differently when Decision 1 was A or C: answer so that it changes.
+const voidedD1 = (await getJson<TeamHistory>('/api/teams/1/history')).attempts.find((a) => a.week === 1)!.decisions.find((d) => d.decisionKey === 'd1' && d.voided)!.choiceKey;
+const newD1 = ['A', 'C'].includes(voidedD1) ? 'B' : 'A';
+await page.keyboard.press(newD1 === 'B' ? '2' : '1');
+await page.keyboard.down('Enter');
+await wait(1100);
+await page.keyboard.up('Enter');
+await wait(800);
+const afterD1 = await getJson<TeamLessonState>('/api/teams/1/lesson');
+check('a new answer that changes a later question reopens it too', JSON.stringify(afterD1.attempt?.redo) === '["d1","d2"]', JSON.stringify(afterD1.attempt?.redo));
+// As in any lesson: wait out the undo, hold R to reveal the strongest move (a miss doesn't reveal it), then Next.
+await wait(5000);
+await page.keyboard.down('r');
+await wait(1100);
+await page.keyboard.up('r');
+await wait(400);
+for (let i = 0; i < 6 && (await page.getByTestId('lesson').getAttribute('data-step')) !== 'd2:present'; i++) {
+  await page.keyboard.press('n');
+  await wait(400);
+}
+check('Next moves on to the reopened decision', (await page.getByTestId('lesson').getAttribute('data-step')) === 'd2:present');
+await page.keyboard.press('4'); // D, the strongest move
+await page.keyboard.down('Enter');
+await wait(1100);
+await page.keyboard.up('Enter');
+await wait(800);
+const redone = (await state()).teams.find((t) => t.id === 1)!.progress!;
+check(
+  'the new answers count and nothing is left to redo',
+  JSON.stringify(redone.outcomes) === (newD1 === 'B' ? '["hit","hit","hit"]' : '["miss","hit","hit"]') && redone.redoWeeks.length === 0,
+  `${voidedD1} → ${newD1}: ${JSON.stringify(redone.outcomes)}`,
+);
+await page.getByTestId('panel-exit-lesson').click();
+await page.getByTestId('office').waitFor();
+await wait(600);
+await page.keyboard.press('1');
+await page.locator('[data-testid="destination-card"][data-week="1"]').waitFor();
+await wait(500);
+check('the office shows Week 1 completed again', (await page.getByTestId('redo-note').count()) === 0 && (await page.getByTestId('hotspot-1').getAttribute('data-status')) === 'completed');
+const historyRows = page.getByTestId('history-attempt');
+if (!(await historyRows.count())) await page.getByTestId('history-toggle').click();
+const week1Row = historyRows.filter({ hasText: 'Week 1' }).first();
+await week1Row.getByTestId('retake-lesson').click();
+await page.getByTestId('reason-input').fill('Played with half the team');
+await page.getByTestId('reason-confirm').click();
+await page.locator('[data-testid="history-attempt"][data-status="Retaken"]').waitFor();
+const retaken = (await state()).teams.find((t) => t.id === 1)!.progress!;
+check('retaking keeps the first run as history and stops counting it', (await page.getByTestId('history-retaken').innerText()).includes('Played with half the team') && retaken.retakenWeeks.includes(1) && !retaken.completedWeeks.includes(1));
+await page.keyboard.press('Escape');
+await page.keyboard.press('1');
+await page.locator('[data-testid="destination-card"][data-week="1"]').waitFor();
+await wait(500);
+check('Week 1 is up next again, to play from the start', (await page.getByTestId('hotspot-1').getAttribute('data-status')) === 'next' && (await page.getByTestId('retake-note').count()) === 1 && (await page.getByTestId('start-lesson').count()) === 1);
+await page.screenshot({ path: `${OUT}/09-retake.png` });
+await holdTestId(page, 'end-session');
+await page.getByTestId('running-session').waitFor({ state: 'detached' });
 
 // ---------- One facilitator tab owns the audience link; the waiting card ----------
 const tab2 = await context.newPage();

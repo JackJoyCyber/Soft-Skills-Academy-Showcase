@@ -8,12 +8,14 @@ import { getPool, query, tx, type Db } from './db.js';
 import { requireAuth } from './auth.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
-import { lessonFor, lockAttempt, recordGrowth, requireSessionTeam, teamLessonState, uuid } from './lessons.js';
+import { lessonFor, lockAttempt, missingKeys, recordGrowth, requireSessionTeam, teamLessonState } from './lessons.js';
 import { CONTENT } from '../shared/generated/content.js';
 import { REASON_MAX, REASON_MIN, checkAward, developmentFrom, isCorrection, isEmptyAward, type Award } from '../shared/progression.js';
 import { approvedOutcomes } from './teams.js';
-import type { HistoryAttempt, HistoryDecision, HistoryEvent, TeamHistory } from '../shared/types.js';
+import type { AttemptStatus, HistoryAttempt, HistoryDecision, HistoryEvent, TeamHistory } from '../shared/types.js';
 
+// Defined here, not imported: lessons.ts imports this module, so its values aren't ready at load time.
+const uuid = z.string().uuid();
 const reasonSchema = z.string().trim().min(REASON_MIN).max(REASON_MAX);
 const awardSchema = z.object({
   xp: z.number().int().min(-1000).max(1000),
@@ -101,6 +103,7 @@ export async function voidDecision(req: ApiRequest, decisionId: string): Promise
     if (!rows.length) throw new HttpError(404, 'no_decision', 'Decision not found.');
     const { attempt } = await lockAttempt(c, rows[0].attempt_id, { active: false });
     if (attempt.status === 'abandoned') throw new HttpError(409, 'attempt_closed', 'This lesson was abandoned; its decisions earn nothing already.');
+    if (attempt.status === 'retaken') throw new HttpError(409, 'attempt_closed', 'This lesson was set aside to be retaken; its decisions earn nothing already.');
     const voided = await query<{ reason: string }>(c, 'select reason from decision_voids where decision_id = $1', [decisionId]);
     if (voided.length) {
       if (voided[0].reason === reason) return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried
@@ -126,7 +129,7 @@ export async function voidDecision(req: ApiRequest, decisionId: string): Promise
 }
 
 /** Recovery XP the team's live approved decisions earn under the streak rules. */
-async function recoveryTarget(c: Db, teamId: number): Promise<number> {
+export async function recoveryTarget(c: Db, teamId: number): Promise<number> {
   const outcomes = (await approvedOutcomes(c, [teamId])).get(teamId) ?? [];
   return developmentFrom(CONTENT.progression, outcomes).recovered * CONTENT.progression.recovery.xpPerStep;
 }
@@ -192,9 +195,10 @@ export async function addCorrection(req: ApiRequest, teamRaw: string): Promise<A
     if (attemptId) {
       // A correction to a lesson: the team's own lesson, approved (an unapproved one is corrected
       // at approval, with an adjustment).
-      const rows = await query<{ team_id: number; approved_at: Date | null }>(c, 'select team_id, approved_at from attempts where id = $1', [attemptId]);
+      const rows = await query<{ team_id: number; approved_at: Date | null; status: string }>(c, 'select team_id, approved_at, status from attempts where id = $1', [attemptId]);
       if (!rows.length || Number(rows[0].team_id) !== teamId) throw new HttpError(404, 'no_attempt', 'Lesson not found.');
       if (!rows[0].approved_at) throw new HttpError(409, 'not_approved', 'This lesson is not finished yet: correct it once it is completed.');
+      if (rows[0].status === 'retaken') throw new HttpError(409, 'retaken', 'This lesson was set aside to be retaken; correct the new run instead.');
     }
     await query(
       c,
@@ -218,6 +222,48 @@ export async function abandonAttempt(req: ApiRequest, attemptId: string): Promis
     if (attempt.status === 'abandoned') return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried
     if (attempt.approvedAt) throw new HttpError(409, 'already_approved', 'A completed lesson stays in the record; void a decision or correct the lesson instead.');
     await query(c, `update attempts set status = 'abandoned', abandon_reason = $2, updated_at = now() where id = $1`, [attemptId, parsed.data.reason]);
+    return { status: 200, body: await teamLessonState(c, attempt.teamId) };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Retake: a completed lesson is set aside and the week opens again, to be played from the start and
+// scored afresh. Nothing is edited or deleted: its decisions are voided, every ledger row it wrote
+// (decisions, completion, focus traits, ability, bonus, adjustment, corrections) is offset by a void
+// row, the streak count is recounted, and the attempt keeps its answers for the history with status
+// 'retaken' and the reason. Facilitator only, in the team's session (training or corrections).
+// ---------------------------------------------------------------------------
+export async function retakeAttempt(req: ApiRequest, attemptId: string): Promise<ApiResult> {
+  if (!uuid.safeParse(attemptId).success) throw new HttpError(404, 'no_attempt', 'Lesson not found.');
+  const parsed = z.object({ reason: reasonSchema }).safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'Give a short reason for the retake.');
+  const reason = parsed.data.reason;
+  return tx(async (c) => {
+    const { attempt } = await lockAttempt(c, attemptId, { active: false });
+    if (attempt.status === 'retaken') return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried
+    if (attempt.kind !== 'original' || attempt.status !== 'completed' || !attempt.approvedAt) {
+      throw new HttpError(409, 'not_retakeable', 'Only a completed lesson can be retaken. A lesson still running can be abandoned instead.');
+    }
+    const before = await recoveryTarget(c, attempt.teamId);
+    const note = `Lesson retaken: ${reason}`.slice(0, REASON_MAX);
+    const live = await query<{ id: string }>(
+      c,
+      'select d.id from decisions d where d.attempt_id = $1 and not exists (select 1 from decision_voids v where v.decision_id = d.id)',
+      [attempt.id],
+    );
+    for (const d of live) await query(c, 'insert into decision_voids (decision_id, team_id, reason) values ($1, $2, $3)', [d.id, attempt.teamId, note]);
+    const rows = await query<{ id: string }>(
+      c,
+      `select e.id from progression_events e where e.attempt_id = $1 and e.kind not in ('void', 'recovery')
+          and not exists (select 1 from progression_events v where v.kind = 'void' and v.ref_event_id = e.id)
+        order by e.created_at, e.id`,
+      [attempt.id],
+    );
+    for (const e of rows) {
+      await query(c, `insert into progression_events (id, team_id, attempt_id, kind, reason, ref_event_id) values ($1, $2, $3, 'void', $4, $5)`, [randomUUID(), attempt.teamId, attempt.id, note, e.id]);
+    }
+    await query(c, `update attempts set status = 'retaken', retake_reason = $2, retaken_at = now(), updated_at = now() where id = $1`, [attempt.id, reason]);
+    await reconcileRecovery(c, attempt.teamId, attempt.id, note, before);
     return { status: 200, body: await teamLessonState(c, attempt.teamId) };
   });
 }
@@ -256,12 +302,14 @@ export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<Api
     id: string;
     week: number;
     kind: 'original' | 'replay';
-    status: 'active' | 'completed' | 'abandoned';
+    status: AttemptStatus;
     started_at: Date;
     completed_at: Date | null;
     approved_at: Date | null;
     abandon_reason: string | null;
-  }>(db, 'select id, week, kind, status, started_at, completed_at, approved_at, abandon_reason from scoped_attempts where team_id = $1 order by started_at desc', [teamId]);
+    retake_reason: string | null;
+    retaken_at: Date | null;
+  }>(db, 'select id, week, kind, status, started_at, completed_at, approved_at, abandon_reason, retake_reason, retaken_at from scoped_attempts where team_id = $1 order by started_at desc', [teamId]);
   const decisions = await query<{ id: string; attempt_id: string; decision_key: string; choice_key: string; rating: string; xp: number; created_at: Date; void_reason: string | null; voided_at: Date | null }>(
     db,
     `select d.id, d.attempt_id, d.decision_key, d.choice_key, d.rating, d.xp, d.created_at, v.reason as void_reason, v.created_at as voided_at
@@ -292,6 +340,12 @@ export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<Api
         completedAt: a.completed_at?.toISOString() ?? null,
         approvedAt: a.approved_at?.toISOString() ?? null,
         abandonReason: a.abandon_reason,
+        retakeReason: a.retake_reason,
+        retakenAt: a.retaken_at?.toISOString() ?? null,
+        redoPending:
+          a.kind === 'original' && a.status === 'completed' && a.approved_at
+            ? missingKeys(lessonFor(Number(a.week))!, decisions.filter((d) => d.attempt_id === a.id && !d.void_reason).map((d) => ({ decisionKey: d.decision_key })))
+            : [],
         decisions: decisions
           .filter((d) => d.attempt_id === a.id)
           .map(
@@ -323,7 +377,7 @@ export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<Api
       }),
     ),
     unlocks: unlocks.map((u) => ({ week: Number(u.week), reason: u.reason, at: u.created_at.toISOString() })),
-    corrections: events.filter(isCorrection).map((e) => ({
+    corrections: events.filter((e) => isCorrection(e) && !events.some((v) => v.kind === 'void' && v.ref_event_id === e.id)).map((e) => ({
       id: e.id,
       xp: e.xp,
       traits: e.traits,

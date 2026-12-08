@@ -1,7 +1,7 @@
 import { HttpError, type ApiRequest, type ApiResult, type Dispatch } from './http.js';
 import { authStatus, changePassphrase, login, logout, requireAuth, requireFacilitator, resetPassphrase, setPresenter, setup } from './auth.js';
-import { completeAttempt, getLesson, getTeamLesson, lockDecision, saveProgress, startAttempt, undoDecision } from './lessons.js';
-import { abandonAttempt, addBonus, addCorrection, approveAttempt, getHistory, unlockWeek, voidDecision } from './progress.js';
+import { completeAttempt, getLesson, getTeamLesson, lockDecision, openRedo, saveProgress, startAttempt, undoDecision } from './lessons.js';
+import { abandonAttempt, addBonus, addCorrection, approveAttempt, getHistory, retakeAttempt, unlockWeek, voidDecision } from './progress.js';
 import { backupStatus, downloadExport, restoreExport } from './backup.js';
 import { endSession, getState, getTeam, health, startSession, updateIdentity } from './handlers.js';
 import { createTeam, removeTeam, restoreTeam } from './team-admin.js';
@@ -46,6 +46,8 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/attempts\/([0-9a-f-]{36})\/approve$/, handler: approveAttempt },
   { method: 'POST', pattern: /^\/api\/attempts\/([0-9a-f-]{36})\/bonus$/, handler: addBonus, admin: true },
   { method: 'POST', pattern: /^\/api\/attempts\/([0-9a-f-]{36})\/abandon$/, handler: abandonAttempt, admin: true },
+  { method: 'POST', pattern: /^\/api\/attempts\/([0-9a-f-]{36})\/retake$/, handler: retakeAttempt, admin: true },
+  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/redo$/, handler: openRedo },
   { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/unlocks$/, handler: unlockWeek, admin: true },
   { method: 'GET', pattern: /^\/api\/teams\/(\d+)\/history$/, handler: getHistory },
   { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/corrections$/, handler: addCorrection, admin: true },

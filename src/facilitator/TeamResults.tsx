@@ -21,6 +21,7 @@ const RATING_COLOR: Record<string, string> = { strongest: '#7fe0b6', almost: '#9
 
 function lessonStatus(l: ResultsLesson): string {
   if (l.status === 'abandoned') return `Abandoned${l.abandonReason ? `: ${l.abandonReason}` : ''}`;
+  if (l.status === 'retaken') return `Retaken (first run, no longer counted)${l.retakeReason ? `: ${l.retakeReason}` : ''}`;
   if (l.status === 'active') return 'Not finished';
   return l.approvedAt ? `Completed ${day(l.completedAt ?? l.approvedAt)}` : `Completed ${day(l.completedAt)}, growth added at the team's next session`;
 }

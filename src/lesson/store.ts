@@ -4,7 +4,7 @@
 import { create } from 'zustand';
 import { api, ApiError } from '../api/client';
 import { enqueue, whenIdle } from '../api/queue';
-import { choiceGrowth, findChoice, findDecision, lessonSteps, normalizeStep, parseStep, remainingOptional, type StepId } from '../../shared/lessons';
+import { choiceGrowth, findChoice, findDecision, normalizeStep, parseStep, pathSteps, remainingOptional, type StepId } from '../../shared/lessons';
 import type { ChoiceKey, Lesson } from '../../shared/schema';
 import { recoveredBy, type Award, type Outcome } from '../../shared/progression';
 import type { AttemptInfo, AwardRecord, DecisionRecord, LessonProgress, TeamLessonState, TeamProgressSummary } from '../../shared/types';
@@ -40,6 +40,8 @@ interface LessonStore {
 
   load: (teamId: number) => Promise<void>;
   start: (teamId: number, week: number, replay?: boolean) => Promise<void>;
+  /** Opens a completed lesson at the question(s) voided since, to answer them again. */
+  openRedo: (teamId: number, week: number) => Promise<void>;
   /** Facilitator only: a discussion (or replay) bonus with a private reason, once per lesson. */
   addBonus: (bonus: Award) => Promise<void>;
   voidDecision: (decisionId: string, reason: string) => Promise<void>;
@@ -156,6 +158,20 @@ export const useLesson = create<LessonStore>((set, get) => {
       }
     },
 
+    openRedo: async (teamId, week) => {
+      set({ teamId, loading: true, error: null, lastLock: null, lastReveal: null, before: null });
+      try {
+        const lesson = await fetchLesson(week);
+        const s = await enqueue<TeamLessonState>('POST', `/api/teams/${teamId}/redo`, { week });
+        apply(s, lesson);
+      } catch (e) {
+        set({ error: e instanceof ApiError ? e.message : 'The lesson could not be opened.' });
+        throw e;
+      } finally {
+        set({ loading: false });
+      }
+    },
+
     go: (step) => {
       const { progress, timer } = get();
       if (progress.step === step) return;
@@ -169,7 +185,7 @@ export const useLesson = create<LessonStore>((set, get) => {
     next: () => {
       const { lesson, progress, decisions, attempt, skipped } = get();
       if (!lesson) return;
-      const all = lessonSteps(lesson);
+      const all = pathSteps(lesson, attempt?.redo);
       const i = all.indexOf(progress.step as StepId);
       const { decisionKey, phase } = parseStep(progress.step);
       if (phase === 'present' && !decisions.some((d) => d.decisionKey === decisionKey)) return; // lock in first
@@ -182,9 +198,9 @@ export const useLesson = create<LessonStore>((set, get) => {
     },
 
     back: () => {
-      const { lesson, progress, skipped } = get();
+      const { lesson, progress, skipped, attempt } = get();
       if (!lesson) return;
-      const all = lessonSteps(lesson);
+      const all = pathSteps(lesson, attempt?.redo);
       // Back passes over skipped slides (from a skipped slide itself, to the step before it).
       const i = all.indexOf(progress.step as StepId);
       const prev = all.slice(0, Math.max(0, i)).reverse().find((s) => !skipped.includes(s));
@@ -204,7 +220,9 @@ export const useLesson = create<LessonStore>((set, get) => {
     lockIn: () => {
       const { progress, decisions, lesson, attempt } = get();
       const { decisionKey, phase } = parseStep(progress.step);
-      if (!lesson || !attempt || attempt.status !== 'active' || phase !== 'present' || !decisionKey) return;
+      if (!lesson || !attempt || phase !== 'present' || !decisionKey) return;
+      const redo = attempt.status === 'completed' && !!attempt.redo?.includes(decisionKey);
+      if (attempt.status !== 'active' && !redo) return;
       if (decisions.some((d) => d.decisionKey === decisionKey)) return;
       const decision = findDecision(lesson, decisionKey)!;
       const choice = findChoice(decision, progress.selected[decisionKey] ?? '');
@@ -213,7 +231,14 @@ export const useLesson = create<LessonStore>((set, get) => {
       const g = choiceGrowth(CONTENT.progression, choice);
       const record: DecisionRecord = { id, decisionKey, choiceKey: choice.key, rating: g.rating, xp: g.xp, traits: g.traits, createdAt: new Date().toISOString() };
       set({ decisions: [...decisions, record], lastLock: { decisionId: id, decisionKey, at: Date.now() }, timer: { ...get().timer, running: false, elapsed: elapsedOf(get().timer), since: null } });
-      enqueue('POST', `/api/attempts/${attempt.id}/decisions`, { id, decisionKey, choiceKey: choice.key }).catch(fail);
+      enqueue<TeamLessonState>('POST', `/api/attempts/${attempt.id}/decisions`, { id, decisionKey, choiceKey: choice.key })
+        .then((s) => {
+          // A redo answer counts at once: show the new totals, and any later question it opened again.
+          if (!redo || s?.attempt?.id !== attempt.id) return;
+          set({ attempt: s.attempt, decisions: s.decisions, recoveryXp: s.recoveryXp ?? 0 });
+          return useStore.getState().refreshState();
+        })
+        .catch(fail);
       get().go(`${decisionKey}:feedback`);
       // The strongest move needs no reveal: the team found it, so it shows straight away (the
       // character cheers). The undo window stays open.
@@ -228,7 +253,10 @@ export const useLesson = create<LessonStore>((set, get) => {
       const { lastLock, decisions } = get();
       if (!lastLock || Date.now() - lastLock.at > UNDO_MS) return;
       set({ decisions: decisions.filter((d) => d.id !== lastLock.decisionId), lastLock: null, lastReveal: null });
-      enqueue('POST', `/api/decisions/${lastLock.decisionId}/undo`, {}).catch(fail);
+      const redo = get().attempt?.status === 'completed';
+      enqueue('POST', `/api/decisions/${lastLock.decisionId}/undo`, {})
+        .then(() => (redo ? useStore.getState().refreshState() : undefined))
+        .catch(fail);
       const { progress } = get();
       saveProgress({ ...progress, step: `${lastLock.decisionKey}:present`, revealed: progress.revealed.filter((k) => k !== lastLock.decisionKey), exploring: null });
     },

@@ -113,6 +113,8 @@ function lessonRows(t: ResultsTeam): string {
       const status =
         l.status === 'abandoned'
           ? `Abandoned${l.abandonReason ? `: ${esc(l.abandonReason)}` : ''}`
+          : l.status === 'retaken'
+            ? `Retaken (first run, no longer counted)${l.retakeReason ? `: ${esc(l.retakeReason)}` : ''}`
           : l.status === 'active'
             ? 'Not finished'
             : l.approvedAt
@@ -127,7 +129,7 @@ function lessonRows(t: ResultsTeam): string {
         })
         .join('');
       const awards = l.awards.map((a) => `<div class="small">${a.kind === 'bonus' ? 'Bonus' : 'Adjustment'} ${signed(a.xp)} XP: ${esc(a.reason)}</div>`).join('');
-      return `<tr><td class="n">${l.week}</td><td><b>${esc(l.title)}</b>${l.kind === 'replay' ? ' <span class="muted">(practice replay)</span>' : ''}<div class="small muted">${status}</div></td><td>${choices || '<span class="muted">No decisions</span>'}${awards}</td><td class="n">${l.status === 'abandoned' ? '—' : l.status === 'completed' && !l.approvedAt ? '<span class="muted">pending</span>' : l.status === 'active' ? '—' : l.xp}</td></tr>`;
+      return `<tr><td class="n">${l.week}</td><td><b>${esc(l.title)}</b>${l.kind === 'replay' ? ' <span class="muted">(practice replay)</span>' : ''}<div class="small muted">${status}</div></td><td>${choices || '<span class="muted">No decisions</span>'}${awards}</td><td class="n">${l.status === 'abandoned' || l.status === 'retaken' ? '—' : l.status === 'completed' && !l.approvedAt ? '<span class="muted">pending</span>' : l.status === 'active' ? '—' : l.xp}</td></tr>`;
     })
     .join('');
   return rows
@@ -206,7 +208,7 @@ export function resultsToHtml(r: CohortResults): string {
 <body><main>
 <h1>Soft Skills Academy: ${heading}</h1>
 <p class="muted">${scope} · generated ${esc(new Date(r.generatedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</p>
-<p class="note">Facilitator copy. Teams are identified only by team name and fictional character. Bonus, adjustment, void and abandon reasons are included because they explain the numbers.</p>
+<p class="note">Facilitator copy. Teams are identified only by team name and fictional character. Bonus, adjustment, void, abandon and retake reasons are included because they explain the numbers.</p>
 <h2 class="first">Summary</h2>
 <table><thead><tr><th>Team</th><th>Character</th><th class="n">Level</th><th class="n">XP</th><th>Stage</th><th class="n">Lessons</th><th class="n">Strongest</th><th>Abilities</th></tr></thead><tbody>${summary}</tbody></table>
 <p class="small muted">Lessons: completed out of 8. Strongest: decisions where the team chose the strongest move.</p>

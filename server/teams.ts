@@ -48,7 +48,7 @@ export async function approvedOutcomes(db: Db, teamIds: number[], exceptAttempt:
     db,
     `select a.team_id, a.id as attempt_id, a.week, d.decision_key, d.rating
        from scoped_decisions d join scoped_attempts a on a.id = d.attempt_id
-      where a.team_id = any($1::smallint[]) and a.kind = 'original' and a.approved_at is not null
+      where a.team_id = any($1::smallint[]) and a.kind = 'original' and a.status = 'completed' and a.approved_at is not null
         and ($2::uuid is null or a.id <> $2::uuid)
         and not exists (select 1 from scoped_decision_voids v where v.decision_id = d.id)
       order by a.completed_at, a.id, d.created_at, d.id`,
@@ -111,6 +111,22 @@ export async function loadProgress(db: Db, teamIds: number[]): Promise<Map<numbe
       where team_id = any($1::smallint[]) and status = 'completed' and approved_at is null order by completed_at`,
     [teamIds],
   );
+  const retaken = await query<{ team_id: number; week: number }>(
+    db,
+    `select distinct team_id, week from scoped_attempts a
+      where team_id = any($1::smallint[]) and kind = 'original' and status = 'retaken'
+        and not exists (select 1 from scoped_attempts b where b.team_id = a.team_id and b.week = a.week and b.kind = 'original' and b.status = 'completed')`,
+    [teamIds],
+  );
+  // Completed lessons with a question voided and not answered again yet (a redo is waiting).
+  const answered = await query<{ team_id: number; week: number; live: string }>(
+    db,
+    `select a.team_id, a.week, count(d.id) filter (where d.id is not null and not exists (select 1 from scoped_decision_voids v where v.decision_id = d.id)) as live
+       from scoped_attempts a left join scoped_decisions d on d.attempt_id = a.id
+      where a.team_id = any($1::smallint[]) and a.kind = 'original' and a.status = 'completed' and a.approved_at is not null
+      group by a.team_id, a.week`,
+    [teamIds],
+  );
   const unlocks = await query<{ team_id: number; week: number }>(
     db,
     'select team_id, week from scoped_lesson_unlocks where team_id = any($1::smallint[]) order by week',
@@ -157,6 +173,11 @@ export async function loadProgress(db: Db, teamIds: number[]): Promise<Map<numbe
       mess: look.mess,
       awaitingApproval: pending.filter((r) => Number(r.team_id) === id).map((r) => Number(r.week)),
       unlockedWeeks: unlocks.filter((r) => Number(r.team_id) === id).map((r) => Number(r.week)),
+      redoWeeks: answered
+        .filter((r) => Number(r.team_id) === id && Number(r.live) < (LESSONS.find((l) => l.week === Number(r.week))?.decisions.length ?? 0))
+        .map((r) => Number(r.week))
+        .sort((a, b) => a - b),
+      retakenWeeks: retaken.filter((r) => Number(r.team_id) === id).map((r) => Number(r.week)).sort((a, b) => a - b),
       abilities: totals.abilities,
       traits: totals.traits,
     });

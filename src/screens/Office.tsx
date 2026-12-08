@@ -288,6 +288,9 @@ function WeekIndex({ weeks, team, accent, focusWeek, hoverWeek, onHover, onFocus
   );
 }
 
+/** The session the lesson store was last loaded for (see LessonLauncher). */
+let loadedForSession: string | null = null;
+
 /** Start, resume or review the week's lesson from its destination card (only for the team in session). */
 function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status: DestinationStatus; team: TeamCard; accent: string }) {
   const setScreen = useStore((s) => s.setScreen);
@@ -301,9 +304,15 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
   const correctionsOnly = useStore((s) => s.state?.session?.purpose === 'corrections');
   const [unlocking, setUnlocking] = useState(false);
 
+  const sessionId = useStore((s) => s.state?.session?.id ?? null);
   useEffect(() => {
-    if (team.inSession && loadedTeam !== team.id) void useLesson.getState().load(team.id);
-  }, [team.inSession, team.id, loadedTeam]);
+    // Read the team's lesson afresh for each session: changes made between sessions (a void in Admin, a
+    // retake) must show on the card, not the lesson this window last held.
+    if (team.inSession && (loadedTeam !== team.id || loadedForSession !== sessionId)) {
+      loadedForSession = sessionId;
+      void useLesson.getState().load(team.id);
+    }
+  }, [team.inSession, team.id, loadedTeam, sessionId]);
 
   const note = (text: string, testId?: string) => (
     <div className="mt-8 text-[22px] text-ink-soft" data-testid={testId}>
@@ -330,6 +339,18 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
       setScreen('lesson');
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'The lesson could not be started. Check the connection.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const redo = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await useLesson.getState().openRedo(team.id, week.week);
+      setScreen('lesson');
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'The lesson could not be opened. Check the connection.');
     } finally {
       setBusy(false);
     }
@@ -364,10 +385,15 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
   if (mine?.status === 'completed' && !mine.approvedAt) return note(`Week ${mine.week} is being saved. Open its summary first.`, 'awaiting-approval');
 
   if (status === 'completed') {
+    const redoWaiting = !!team.progress?.redoWeeks.includes(week.week);
+    const redoOpen = !!(mine && mine.week === week.week && mine.status === 'completed' && mine.redo);
     return (
       <>
-        {note(`${team.characterName} completed this destination.`)}
-        {mine && mine.week === week.week && mine.approvedAt && button('Show the lesson summary', showSummary, 'resume-lesson', true)}
+        {redoWaiting
+          ? note('A decision in this lesson was voided. Answer it again to finish the lesson’s score.', 'redo-note')
+          : note(`${team.characterName} completed this destination.`)}
+        {redoWaiting && (redoOpen ? button('Resume: answer it again', () => void redo(), 'resume-redo') : button('Answer the voided decision again', () => void redo(), 'redo-lesson'))}
+        {!redoWaiting && mine && mine.week === week.week && mine.approvedAt && button('Show the lesson summary', showSummary, 'resume-lesson', true)}
         {button('Replay as practice', () => void start(true), 'replay-lesson', true)}
         {errorLine}
       </>
@@ -406,6 +432,7 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
   }
   return (
     <>
+      {team.progress?.retakenWeeks.includes(week.week) && note('Set aside to be retaken: play it again from the start. It is scored afresh.', 'retake-note')}
       {button(status === 'next' ? 'Start lesson' : 'Start this lesson', () => void start(false), 'start-lesson')}
       {errorLine}
     </>

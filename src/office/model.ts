@@ -17,7 +17,8 @@ export function nextWeek(weeks: WeekInfo[], progress: TeamProgressSummary | null
 export function destinationStatus(week: WeekInfo, weeks: WeekInfo[], progress: TeamProgressSummary | null): DestinationStatus {
   if (progress?.completedWeeks.includes(week.week)) return 'completed';
   if (week.status !== 'published') return 'soon';
-  const done = new Set(progress?.completedWeeks ?? []);
+  // A week set aside to be retaken still counts as done for the order: it never locks later weeks.
+  const done = new Set([...(progress?.completedWeeks ?? []), ...(progress?.retakenWeeks ?? [])]);
   const inOrder = weeks.every((w) => w.week >= week.week || w.status !== 'published' || done.has(w.week));
   if (inOrder) return nextWeek(weeks, progress) === week.week ? 'next' : 'open';
   return progress?.unlockedWeeks.includes(week.week) ? 'open' : 'locked';

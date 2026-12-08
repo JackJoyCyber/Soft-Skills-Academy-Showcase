@@ -8,7 +8,7 @@ import { useIsFacilitator, useStore } from '../store';
 import { lessonStatus, runAction } from '../lesson/controls';
 import { UNDO_MS, useLesson } from '../lesson/store';
 import { RATING_COLOR, ratingLabel } from '../lesson/LessonScreen';
-import { choiceGrowth, findChoice, findDecision, lessonSteps, parseStep, strongestChoice, teachIndex } from '../../shared/lessons';
+import { choiceGrowth, findChoice, findDecision, parseStep, pathSteps, strongestChoice, teachIndex } from '../../shared/lessons';
 import { TimingCard } from './TimingCard';
 import { CONTENT } from '../lib/content';
 import type { Choice, Decision, Lesson } from '../../shared/schema';
@@ -47,7 +47,7 @@ export function LessonPanel() {
     );
   }
   const st = lessonStatus();
-  const steps = lessonSteps(lesson, l.skipped.filter((x) => x !== progress.step));
+  const steps = pathSteps(lesson, attempt.redo, l.skipped.filter((x) => x !== progress.step));
   const index = steps.indexOf(progress.step as never);
   const btn = 'focus-ring rounded-xl border border-white/15 bg-white/8 px-3 py-2 text-sm font-semibold text-ink hover:bg-white/15 disabled:opacity-35';
   const hold = 'w-full rounded-xl bg-[#ffd27a] px-3 py-2.5 text-sm font-semibold text-[#1a1404]';
@@ -62,6 +62,11 @@ export function LessonPanel() {
           <p className="text-sm text-ink-soft" data-testid="panel-step">
             Step {index + 1} of {steps.length} · {stepName(progress.step)}
           </p>
+          {attempt.redo && (
+            <p className="mt-1 text-sm text-[#ffd27a]" data-testid="panel-redo">
+              Answering again: {attempt.redo.map((k) => `Decision ${k.slice(1)}`).join(', ')}. The lesson's other answers stand.
+            </p>
+          )}
         </div>
         <a href={`#/guide/${lesson.week}`} target="_blank" rel="noopener" className="focus-ring shrink-0 rounded-lg border border-white/15 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-white/10" data-testid="open-guide">
           Guide ↗
@@ -125,7 +130,7 @@ export function LessonPanel() {
         </p>
       )}
 
-      <TimingCard lesson={lesson} />
+      {!attempt.redo && <TimingCard lesson={lesson} />}
 
       <div className="mt-5 border-t border-white/10 pt-4">
         <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-amber">Script and private notes</h3>

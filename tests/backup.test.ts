@@ -29,7 +29,7 @@ async function play(teamId: number, week: number, picks: string[], replay = fals
   return id;
 }
 
-/** Two teams with completed lessons, a bonus, a correction, a void after completion, an abandon, an unlock and a note. */
+/** Two teams with completed lessons, a bonus, a correction, a void after completion answered again, a retake, an abandon, an unlock and a note. */
 async function richData() {
   await call('PUT', '/api/teams/2/identity', { teamName: 'Team Peak', characterName: 'Theo', pronouns: { subject: 'he', object: 'him', possessive: 'his' }, paletteKey: 'mustard' }, cookie);
   await start(1);
@@ -39,10 +39,16 @@ async function richData() {
   expect((await call('POST', '/api/teams/1/corrections', { id: uuid(), xp: -5, traits: {}, reason: 'Hint given on D2', attemptId: a2 }, cookie)).status).toBe(200);
   const d = (await history(1)).attempts.find((x) => x.id === a2)!.decisions[2];
   expect((await call('POST', `/api/decisions/${d.id}/void`, { reason: 'Team asked to redo D3' }, cookie)).status).toBe(200);
+  // Answered again (migration 010: redo keys on the attempt).
+  expect((await call('POST', '/api/teams/1/redo', { week: 2 }, cookie)).status).toBe(200);
+  expect((await call('POST', `/api/attempts/${a2}/decisions`, { id: uuid(), decisionKey: 'd3', choiceKey: 'D' }, cookie)).status).toBe(200);
   await end();
   await start(2);
   const b1 = state(await call('POST', '/api/teams/2/attempts', { id: uuid(), week: 1 }, cookie)).attempt!.id;
   await call('POST', `/api/attempts/${b1}/abandon`, { reason: 'Ran out of time' }, cookie);
+  // A lesson set aside to be retaken (migration 010).
+  const b2 = await play(2, 1, ['A', 'A', 'A']);
+  expect((await call('POST', `/api/attempts/${b2}/retake`, { reason: 'Played with half the team' }, cookie)).status).toBe(200);
   await call('POST', '/api/teams/2/unlocks', { week: 2, reason: 'Catching up later' }, cookie);
   await sql(`insert into notes (id, team_id, week, body) values ($1, 2, 1, 'Revisit the D2 discussion')`, [uuid()]);
   await end();
@@ -66,12 +72,12 @@ describe('export and restore', () => {
     expect(r.status).toBe(200);
     const file = r.body as ExportFile;
     expect(file).toMatchObject({ format: 'ssa-export', version: 1, contentVersion: expect.any(String) });
-    expect(file.migrations).toEqual(['001_init.sql', '002_approval.sql', '003_data_transfers.sql', '004_more_teams.sql', '005_reset.sql', '006_recovery.sql', '007_recovery_corrections.sql', '008_presenter.sql', '009_corrections.sql']);
+    expect(file.migrations).toEqual(['001_init.sql', '002_approval.sql', '003_data_transfers.sql', '004_more_teams.sql', '005_reset.sql', '006_recovery.sql', '007_recovery_corrections.sql', '008_presenter.sql', '009_corrections.sql', '010_redo_retake.sql']);
     expect(Object.keys(file.tables)).toEqual(['teams', 'training_sessions', 'lesson_unlocks', 'attempts', 'decisions', 'decision_voids', 'progression_events', 'notes']);
     expect(file.checksums.teams.rows).toBe(5);
-    expect(file.checksums.attempts.rows).toBe(3);
-    expect(file.checksums.decision_voids.rows).toBe(1);
-    expect(file.tables.progression_events.filter((e) => e.kind === 'void')).toHaveLength(1);
+    expect(file.checksums.attempts.rows).toBe(4);
+    expect(file.checksums.decision_voids.rows).toBe(4); // Week 2's D3, and the retaken lesson's three answers
+    { const ev = file.tables.progression_events; const voids = ev.filter((e) => e.kind === 'void'); expect(voids.map((v) => ev.find((e) => e.id === v.ref_event_id)!.kind).sort()).toEqual(['ability', 'completion', 'decision', 'decision', 'decision', 'decision', 'focus']); } // Week 2's D3; the retaken lesson's rows
     // Week 1 missed D2, then four strongest moves in a row: Week 2's approval won the step back.
     expect(file.tables.progression_events.filter((e) => e.kind === 'recovery').map((e) => e.xp)).toEqual([30]);
     expect(verifyExport(JSON.parse(JSON.stringify(file))).sha256).toBe(file.sha256);
@@ -79,7 +85,7 @@ describe('export and restore', () => {
     expect(text).not.toMatch(/passphrase|scrypt|auth_sessions|login_failures/);
     expect(exportFileName(file)).toMatch(/^ssa-export-\d{4}-\d{2}-\d{2}T\d{4}Z\.json$/);
     expect((await call('GET', '/api/backups', undefined, cookie)).body).toMatchObject({
-      lastDownload: { kind: 'download', rows: 5 + 2 + 1 + 3 + 6 + 1 + 16 + 1, sha256: file.sha256 },
+      lastDownload: { kind: 'download', rows: 5 + 2 + 1 + 4 + 10 + 4 + 29 + 1, sha256: file.sha256 },
       lastNightly: null,
       lastRestore: null,
     } satisfies Partial<Record<keyof BackupStatus, unknown>>);
@@ -103,7 +109,7 @@ describe('export and restore', () => {
     expect(await team(1)).toEqual(team1);
     expect(await history(1)).toEqual(hist1);
     expect((await team(2)).teamName).toBe('Team Peak');
-    expect((await call('GET', '/api/backups', undefined, cookie)).body).toMatchObject({ lastRestore: { rows: 35, sha256: before.sha256 } });
+    expect((await call('GET', '/api/backups', undefined, cookie)).body).toMatchObject({ lastRestore: { rows: 56, sha256: before.sha256 } });
     // The restored history is still add-only.
     await expect(sql('delete from progression_events')).rejects.toThrow(/add-only/);
   });
@@ -123,7 +129,7 @@ describe('export and restore', () => {
     const r = await call('POST', '/api/import', file, cookie);
     expect(r.status).toBe(409);
     expect(r.body).toMatchObject({ error: 'not_empty' });
-    expect((await sql('select count(*)::int as n from attempts'))[0].n).toBe(3);
+    expect((await sql('select count(*)::int as n from attempts'))[0].n).toBe(4);
   });
 
   it('refuses an edited, damaged or foreign file before writing anything', async () => {
@@ -200,7 +206,7 @@ describe('nightly backup job', () => {
     await sql('create database ssa_test_old');
     expect(await recordBackup({ source: TEST_DB.replace(/\/[^/]+$/, '/ssa_test_old'), out })).toBe(false);
     await sql('drop database ssa_test_old');
-    expect((await call('GET', '/api/backups', undefined, cookie)).body).toMatchObject({ lastNightly: { rows: 35, sha256: file.sha256 } });
+    expect((await call('GET', '/api/backups', undefined, cookie)).body).toMatchObject({ lastNightly: { rows: 56, sha256: file.sha256 } });
     // A second run into a used check database fails loudly instead of passing.
     await expect(runBackup({ source: TEST_DB, check: checkDb, out, migrations: readMigrations(), contentVersion: 'test', log: () => undefined })).rejects.toThrow(/already holds learning history/);
     await sql('drop database ssa_test_check');

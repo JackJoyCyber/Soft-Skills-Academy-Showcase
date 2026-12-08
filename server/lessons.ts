@@ -15,7 +15,8 @@ import { LESSONS } from '../shared/generated/lessons.js';
 import { approvalEntries, developmentFrom, type Award, type Outcome } from '../shared/progression.js';
 import { choiceGrowth, fillTokens, findChoice, findDecision, lessonFingerprint, lessonSteps, proposeLesson, scenarioText, type Picks } from '../shared/lessons.js';
 import type { ChoiceKey, Lesson } from '../shared/schema.js';
-import type { AttemptInfo, DecisionRecord, LessonProgress, TeamLessonState } from '../shared/types.js';
+import type { AttemptInfo, AttemptStatus, DecisionRecord, LessonProgress, TeamLessonState } from '../shared/types.js';
+import { reconcileRecovery, recoveryTarget } from './progress.js';
 
 export const uuid = z.string().uuid();
 /** Undo is offered for 5 seconds on screen; the server allows a little longer for a slow or queued request. */
@@ -47,12 +48,16 @@ export interface AttemptRow {
   team_id: number;
   week: number;
   kind: 'original' | 'replay';
-  status: 'active' | 'completed' | 'abandoned';
+  status: AttemptStatus;
   progress: Partial<LessonProgress>;
   content_version: string;
   started_at: Date;
   completed_at: Date | null;
   approved_at: Date | null;
+  redo_keys: string[] | null;
+  redo_opened_at: Date | null;
+  retake_reason: string | null;
+  retaken_at: Date | null;
 }
 
 export const emptyProgress = (): LessonProgress => ({ step: 'intro', selected: {}, revealed: [], exploring: null });
@@ -69,6 +74,7 @@ export function toAttempt(r: AttemptRow): AttemptInfo {
     startedAt: r.started_at.toISOString(),
     completedAt: r.completed_at?.toISOString() ?? null,
     approvedAt: r.approved_at?.toISOString() ?? null,
+    redo: r.status === 'completed' && r.redo_opened_at && r.redo_keys?.length ? r.redo_keys : null,
   };
 }
 
@@ -93,8 +99,8 @@ export async function teamLessonState(db: Db, teamId: number): Promise<TeamLesso
     db,
     `select * from scoped_attempts
       where team_id = $1 and (status = 'active' or (status = 'completed' and (approved_at is null
-        or approved_at >= (select started_at from training_sessions where ended_at is null))))
-      order by (status = 'active') desc, (approved_at is null) desc, coalesce(approved_at, completed_at, started_at) desc
+        or greatest(approved_at, redo_opened_at) >= (select started_at from training_sessions where ended_at is null))))
+      order by (status = 'active') desc, (approved_at is null) desc, coalesce(greatest(approved_at, redo_opened_at), completed_at, started_at) desc
       limit 1`,
     [teamId],
   );
@@ -232,7 +238,8 @@ export async function startAttempt(req: ApiRequest, idRaw: string): Promise<ApiR
     if (earlier.length && !replay) {
       const completed = await query<{ week: number }>(
         c,
-        `select distinct week from attempts where team_id = $1 and kind = 'original' and status = 'completed' and week = any($2::smallint[])`,
+        // A week set aside to be retaken still counts as done for the order (it never blocks later weeks).
+        `select distinct week from attempts where team_id = $1 and kind = 'original' and status in ('completed', 'retaken') and week = any($2::smallint[])`,
         [teamId, earlier],
       );
       const unlocked = await query(c, 'select 1 from lesson_unlocks where team_id = $1 and week = $2', [teamId, week]);
@@ -279,12 +286,15 @@ export async function lockDecision(req: ApiRequest, attemptId: string): Promise<
   if (!parsed.success) throw new HttpError(400, 'invalid', 'Choose an answer to lock in.');
   const { id, decisionKey, choiceKey } = parsed.data;
   return tx(async (c) => {
-    const { attempt, lesson } = await lockAttempt(c, attemptId);
+    const { attempt, lesson } = await lockAttempt(c, attemptId, { active: false });
     const retried = await query<{ attempt_id: string }>(c, 'select attempt_id from decisions where id = $1', [id]);
     if (retried.length) {
       if (retried[0].attempt_id !== attemptId) throw new HttpError(409, 'conflict', 'That change conflicts with existing data.');
       return { status: 200, body: await teamLessonState(c, attempt.teamId) };
     }
+    // A completed lesson takes an answer only for a question opened again for a redo in this session.
+    const redo = attempt.status === 'completed' ? await openRedoOf(c, attempt) : null;
+    if (attempt.status !== 'active' && !redo?.includes(decisionKey)) throw new HttpError(409, 'attempt_closed', 'This lesson is no longer in progress.');
     const decision = findDecision(lesson, decisionKey);
     const choice = decision && findChoice(decision, choiceKey);
     if (!decision || !choice) throw new HttpError(400, 'invalid', 'That answer is not part of this lesson.');
@@ -297,12 +307,15 @@ export async function lockDecision(req: ApiRequest, attemptId: string): Promise<
     const picks: Picks = Object.fromEntries(locked.map((d) => [d.decisionKey, d.choiceKey as ChoiceKey]));
     const team = (await loadIdentities(c)).find((t) => t.id === attempt.teamId)!;
     const growth = choiceGrowth(CONTENT.progression, choice);
+    // Steps won back before a redo answer counts, so the recount moves only what it changes.
+    const before = redo ? await recoveryTarget(c, attempt.teamId) : 0;
     await query(
       c,
       `insert into decisions (id, attempt_id, team_id, week, decision_key, choice_key, rating, scenario_snapshot, choice_snapshot, xp, traits)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [id, attemptId, attempt.teamId, attempt.week, decisionKey, choiceKey, growth.rating, fillTokens(scenarioText(decision, picks), team), fillTokens(choice.text, team), growth.xp, JSON.stringify(growth.traits)],
     );
+    if (redo) await scoreRedo(c, attempt, lesson, decisionKey, id, growth, before);
     return { status: 200, body: await teamLessonState(c, attempt.teamId) };
   });
 }
@@ -316,14 +329,19 @@ export async function undoDecision(_req: ApiRequest, decisionId: string): Promis
       [decisionId],
     );
     if (!rows.length) throw new HttpError(404, 'no_decision', 'Decision not found.');
-    const { attempt } = await lockAttempt(c, rows[0].attempt_id);
+    const { attempt } = await lockAttempt(c, rows[0].attempt_id, { active: false });
+    const redo = attempt.status === 'completed' ? await openRedoOf(c, attempt) : null;
+    if (attempt.status !== 'active' && !redo) throw new HttpError(409, 'attempt_closed', 'This lesson is no longer in progress.');
     const voided = await query<{ reason: string }>(c, 'select reason from decision_voids where decision_id = $1', [decisionId]);
     if (voided.length) {
       if (voided[0].reason === UNDO_REASON) return { status: 200, body: await teamLessonState(c, attempt.teamId) }; // retried
       throw new HttpError(409, 'already_voided', 'This decision has already been voided.');
     }
     if (rows[0].age > UNDO_GRACE_SECONDS) throw new HttpError(409, 'undo_expired', 'Undo is only available for a few seconds after lock-in.');
+    const before = redo ? await recoveryTarget(c, attempt.teamId) : 0;
     await query(c, 'insert into decision_voids (decision_id, team_id, reason) values ($1, $2, $3)', [decisionId, attempt.teamId, UNDO_REASON]);
+    // A redo answer was scored at once: its ledger row is offset and the recount follows.
+    if (redo) await offsetDecision(c, attempt, decisionId, UNDO_REASON, before);
     return { status: 200, body: await teamLessonState(c, attempt.teamId) };
   });
 }
@@ -343,5 +361,114 @@ export async function completeAttempt(_req: ApiRequest, attemptId: string): Prom
     // The growth counts at once (also for a lesson completed before this rule, opened again).
     await recordGrowth(c, { ...attempt, status: 'completed' }, lesson);
     return { status: 200, body: { ...(await teamLessonState(c, attempt.teamId)), proposal: proposeLesson(CONTENT.progression, lesson, picks) } };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Redo: a question voided after its lesson was completed is answered again at the team's next
+// training session. The lesson opens at that question; the answer is scored on its own (the
+// completion, focus traits and ability are not given again) and the streak count follows. If the new
+// answer changes what a later question showed (a variant), that later answer is voided too and the
+// question is answered again as well; otherwise only the voided question is redone.
+// ---------------------------------------------------------------------------
+
+/** The questions of a completed original lesson with no live answer, in lesson order. */
+export function missingKeys(lesson: Lesson, decisions: { decisionKey: string }[]): string[] {
+  return lesson.decisions.filter((d) => !decisions.some((r) => r.decisionKey === d.key)).map((d) => d.key);
+}
+
+/** The redo keys if this completed lesson was opened for a redo in the current session, else null. */
+async function openRedoOf(c: Db, attempt: AttemptInfo): Promise<string[] | null> {
+  if (attempt.kind !== 'original' || !attempt.approvedAt) return null;
+  const rows = await query<{ redo_keys: string[] | null; open: boolean }>(
+    c,
+    `select redo_keys, redo_opened_at >= (select started_at from training_sessions where ended_at is null and purpose = 'training') as open
+       from attempts where id = $1`,
+    [attempt.id],
+  );
+  return rows[0]?.open && rows[0].redo_keys?.length ? rows[0].redo_keys : null;
+}
+
+/** Writes a redo answer's ledger row, re-opens later questions whose variant it changed, recounts recovery. */
+async function scoreRedo(c: Db, attempt: AttemptInfo, lesson: Lesson, key: string, decisionId: string, growth: { rating: string; xp: number; traits: Record<string, number> }, before: number) {
+  const [entry] = approvalEntries(CONTENT.progression, lesson, 'original', [{ id: decisionId, xp: growth.xp, traits: growth.traits, rating: growth.rating }], null, null, 0);
+  await query(
+    c,
+    `insert into progression_events (id, team_id, attempt_id, kind, xp, traits, decision_id) values ($1, $2, $3, 'decision', $4, $5, $6)`,
+    [randomUUID(), attempt.teamId, attempt.id, entry.xp, JSON.stringify(entry.traits), decisionId],
+  );
+  // The answer it replaces: the latest voided answer to this question.
+  const old = await query<{ choice_key: string }>(
+    c,
+    `select d.choice_key from decisions d join decision_voids v on v.decision_id = d.id
+      where d.attempt_id = $1 and d.decision_key = $2 and d.id <> $3 order by d.created_at desc limit 1`,
+    [attempt.id, key, decisionId],
+  );
+  const live = await liveDecisions(c, attempt.id);
+  const now: Picks = Object.fromEntries(live.map((d) => [d.decisionKey, d.choiceKey as ChoiceKey]));
+  const was: Picks = old.length ? { ...now, [key]: old[0].choice_key as ChoiceKey } : now;
+  const index = lesson.decisions.findIndex((d) => d.key === key);
+  const reopened: string[] = [];
+  for (const later of lesson.decisions.slice(index + 1)) {
+    const answer = live.find((d) => d.decisionKey === later.key);
+    if (!answer || scenarioText(later, was) === scenarioText(later, now)) continue;
+    const reason = `Reopened: Decision ${key.slice(1)} was answered again and changed this question`;
+    await query(c, 'insert into decision_voids (decision_id, team_id, reason) values ($1, $2, $3)', [answer.id, attempt.teamId, reason]);
+    await voidLedgerRow(c, attempt, answer.id, reason);
+    reopened.push(later.key);
+  }
+  if (reopened.length) {
+    const keys = await query<{ redo_keys: string[] }>(c, 'select redo_keys from attempts where id = $1', [attempt.id]);
+    const all = lesson.decisions.map((d) => d.key).filter((k) => keys[0].redo_keys.includes(k) || reopened.includes(k));
+    await query(c, 'update attempts set redo_keys = $2, updated_at = now() where id = $1', [attempt.id, JSON.stringify(all)]);
+  }
+  await reconcileRecovery(c, attempt.teamId, attempt.id, `Decision ${key.slice(1)} answered again`, before);
+}
+
+async function voidLedgerRow(c: Db, attempt: AttemptInfo, decisionId: string, reason: string) {
+  const ev = await query<{ id: string }>(
+    c,
+    `select e.id from progression_events e where e.decision_id = $1 and e.kind = 'decision'
+        and not exists (select 1 from progression_events v where v.kind = 'void' and v.ref_event_id = e.id)`,
+    [decisionId],
+  );
+  for (const e of ev) {
+    await query(c, `insert into progression_events (id, team_id, attempt_id, kind, reason, ref_event_id) values ($1, $2, $3, 'void', $4, $5)`, [randomUUID(), attempt.teamId, attempt.id, reason, e.id]);
+  }
+}
+
+/** Undo of a redo answer: offset its ledger row and recount recovery. */
+async function offsetDecision(c: Db, attempt: AttemptInfo, decisionId: string, reason: string, before: number) {
+  await voidLedgerRow(c, attempt, decisionId, reason);
+  await reconcileRecovery(c, attempt.teamId, attempt.id, reason, before);
+}
+
+/** Opens a team's completed lesson of a week at its voided question(s), in the team's training session. */
+export async function openRedo(req: ApiRequest, teamRaw: string): Promise<ApiResult> {
+  const teamId = parseTeamId(teamRaw);
+  const parsed = z.object({ week: z.number().int().min(1).max(8) }).safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'Choose the lesson to open.');
+  return tx(async (c) => {
+    await requireSessionTeam(c, teamId);
+    const found = await query<{ id: string }>(c, `select id from attempts where team_id = $1 and week = $2 and kind = 'original' and status = 'completed'`, [teamId, parsed.data.week]);
+    if (!found.length) throw new HttpError(409, 'not_redoable', 'Only a completed lesson can be opened to answer a question again.');
+    const { attempt, lesson } = await lockAttempt(c, found[0].id, { active: false });
+    const session = await requireSessionTeam(c, attempt.teamId);
+    if (session.purpose === 'corrections') throw new HttpError(409, 'corrections_session', 'This session is open for corrections only. Start a training session to answer the question again.');
+    if (attempt.kind !== 'original' || attempt.status !== 'completed' || !attempt.approvedAt) throw new HttpError(409, 'not_redoable', 'Only a completed lesson can be opened to answer a question again.');
+    const active = await query<{ week: number }>(c, `select week from attempts where team_id = $1 and status = 'active'`, [attempt.teamId]);
+    if (active.length) throw new HttpError(409, 'attempt_active', `Week ${active[0].week} is still in progress for this team. Finish it first.`);
+    const missing = missingKeys(lesson, await liveDecisions(c, attempt.id));
+    const open = await openRedoOf(c, attempt);
+    if (!missing.length && !open) throw new HttpError(409, 'nothing_to_redo', 'Every question in this lesson has a live answer.');
+    if (missing.length) {
+      // Keys opened earlier in this session stay listed, so their feedback can still be shown.
+      const keys = lesson.decisions.map((d) => d.key).filter((k) => missing.includes(k) || open?.includes(k));
+      const progress = { ...emptyProgress(), ...attempt.progress, step: `${missing[0]}:present`, exploring: null };
+      progress.selected = Object.fromEntries(Object.entries(progress.selected).filter(([k]) => !missing.includes(k)));
+      progress.revealed = progress.revealed.filter((k) => !missing.includes(k));
+      await query(c, 'update attempts set redo_keys = $2, redo_opened_at = now(), progress = $3, updated_at = now() where id = $1', [attempt.id, JSON.stringify(keys), JSON.stringify(progress)]);
+    }
+    return { status: 200, body: await teamLessonState(c, attempt.teamId) };
   });
 }

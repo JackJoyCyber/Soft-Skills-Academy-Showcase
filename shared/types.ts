@@ -35,6 +35,10 @@ export interface TeamProgressSummary {
   awaitingApproval: number[];
   /** Weeks the facilitator opened early, out of order. */
   unlockedWeeks: number[];
+  /** Completed weeks with a voided question to answer again (at the next training session). */
+  redoWeeks: number[];
+  /** Weeks set aside to be retaken and not completed again yet (they count as done for the order). */
+  retakenWeeks: number[];
   abilities: string[];
   traits: Record<Trait, number>;
 }
@@ -88,17 +92,22 @@ export interface LessonProgress {
   exploring: string | null;
 }
 
+/** 'retaken': a completed lesson set aside to be played again; its answers stay in the history. */
+export type AttemptStatus = 'active' | 'completed' | 'abandoned' | 'retaken';
+
 export interface AttemptInfo {
   id: string;
   teamId: number;
   week: number;
   kind: 'original' | 'replay';
-  status: 'active' | 'completed' | 'abandoned';
+  status: AttemptStatus;
   progress: LessonProgress;
   contentVersion: string;
   startedAt: string;
   completedAt: string | null;
   approvedAt: string | null;
+  /** Questions being answered again after a void (opened in this session), in lesson order; else null. */
+  redo: string[] | null;
 }
 
 export interface DecisionRecord {
@@ -158,11 +167,15 @@ export interface HistoryAttempt {
   id: string;
   week: number;
   kind: 'original' | 'replay';
-  status: 'active' | 'completed' | 'abandoned';
+  status: AttemptStatus;
   startedAt: string;
   completedAt: string | null;
   approvedAt: string | null;
   abandonReason: string | null;
+  retakeReason: string | null;
+  retakenAt: string | null;
+  /** Questions still to answer again after a void (a completed original lesson). */
+  redoPending: string[];
   decisions: HistoryDecision[];
   events: HistoryEvent[];
 }
@@ -226,11 +239,12 @@ export interface ResultsLesson {
   week: number;
   title: string;
   kind: 'original' | 'replay';
-  status: 'active' | 'completed' | 'abandoned';
+  status: AttemptStatus;
   startedAt: string;
   completedAt: string | null;
   approvedAt: string | null;
   abandonReason: string | null;
+  retakeReason: string | null;
   /** XP this lesson added to the team (after voids). */
   xp: number;
   decisions: ResultsDecision[];

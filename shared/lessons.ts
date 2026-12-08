@@ -25,6 +25,22 @@ export function lessonSteps(lesson: Lesson, skipped: readonly string[] = []): St
   return skipped.length ? steps.filter((s) => !skipped.includes(s)) : steps;
 }
 
+/**
+ * The steps a redo walks through: each question being answered again (present, feedback, debrief),
+ * then the summary. Used instead of the full lesson while a completed lesson is open for a redo.
+ */
+export function redoSteps(lesson: Lesson, keys: readonly string[]): StepId[] {
+  const steps: StepId[] = [];
+  for (const d of lesson.decisions) if (keys.includes(d.key)) steps.push(`${d.key}:present`, `${d.key}:feedback`, `${d.key}:debrief`);
+  steps.push('summary');
+  return steps;
+}
+
+/** The steps to move through: the redo's when a completed lesson is open for one, else the lesson's. */
+export function pathSteps(lesson: Lesson, redo: readonly string[] | null | undefined, skipped: readonly string[] = []): StepId[] {
+  return redo?.length ? redoSteps(lesson, redo) : lessonSteps(lesson, skipped);
+}
+
 export function parseStep(step: string): { decisionKey: string | null; phase: DecisionPhase | null } {
   const m = /^(d[1-4]):(present|feedback|debrief)$/.exec(step);
   return m ? { decisionKey: m[1], phase: m[2] as DecisionPhase } : { decisionKey: null, phase: null };

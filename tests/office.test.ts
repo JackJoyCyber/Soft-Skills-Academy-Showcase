@@ -7,9 +7,9 @@ import { earnedEmblems } from '../src/office/Emblems.js';
 import type { TeamProgressSummary } from '../shared/types.js';
 
 const weeks = CONTENT.curriculum.weeks;
-const progress = (completedWeeks: number[], unlockedWeeks: number[] = []): TeamProgressSummary => ({
+const progress = (completedWeeks: number[], unlockedWeeks: number[] = [], retakenWeeks: number[] = []): TeamProgressSummary => ({
   xp: 0, level: 1, levelFloor: 0, nextLevelAt: 100, stage: 1, stageName: 'New Hire', lessonsCompleted: completedWeeks.length,
-  completedWeeks, outcomes: [], steps: 0, par: 0, rough: false, mess: 0, lessonsApproved: completedWeeks.length, awaitingApproval: [], unlockedWeeks, abilities: [], traits: {} as TeamProgressSummary['traits'],
+  completedWeeks, outcomes: [], steps: 0, par: 0, rough: false, mess: 0, lessonsApproved: completedWeeks.length, awaitingApproval: [], unlockedWeeks, redoWeeks: [], retakenWeeks, abilities: [], traits: {} as TeamProgressSummary['traits'],
 });
 
 describe('office layout', () => {
@@ -132,6 +132,9 @@ describe('destination status', () => {
     expect(destinationStatus(published[1], published, progress([]))).toBe('locked');
     expect(destinationStatus(published[1], published, progress([], [2]))).toBe('open');
     expect(destinationStatus(published[1], published, progress([1]))).toBe('next');
+    // A week set aside to be retaken is up next again, and never locks the weeks after it.
+    expect(destinationStatus(published[0], published, progress([2], [], [1]))).toBe('next');
+    expect(destinationStatus(published[2], published, progress([2], [], [1]))).toBe('open');
     // Week 2 done early: week 3 still waits for week 1.
     expect(destinationStatus(published[2], published, progress([2]))).toBe('locked');
     expect(destinationStatus(published[0], published, progress([2]))).toBe('next');

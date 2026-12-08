@@ -19,7 +19,7 @@ import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
 import { MAX_TEAM_ID } from '../shared/constants.js';
 import { isCorrection } from '../shared/progression.js';
-import type { CohortResults, ResultsLesson, ResultsTeam } from '../shared/types.js';
+import type { AttemptStatus, CohortResults, ResultsLesson, ResultsTeam } from '../shared/types.js';
 
 /** Every table that holds learning history, children first (the order a reset deletes them in). */
 const HISTORY_DELETE_ORDER = ['notes', 'decision_voids', 'progression_events', 'decisions', 'attempts', 'lesson_unlocks', 'training_sessions'];
@@ -66,12 +66,13 @@ export async function buildResults(db: Db): Promise<CohortResults> {
     team_id: number;
     week: number;
     kind: 'original' | 'replay';
-    status: 'active' | 'completed' | 'abandoned';
+    status: AttemptStatus;
     started_at: Date;
     completed_at: Date | null;
     approved_at: Date | null;
     abandon_reason: string | null;
-  }>(db, 'select id, team_id, week, kind, status, started_at, completed_at, approved_at, abandon_reason from scoped_attempts order by started_at');
+    retake_reason: string | null;
+  }>(db, 'select id, team_id, week, kind, status, started_at, completed_at, approved_at, abandon_reason, retake_reason from scoped_attempts order by started_at');
   const decisions = await query<{ id: string; attempt_id: string; decision_key: string; choice_key: string; rating: string; xp: number; void_reason: string | null }>(
     db,
     `select d.id, d.attempt_id, d.decision_key, d.choice_key, d.rating, d.xp, v.reason as void_reason
@@ -104,6 +105,7 @@ export async function buildResults(db: Db): Promise<CohortResults> {
           completedAt: a.completed_at?.toISOString() ?? null,
           approvedAt: a.approved_at?.toISOString() ?? null,
           abandonReason: a.abandon_reason,
+          retakeReason: a.retake_reason,
           xp: mine.filter((e) => e.kind !== 'void' && !voidedEvents.has(e.id)).reduce((n, e) => n + e.xp, 0),
           decisions: decisions
             .filter((d) => d.attempt_id === a.id)
@@ -134,7 +136,7 @@ export async function buildResults(db: Db): Promise<CohortResults> {
       lessons,
       openedEarly: unlocks.filter((u) => Number(u.team_id) === id).map((u) => ({ week: Number(u.week), reason: u.reason })),
       corrections: events
-        .filter((e) => Number(e.team_id) === id && isCorrection(e))
+        .filter((e) => Number(e.team_id) === id && isCorrection(e) && !voidedEvents.has(e.id)) // a retake offsets its lesson's corrections
         .map((e) => {
           const week = e.attempt_id ? attempts.find((a) => a.id === e.attempt_id)?.week : undefined;
           return { id: e.id, xp: e.xp, traits: e.traits, reason: e.reason ?? '', at: e.created_at.toISOString(), attemptId: e.attempt_id, week: week ? Number(week) : null };

@@ -10,7 +10,8 @@ export function lessonStatus() {
   const { decisionKey, phase } = parseStep(s.progress.step);
   const locked = decisionKey ? s.decisions.some((d) => d.decisionKey === decisionKey) : false;
   const allLocked = !!s.lesson && s.lesson.decisions.every((d) => s.decisions.some((r) => r.decisionKey === d.key));
-  const active = s.attempt?.status === 'active';
+  // A completed lesson takes an answer again only for a question opened for a redo.
+  const active = s.attempt?.status === 'active' || (s.attempt?.status === 'completed' && !!decisionKey && !!s.attempt.redo?.includes(decisionKey));
   return {
     phase,
     decisionKey,
@@ -18,7 +19,7 @@ export function lessonStatus() {
     canLock: active && phase === 'present' && !locked && !!decisionKey && !!s.progress.selected[decisionKey],
     canReveal: phase === 'feedback' && locked && !!decisionKey && !s.progress.revealed.includes(decisionKey),
     canExplore: phase === 'feedback' && !!decisionKey && s.progress.revealed.includes(decisionKey),
-    canComplete: s.progress.step === 'takeaway' && (s.attempt?.status === 'completed' || (active && allLocked)),
+    canComplete: s.progress.step === 'takeaway' && (s.attempt?.status === 'completed' || (s.attempt?.status === 'active' && allLocked)),
     canUndo: !!s.lastLock && Date.now() - s.lastLock.at <= 5000,
   };
 }
