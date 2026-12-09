@@ -73,8 +73,9 @@ describe('Week 1 content', () => {
   it('adds the Decision 2 variant only after the matching Decision 1 choices', () => {
     const d2 = week1.decisions[1];
     expect(scenarioText(d2, { d1: 'B' })).not.toContain('emailed again');
-    expect(scenarioText(d2, { d1: 'A' })).toContain('emailed again'); // "clear the small things first"
-    expect(scenarioText(d2, { d1: 'C' })).toContain('emailed again'); // "re-sort the queue by urgency"
+    expect(scenarioText(d2, { d1: 'A' })).toContain('emailed again'); // Decision 1 A
+    expect(scenarioText(d2, { d1: 'C' })).toContain('emailed again'); // Decision 1 C
+    expect(scenarioText(d2, { d1: 'D' })).not.toContain('emailed again');
   });
 
   it('fills team tokens', () => {
