@@ -163,6 +163,28 @@ body {
 }
 .screen-in { animation: screen-in 420ms ease-out both; }
 
+/* Lesson summary: the new pin and its objects first, then any level-up (only right after completing) */
+@keyframes celebrate-in {
+  0% { opacity: 0; transform: translateY(14px) scale(0.96); }
+  60% { opacity: 1; transform: scale(1.03); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes pin-pop {
+  0% { opacity: 0; transform: scale(0.25) rotate(-25deg); }
+  60% { opacity: 1; transform: scale(1.15) rotate(6deg); }
+  100% { opacity: 1; transform: none; }
+}
+.celebrate-item { animation: celebrate-in 600ms 500ms ease-out both; }
+.celebrate-item .pin-pop { animation: pin-pop 700ms 700ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+.celebrate-level { animation: celebrate-in 600ms 1800ms ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .celebrate-item,
+  .celebrate-item .pin-pop,
+  .celebrate-level {
+    animation: none !important;
+  }
+}
+
 /* Office */
 @keyframes hotspot-pulse {
   0% { transform: scale(1); opacity: 0.7; }

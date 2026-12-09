@@ -7,6 +7,9 @@
 // outfit (COWORKER_LOOKS). An unknown coworker id falls back to a neutral silhouette.
 import { resolveCharacterArt, resolveCoworkerArt, type ArtEffect, type ArtImage, type CoworkerPose, type Reaction } from '../../shared/art';
 import { ART } from '../../shared/generated/art';
+import { CONTENT } from '../../shared/generated/content';
+import { pinWeeks } from '../../shared/growth';
+import type { TeamProgressSummary } from '../../shared/types';
 import { CharacterFigure } from './CharacterFigure';
 import { SoftCharacter, hasSoftLook, type Action, type Cue } from './SoftCharacter';
 
@@ -26,9 +29,18 @@ interface Props {
   /** Office pose of the drawn figure (images keep their standing pose). */
   seated?: boolean;
   action?: Action;
+  /** Weeks whose pin and objects the character wears (shared/growth.ts); drawn figure only. */
+  pins?: readonly number[];
+  /** Team level, for the level polish (drawn figure only). */
+  level?: number;
 }
 
-export function CharacterArt({ characterId, accent, stage = 1, expression = 'neutral', className = '', title, silhouette, cue, mess = 0, seated, action }: Props) {
+/** The growth a team's character shows: pins from the abilities in its current record, polish from its level. */
+export function growthOf(progress: TeamProgressSummary | null | undefined): { pins: number[]; level: number } {
+  return { pins: pinWeeks(CONTENT.curriculum.weeks, progress?.abilities), level: progress?.level ?? 1 };
+}
+
+export function CharacterArt({ characterId, accent, stage = 1, expression = 'neutral', className = '', title, silhouette, cue, mess = 0, seated, action, pins, level }: Props) {
   const soft = hasSoftLook(characterId);
   const label = title ?? 'Character';
   if (silhouette) {
@@ -55,7 +67,7 @@ export function CharacterArt({ characterId, accent, stage = 1, expression = 'neu
       {r.kind === 'image' ? (
         <ArtImg image={r.image} label={label} accent={accent} />
       ) : soft ? (
-        <SoftCharacter characterId={characterId} accent={accent} stage={stage} expression={expression} cue={cue} mess={mess} seated={seated} action={action} className="h-full w-full" title={label} />
+        <SoftCharacter characterId={characterId} accent={accent} stage={stage} expression={expression} cue={cue} mess={mess} seated={seated} action={action} pins={pins} level={level} className="h-full w-full" title={label} />
       ) : (
         <CharacterFigure
           characterId={characterId}

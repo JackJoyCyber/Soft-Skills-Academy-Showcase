@@ -588,8 +588,12 @@ await page.locator('[data-testid="destination-card"][data-week="1"]').waitFor();
 await wait(500);
 check('Week 1 is up next again, to play from the start', (await page.getByTestId('hotspot-1').getAttribute('data-status')) === 'next' && (await page.getByTestId('retake-note').count()) === 1 && (await page.getByTestId('start-lesson').count()) === 1);
 check(
-  'the index reads "Retake · up next", the marker is amber and the card says the emblem comes back with the retake',
-  (await page.getByTestId('index-status-1').innerText()) === 'Retake · up next' && (await page.getByTestId('hotspot-1').getAttribute('data-flag')) === 'retake' && (await page.getByTestId('retake-note').innerText()).includes('emblem comes back'),
+  'the index reads "Retake · up next", the marker is amber, the card says the emblem and pin come back with the retake, and the character no longer wears the Week 1 pin or watch',
+  (await page.getByTestId('index-status-1').innerText()) === 'Retake · up next' &&
+    (await page.getByTestId('hotspot-1').getAttribute('data-flag')) === 'retake' &&
+    (await page.getByTestId('retake-note').innerText()).includes('emblem comes back, with its pin') &&
+    (await page.locator('svg[data-stage]').count()) > 0 &&
+    (await page.locator('[data-part="pin"][data-week="1"], [data-part="watch"]').count()) === 0,
 );
 await page.screenshot({ path: `${OUT}/09-retake.png` });
 await holdTestId(page, 'end-session');

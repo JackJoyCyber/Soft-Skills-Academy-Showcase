@@ -2,7 +2,7 @@
 // depth computed from one rotation value). Arrows, wheel, drag and clicks all turn the same ring.
 import { animate, type AnimationPlaybackControls } from 'motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CharacterArt } from '../components/CharacterArt';
+import { CharacterArt, growthOf } from '../components/CharacterArt';
 import { paletteHex } from '../lib/content';
 import type { TeamCard } from '../../shared/types';
 
@@ -223,6 +223,7 @@ export function Carousel({ teams, selectedTeamId, onSelect, onOpen, register, lo
                 accent={accent}
                 stage={t.progress?.stage ?? 1}
                 mess={t.progress?.mess ?? 0}
+                {...growthOf(t.progress)}
                 expression={t.progress?.mess === 3 ? 'concerned' : isFront ? 'pleased' : 'neutral'}
                 className="relative h-[600px] w-[320px]"
                 title={`${t.characterName}, ${t.teamName}`}

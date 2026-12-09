@@ -8,13 +8,13 @@ import { ReasonDialog } from '../facilitator/ReasonDialog';
 import { useLesson } from '../lesson/store';
 import { stepName } from '../facilitator/LessonPanel';
 import { AbilityGlyph } from '../components/AbilityGlyph';
-import { CharacterArt, CoworkerArt } from '../components/CharacterArt';
+import { CharacterArt, CoworkerArt, growthOf } from '../components/CharacterArt';
 import { CONTENT, paletteHex, WEEKS } from '../lib/content';
 import { iso, UNIT, type Pt } from '../office/iso';
 import { CHAR_H, COWORKER_H, FEET, FRAME_RATIO, isLocationId, OFFICE_LAYOUT, PIN_R, PIN_Z, zoneCenter, zonePoint, type LocationId } from '../office/layout';
 import { destinationStatus, nextWeek, statusLine, weekFlag, type DestinationStatus, type WeekFlag } from '../office/model';
 import { OfficeEmblems } from '../office/Emblems';
-import { OFFICE_FRONT, OfficeScene } from '../office/OfficeScene';
+import { deskUpgrades, OFFICE_FRONT, OfficeScene } from '../office/OfficeScene';
 import { useStore } from '../store';
 import type { WeekInfo } from '../../shared/schema';
 import type { TeamCard } from '../../shared/types';
@@ -46,6 +46,7 @@ interface ViewProps {
 export function OfficeView({ team, focusWeek, onFocus, onBack, onlyWeeks }: ViewProps) {
   const accent = paletteHex(team.paletteKey);
   const progress = team.progress;
+  const level = progress?.level ?? 1;
   const weeks = WEEKS;
   const visibleWeeks = onlyWeeks ? weeks.filter((w) => onlyWeeks.includes(w.week)) : weeks;
   const focus = focusWeek ? weeks.find((w) => w.week === focusWeek) ?? null : null;
@@ -88,6 +89,7 @@ export function OfficeView({ team, focusWeek, onFocus, onBack, onlyWeeks }: View
           accent={accent}
           stage={progress?.stage ?? 1}
           mess={progress?.mess ?? 0}
+          {...growthOf(progress)}
           expression={progress?.mess === 3 ? 'concerned' : focus && progress?.completedWeeks.includes(focus.week) ? 'pleased' : 'neutral'}
           title={`${team.characterName}, ${team.teamName}`}
           className="h-full w-full"
@@ -117,8 +119,10 @@ export function OfficeView({ team, focusWeek, onFocus, onBack, onlyWeeks }: View
       [
         ...figures.map((f) => ({ depth: f.x + f.y, figure: f, front: null })),
         ...OFFICE_FRONT.map((front) => ({ depth: front.depth, figure: null, front })),
+        // the level upgrades on the team's desk, just in front of the desk itself
+        { depth: 20.81, figure: null, front: { key: 'desk-upgrades', depth: 20.81, node: deskUpgrades(level) } },
       ].sort((a, b) => a.depth - b.depth),
-    [figures],
+    [figures, level],
   );
 
   return (
@@ -130,7 +134,7 @@ export function OfficeView({ team, focusWeek, onFocus, onBack, onlyWeeks }: View
         data-testid="office-camera"
         data-focus={focusLoc ?? ''}
       >
-        <OfficeScene highlight={highlight} accent={accent} />
+        <OfficeScene highlight={highlight} accent={accent} level={level} />
         <OfficeEmblems weeks={weeks} abilities={progress?.abilities} accent={accent} part="pennants" />
         {layers.map(({ figure: f, front }) => {
           if (front)
@@ -498,7 +502,7 @@ function LessonLauncher({ week, status, team, accent }: { week: WeekInfo; status
   }
   return (
     <>
-      {flag?.kind === 'retake' && note(`Set aside to be retaken: play it again from the start. It is scored afresh, and the ${week.ability} emblem comes back when it is completed.`, 'retake-note')}
+      {flag?.kind === 'retake' && note(`Set aside to be retaken: play it again from the start. It is scored afresh, and the ${week.ability} emblem comes back, with its pin, when it is completed.`, 'retake-note')}
       {button(status === 'next' ? 'Start lesson' : 'Start this lesson', () => void start(false), 'start-lesson')}
       {practiceNote('Starting')}
       {errorLine}

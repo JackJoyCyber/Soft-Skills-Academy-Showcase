@@ -20,9 +20,10 @@ const EXPRESSIONS = ['neutral', 'thinking', 'pleased', 'concerned'] as const;
 const STAGE_NAME: Record<number, string> = { 1: 'Stage 1 · New Hire', 2: 'Stage 2 · Developing', 3: 'Stage 3 · Capable', 4: 'Stage 4 · Leader' };
 
 const growthId = process.argv[4] ?? 'avery';
-const chars = CONTENT.cast.characters.filter((c) => WHO === 'all' || WHO === 'rough' || c.id === (WHO === 'growth' || WHO === 'setback' ? growthId : WHO));
-const figure = (id: string, accent: string, stage: number, e: (typeof EXPRESSIONS)[number], label: string, mess = 0, pose: { seated?: boolean; action?: Action } = {}) =>
+const chars = CONTENT.cast.characters.filter((c) => WHO === 'all' || WHO === 'rough' || c.id === (['growth', 'setback', 'items', 'lesson', 'level'].includes(WHO) ? growthId : WHO));
+const figure = (id: string, accent: string, stage: number, e: (typeof EXPRESSIONS)[number], label: string, mess = 0, pose: { seated?: boolean; action?: Action; pins?: number[]; level?: number } = {}) =>
   `<figure><div class="f">${renderToStaticMarkup(<SoftCharacter characterId={id} accent={accent} stage={stage} expression={e} mess={mess} still {...pose} />)}</div><figcaption>${label}</figcaption></figure>`;
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
 const POSES: [string, { seated?: boolean; action?: Action }][] = [
   ['standing', {}],
@@ -32,7 +33,14 @@ const POSES: [string, { seated?: boolean; action?: Action }][] = [
   ['pointing', { action: 'point' }],
 ];
 const rows =
-  WHO === 'poses'
+  WHO === 'items'
+    ? [
+        `<h2>${chars[0].defaultName} · no items, level 1</h2><div class="row">${[1, 2, 3, 4].map((st) => figure(chars[0].id, chars[0].accent, st, 'neutral', STAGE_NAME[st])).join('')}</div>`,
+        `<h2>${chars[0].defaultName} · every pin and object, level 7</h2><div class="row">${[1, 2, 3, 4].map((st) => figure(chars[0].id, chars[0].accent, st, 'neutral', STAGE_NAME[st], 0, { pins: upTo(st === 1 ? 4 : 8), level: 7 })).join('')}</div>`,
+        `<h2>${chars[0].defaultName} · every item, behind (mess 2 and 3)</h2><div class="row">${[1, 2, 3, 4].map((st) => figure(chars[0].id, chars[0].accent, st, st % 2 ? 'concerned' : 'neutral', STAGE_NAME[st], st % 2 ? 3 : 2, { pins: upTo(st === 1 ? 4 : 8), level: 7 })).join('')}</div>`,
+        `<h2>Office poses with every item</h2><div class="row">${POSES.slice(1).map(([l, p]) => figure(chars[0].id, chars[0].accent, 3, 'neutral', l, 0, { ...p, pins: upTo(8), level: 7 })).join('')}</div>`,
+      ]
+    : WHO === 'poses'
     ? [
         `<h2>${chars[0]?.defaultName ?? 'Avery'} · office poses (Stage 1 and Stage 3)</h2><div class="row">${POSES.map(([l, p]) => figure(growthId, CONTENT.cast.characters.find((c) => c.id === growthId)!.accent, 1, 'neutral', l, 0, p)).join('')}</div>`,
         `<div class="row">${POSES.map(([l, p]) => figure(growthId, CONTENT.cast.characters.find((c) => c.id === growthId)!.accent, 3, 'neutral', l, 0, p)).join('')}</div>`,

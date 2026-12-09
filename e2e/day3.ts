@@ -327,6 +327,26 @@ check('holding Enter completes the lesson and shows the summary', (await step(pa
 await page.waitForFunction(() => document.querySelector('[data-testid="proposed-xp"]')?.textContent?.includes('+140'), undefined, { timeout: 5000 }).catch(() => {});
 check('summary shows 140 XP, added to the team at once', (await page.getByTestId('proposed-xp').innerText()).includes('+140 XP') && (await page.getByTestId('approval-chip').innerText()).includes('Added to progress'));
 check('…including the step won back by a streak after the miss', (await page.getByTestId('recovery-row').innerText()).includes('+30 XP'));
+// Stage 0.5: the summary celebrates the lesson's pin and objects first, then the level-up with its polish
+const pin = page.getByTestId('summary-pin');
+const order = await page.evaluate(() =>
+  ['summary-item', 'summary-level'].map((id) => parseFloat(getComputedStyle(document.querySelector(`[data-testid="${id}"]`)!).animationDelay) || 0),
+).then(([item, level]) => ({ item, level }));
+check(
+  'the summary shows the new hourglass pin and wristwatch, also on the character',
+  (await pin.getAttribute('data-week')) === '1' &&
+    (await page.getByTestId('summary-items').innerText()).includes('Hourglass pin and a wristwatch') &&
+    (await page.locator('[data-testid="lesson-summary"] [data-part="pin"][data-week="1"]').count()) === 1 &&
+    (await page.locator('[data-testid="lesson-summary"] [data-part="watch"]').count()) === 1,
+);
+check(
+  '…then the level-up with its new polish and office upgrade',
+  (await page.getByTestId('level-up').innerText()).includes('Level 2') &&
+    (await page.getByTestId('level-upgrades').innerText()).includes('Tidier hair') &&
+    (await page.getByTestId('level-upgrades').innerText()).includes('desk plant') &&
+    order.item < order.level,
+);
+await page.waitForTimeout(2600);
 await scanStage(page, 'summary');
 await page.screenshot({ path: `${OUT}/09-summary.png` });
 await page.waitForTimeout(800);

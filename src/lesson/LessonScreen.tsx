@@ -3,13 +3,15 @@
 // the proposed growth. Facilitator notes, rationale and workplace examples never appear here.
 import { useEffect, useState, type ReactNode } from 'react';
 import { AbilityGlyph } from '../components/AbilityGlyph';
-import { CharacterArt, CoworkerArt } from '../components/CharacterArt';
+import { PinBadge } from '../components/PinBadge';
+import { CharacterArt, CoworkerArt, growthOf } from '../components/CharacterArt';
 import { HOLD_MS } from '../components/HoldButton';
 import type { Cue } from '../components/SoftCharacter';
 import { CONTENT, paletteHex, WEEKS } from '../lib/content';
 import { useStore } from '../store';
 import { activeVariants, fillTokens, smartQuotes, findChoice, findDecision, parseStep, proposeLesson, strongestChoice, teachIndex, type Picks } from '../../shared/lessons';
 import type { Choice, ChoiceKey, Decision, Lesson, Rating, Reaction } from '../../shared/schema';
+import { itemsPhrase, upgradesBetween } from '../../shared/growth';
 import { lookFor, type Outcome } from '../../shared/progression';
 import type { TeamCard } from '../../shared/types';
 import { elapsedOf, UNDO_MS, useLesson } from './store';
@@ -209,6 +211,7 @@ function Hero({ team, accent, expression, cast = [], big = false, compact = fals
           mess={mess}
           expression={expression}
           cue={cue}
+          {...growthOf(team.progress)}
           title={`${team.characterName}, ${expression}`}
           className={compact ? 'h-[640px] w-[343px]' : big ? 'h-[820px] w-[440px]' : 'h-[760px] w-[408px]'}
         />
@@ -703,6 +706,12 @@ function SummaryView({ lesson, team, accent }: { lesson: Lesson; team: TeamCard;
   const traitList = (Object.entries(traits).filter(([, v]) => v) as [string, number][]).sort((a, b) => b[1] - a[1]);
   const levelUp = approved && before && progress && progress.level > before.level;
   const stageUp = approved && before && progress && progress.stage > before.stage;
+  // Visible growth: the lesson's pin (and its objects) while the ability is in the record, then the level
+  // upgrades. Right after completing they are celebrated in turn: the item first, then the level-up.
+  const pinned = approved && !replay && !!progress?.abilities.includes(p.ability);
+  const fresh = !!before;
+  const newItem = pinned && (!before || !before.abilities.includes(p.ability));
+  const upgrades = levelUp && before && progress ? upgradesBetween(before.level, progress.level) : [];
   const chip = (
     <Chip color={accent} testId="approval-chip">
       {replay ? 'Practice recorded' : 'Added to progress'}
@@ -721,14 +730,14 @@ function SummaryView({ lesson, team, accent }: { lesson: Lesson; team: TeamCard;
             ? 'A replay is practice: these choices show what they would have earned, and nothing is added again.'
             : `Growth added for ${team.teamName}`}
         </p>
-        <Panel className="mt-6 px-8 py-5">
+        <Panel className="mt-5 px-8 py-4">
           <table className="w-full text-[23px]">
             <tbody>
               {p.decisions.map((d) => (
                 <tr key={d.key} className="border-b border-white/10">
-                  <td className="py-2.5 text-ink-soft">Decision {d.key.slice(1)}</td>
-                  <td className="py-2.5 text-ink">{smartQuotes(fillTokens(d.title, team))}</td>
-                  <td className="py-2.5">
+                  <td className="py-2 text-ink-soft">Decision {d.key.slice(1)}</td>
+                  <td className="py-2 text-ink">{smartQuotes(fillTokens(d.title, team))}</td>
+                  <td className="py-2">
                     <RatingPill rating={d.rating} />
                   </td>
                   <td className={`py-2.5 text-right font-bold tabular-nums ${replay ? 'text-ink-faint line-through decoration-2' : 'text-ink'}`}>+{d.xp} XP</td>
@@ -736,34 +745,34 @@ function SummaryView({ lesson, team, accent }: { lesson: Lesson; team: TeamCard;
               ))}
               {!replay && (
                 <tr className="border-b border-white/10">
-                  <td className="py-2.5 text-ink-soft" colSpan={3}>
+                  <td className="py-2 text-ink-soft" colSpan={3}>
                     Lesson completed
                   </td>
-                  <td className="py-2.5 text-right font-bold tabular-nums text-ink">+{p.completionXp} XP</td>
+                  <td className="py-2 text-right font-bold tabular-nums text-ink">+{p.completionXp} XP</td>
                 </tr>
               )}
               {recovered > 0 && (
                 <tr className="border-b border-white/10" data-testid="recovery-row">
-                  <td className="py-2.5 text-ink-soft" colSpan={3}>
+                  <td className="py-2 text-ink-soft" colSpan={3}>
                     Back on pace: a streak won back {recovered} missed {recovered === 1 ? 'step' : 'steps'}
                   </td>
-                  <td className="py-2.5 text-right font-bold tabular-nums text-ink">+{recoveryXp} XP</td>
+                  <td className="py-2 text-right font-bold tabular-nums text-ink">+{recoveryXp} XP</td>
                 </tr>
               )}
               {bonus && (
                 <tr className="border-b border-white/10" data-testid="bonus-row">
-                  <td className="py-2.5 text-ink-soft" colSpan={3}>
+                  <td className="py-2 text-ink-soft" colSpan={3}>
                     {replay ? 'Replay bonus' : 'Discussion bonus'}
                   </td>
-                  <td className="py-2.5 text-right font-bold tabular-nums text-ink">+{bonus.xp} XP</td>
+                  <td className="py-2 text-right font-bold tabular-nums text-ink">+{bonus.xp} XP</td>
                 </tr>
               )}
               {adjustment && (
                 <tr className="border-b border-white/10" data-testid="adjustment-row">
-                  <td className="py-2.5 text-ink-soft" colSpan={3}>
+                  <td className="py-2 text-ink-soft" colSpan={3}>
                     Facilitator adjustment
                   </td>
-                  <td className="py-2.5 text-right font-bold tabular-nums text-ink">{sign(adjustment.xp)} XP</td>
+                  <td className="py-2 text-right font-bold tabular-nums text-ink">{sign(adjustment.xp)} XP</td>
                 </tr>
               )}
             </tbody>
@@ -775,8 +784,8 @@ function SummaryView({ lesson, team, accent }: { lesson: Lesson; team: TeamCard;
             </span>
           </div>
         </Panel>
-        <div className="mt-5 grid grid-cols-[1fr_auto] gap-5">
-          <Panel className="p-6">
+        <div className="mt-4 grid grid-cols-[1fr_auto] gap-4">
+          <Panel className="px-6 py-4">
             <Label>Traits</Label>
             <div className="mt-3 flex flex-wrap gap-2.5">
               {traitList.length ? (
@@ -790,23 +799,45 @@ function SummaryView({ lesson, team, accent }: { lesson: Lesson; team: TeamCard;
               )}
             </div>
           </Panel>
-          <Panel className="flex items-center gap-5 p-6">
-            <span className="flex h-16 w-16 items-center justify-center rounded-2xl" style={{ background: accent }}>
-              <AbilityGlyph week={lesson.week} color="#0b1120" size={40} />
-            </span>
-            <div>
-              <Label>{replay ? 'Ability (already earned)' : approved ? 'Ability earned' : 'Ability'}</Label>
-              <div className="text-[28px] font-bold text-ink" data-testid="summary-ability">
-                {p.ability}
+          {pinned ? (
+            <Panel className={`flex items-center gap-5 px-6 py-4 ${fresh ? 'celebrate-item' : ''}`} testId="summary-item">
+              <span className="pin-pop inline-block">
+                <PinBadge week={lesson.week} accent={accent} size={96} testId="summary-pin" />
+              </span>
+              <div>
+                <Label>{newItem ? 'New pin · ability earned' : 'Pin · ability earned'}</Label>
+                <div className="text-[28px] font-bold text-ink" data-testid="summary-ability">
+                  {p.ability}
+                </div>
+                <div className="text-[21px] text-ink-soft" data-testid="summary-items">
+                  {itemsPhrase(lesson.week)}
+                </div>
               </div>
-            </div>
-          </Panel>
+            </Panel>
+          ) : (
+            <Panel className="flex items-center gap-5 p-6">
+              <span className="flex h-16 w-16 items-center justify-center rounded-2xl" style={{ background: accent }}>
+                <AbilityGlyph week={lesson.week} color="#0b1120" size={40} />
+              </span>
+              <div>
+                <Label>{replay ? 'Ability (already earned)' : approved ? 'Ability earned' : 'Ability'}</Label>
+                <div className="text-[28px] font-bold text-ink" data-testid="summary-ability">
+                  {p.ability}
+                </div>
+              </div>
+            </Panel>
+          )}
         </div>
         {approved && progress && (
-          <Panel className="mt-5 flex items-center justify-between gap-6 px-7 py-5" testId="summary-level">
+          <Panel className={`mt-4 flex items-center justify-between gap-6 px-7 py-4 ${fresh && (levelUp || stageUp) ? 'celebrate-level' : ''}`} testId="summary-level">
             <div className="text-[26px] text-ink">
               <b className="text-[30px]">Level {progress.level}</b>
               <span className="text-ink-soft"> · {progress.xp} XP · {progress.stageName}</span>
+              {upgrades.length > 0 && (
+                <div className="mt-1 text-[21px] text-ink-soft" data-testid="level-upgrades">
+                  {upgrades.map((u) => `${u.polish.character} · ${u.polish.office.charAt(0).toLowerCase()}${u.polish.office.slice(1)} in the office`).join(' · ')}
+                </div>
+              )}
             </div>
             {(levelUp || stageUp) && (
               <div className="rounded-full px-5 py-2 text-[22px] font-bold text-[#0b1120]" style={{ background: accent }} data-testid="level-up">

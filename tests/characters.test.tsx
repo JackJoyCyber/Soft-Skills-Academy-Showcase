@@ -38,17 +38,16 @@ describe('drawn characters', () => {
     }
   });
 
-  it('grows visibly: jacket at Stage 2, headset at Stage 3, star pin at Stage 4', () => {
+  it('grows visibly by stage in clothing and carried items; worn objects come with lessons, not stages', () => {
     const at = (stage: number) => draw({ characterId: 'avery', accent: '#2bb3a8', stage });
     const [s1, s2, s3, s4] = [at(1), at(2), at(3), at(4)];
     expect(new Set([s1, s2, s3, s4]).size).toBe(4);
     expect(s2).toContain('#34485c'); // jacket
     expect(s1).not.toContain('#34485c');
-    expect(s2).not.toContain('data-part="headset"');
-    expect(s3).toContain('data-part="headset"');
-    expect(s3).toContain('data-part="pen"');
-    expect(s4).toContain('data-part="headset"');
-    expect(s4).toContain('data-part="leader-pin"');
+    // Stage 0.5: the watch, headset, pen, star pin and pocket square are lesson items now
+    for (const s of [s1, s2, s3, s4])
+      for (const part of ['watch', 'headset', 'pen', 'pocket-square', 'pin']) expect(s).not.toContain(`data-part="${part}"`);
+    expect(s4).not.toContain('leader-pin');
   });
 
   it('looks rough after a miss: hair, face and clothes, with stubble only on the looks that shave', () => {

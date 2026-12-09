@@ -5,7 +5,7 @@
 // Avery uses generated art as soon as char-avery-s1-*.png is in content/art/; until then, the drawn soft-3D Avery.
 import { useState } from 'react';
 import { Carousel } from '../carousel/Carousel';
-import { CharacterArt } from '../components/CharacterArt';
+import { CharacterArt, growthOf } from '../components/CharacterArt';
 import { paletteHex, WEEKS } from '../lib/content';
 import { useStore } from '../store';
 import { LogoMark, TeamDetails } from './Home';
@@ -98,7 +98,7 @@ function LessonFrame({ team }: { team: TeamCard }) {
       {/* character */}
       <div className="absolute bottom-0 left-10 h-[860px] w-[460px]">
         <div className="absolute bottom-[70px] left-1/2 h-[520px] w-[520px] -translate-x-1/2 rounded-full" style={{ background: `radial-gradient(closest-side, ${accent}40, transparent)` }} />
-        <CharacterArt characterId={team.characterId} accent={accent} stage={team.progress?.stage ?? 1} expression="thinking" title={`${team.characterName}, thinking`} className="absolute bottom-[40px] left-1/2 h-[780px] w-[418px] -translate-x-1/2" />
+        <CharacterArt characterId={team.characterId} accent={accent} stage={team.progress?.stage ?? 1} {...growthOf(team.progress)} expression="thinking" title={`${team.characterName}, thinking`} className="absolute bottom-[40px] left-1/2 h-[780px] w-[418px] -translate-x-1/2" />
       </div>
 
       {/* scenario */}

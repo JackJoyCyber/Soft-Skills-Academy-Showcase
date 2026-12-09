@@ -6,11 +6,16 @@
 // outfits; only skin tone and hair (style, colour, facial hair) vary (LOOKS below).
 // Stage 1 (New Hire): knit cardigan over a tee, sneakers, spiral notebook clutched to the chest,
 // visitor badge, a nervous resting face. Stage 2 (Developing): overshirt jacket with accent piping,
-// team lanyard, smartwatch, notebook under one arm, a relaxed face. Stage 3 (Capable): navy blazer
-// with lapels over a pale blue collared shirt, brown leather shoes, a tablet, a headset round the
-// neck and a pen in the pocket, a sure smile and a cool glow. Stage 4 (Leader): charcoal suit, white
-// shirt and accent tie, polished black shoes, leather portfolio, star pin and pocket square, chin up,
-// a warm golden glow. Cheeks get rosier with each stage.
+// team lanyard, notebook under one arm, a relaxed face. Stage 3 (Capable): navy blazer with lapels over
+// a pale blue collared shirt, brown leather shoes, a tablet, a sure smile and a cool glow. Stage 4
+// (Leader): charcoal suit, white shirt and accent tie, polished black shoes, leather portfolio, a team
+// badge at the hip, chin up, a warm golden glow. Cheeks get rosier with each stage.
+//
+// Visible growth (shared/growth.ts): each completed lesson adds its ability pin (the week's glyph, the
+// office pennant's too) and its objects: W1 wristwatch, W3 pocket pen, W4 headset, W7 pocket square, W8
+// gold team badge (`pins`). Each level adds polish (`level`): L2 tidier hair, L3 straighter posture, L4
+// brighter badge ribbon, L5 polished shoes, L6 confident stance, L7 a subtle glow in the team colour.
+// The behind look draws over the polish (and puts the glow out) but never removes a pin or an object.
 //
 // Behind the point path (`mess`, shared/progression.ts messFor): 1 one step behind (loose strands,
 // shirt tail out, crooked badge or tie, slightly tired eyes, colour draining); 2 further behind (the
@@ -26,6 +31,7 @@
 //
 // Frame: 300 x 560, feet on y = 540, centre line x = 150 (shared with processed art).
 import { useId, type CSSProperties, type ReactNode } from 'react';
+import { AbilityGlyph } from './AbilityGlyph';
 import { limb, type P } from './svgShapes';
 
 export type Expression = 'neutral' | 'thinking' | 'pleased' | 'concerned';
@@ -881,6 +887,21 @@ function facialHair(D: Defs, look: SoftLook): ReactNode {
   );
 }
 
+// ---------- level polish ----------
+/** Level 2: tidier hair, a groomed sheen combed along the top (a pressed sheen on the headscarf). */
+function neatHair(look: SoftLook): ReactNode {
+  const puff = look.hairStyle === 'puff';
+  const top = puff ? 11 : look.hairStyle === 'headscarf' ? 40 : look.hairStyle === 'buzz' ? 56 : 47;
+  const c = lit(look.hairLight, 0.35);
+  return (
+    <g key="neatHair" data-part="neat-hair" fill="none" strokeLinecap="round">
+      <path d={puff ? `M118 ${top + 22} C128 ${top + 8} 146 ${top + 2} 166 ${top + 6}` : `M122 ${top + 20} C130 ${top + 9} 146 ${top + 5} 164 ${top + 8}`} stroke={c} strokeWidth="3.2" opacity="0.55" />
+      <path d={puff ? `M116 ${top + 32} C124 ${top + 20} 140 ${top + 14} 156 ${top + 14}` : `M118 ${top + 30} C126 ${top + 19} 140 ${top + 15} 154 ${top + 16}`} stroke={c} strokeWidth="2.2" opacity="0.4" />
+      <path d={puff ? `M174 ${top + 9} C181 ${top + 12} 187 ${top + 17} 191 ${top + 24}` : `M172 ${top + 11} C179 ${top + 14} 184 ${top + 19} 187 ${top + 25}`} stroke={c} strokeWidth="2" opacity="0.3" />
+    </g>
+  );
+}
+
 // ---------- the rough look ----------
 /** Flyaway strands over the hair (a loose fold for the headscarf). */
 function roughHair(look: SoftLook, mess: number): ReactNode {
@@ -986,9 +1007,20 @@ interface Props {
    * a coffee stain and a slump).
    */
   mess?: number;
+  /** Weeks whose ability is in the team's current record: one pin each, plus that lesson's objects. */
+  pins?: readonly number[];
+  /** The team's level (1–7): each level from 2 adds a touch of polish. */
+  level?: number;
 }
 
-export function SoftCharacter({ characterId, accent, stage = 1, expression = 'neutral', className, title, silhouette, cue, still, mess = 0, seated = false, action }: Props) {
+/** Where the pins sit, in the upper body's coordinates, in the order they are earned. On a jacket or blazer
+ *  two columns down the wearer's left chest; with the Stage 1 notebook held to the chest, on the cardigan
+ *  below it. */
+const PIN_R = 9.6;
+const PIN_SLOTS_CHEST: [number, number][] = [[169, 215], [169, 234], [169, 253], [169, 272], [187, 254], [187, 273], [187, 292], [187, 311]];
+const PIN_SLOTS_CARDIGAN: [number, number][] = [[166, 303], [185, 303], [166, 322], [185, 322], [147, 303], [147, 322], [128, 322], [128, 303]];
+
+export function SoftCharacter({ characterId, accent, stage = 1, expression = 'neutral', className, title, silhouette, cue, still, mess = 0, seated = false, action, pins = [], level: teamLevel = 1 }: Props) {
   const uid = `sc${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const coworker = COWORKER_LOOKS[characterId];
   const look = LOOKS[characterId] ?? coworker ?? LOOKS.avery;
@@ -1004,6 +1036,42 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
   const leader = dress ? false : stage >= 4;
   const level = level0;
   const messy = level > 0;
+  // Growth items and level polish belong to the team characters; coworkers and silhouettes have none.
+  const owned = new Set(dress || silhouette ? [] : pins);
+  const has = (week: number) => owned.has(week);
+  const polish = dress ? 1 : Math.max(1, Math.min(7, Math.round(teamLevel)));
+  const gold = has(8);
+  // Level 4: the ribbon that carries the badge is brighter: lighter, wider, gold-edged, a sheen down the middle.
+  const bright = polish >= 4;
+  const ribbon = bright ? lit(accent, 0.3) : accent;
+  // The team badge (visitor badge at Stage 1): white with an accent band, gold once Week 8 is earned.
+  const badgeCard = (x: number, y: number, w: number, h: number, photo: boolean) => (
+    <g data-part={gold ? 'gold-badge' : 'badge'}>
+      <rect x={x} y={y} width={w} height={h} rx="3.2" fill={gold ? D.soft('#e2b84a', 1.4) : D.soft('#ffffff', 0.6)} stroke={gold ? '#9c7420' : 'none'} strokeWidth="1.2" />
+      <rect x={x} y={y} width={w} height={h * 0.3} rx="3.2" fill={gold ? '#b8891f' : accent} />
+      <rect x={x} y={y + h * 0.2} width={w} height={h * 0.1} fill={gold ? '#b8891f' : accent} />
+      {gold ? (
+        <path d={starPath(x + w / 2, y + h * 0.62, w * 0.26, w * 0.11)} fill="#fff4cf" />
+      ) : photo ? (
+        <>
+          <circle cx={x + w / 2} cy={y + h * 0.56} r={w * 0.18} fill="#c9d0dc" />
+          <path d={`M${x + 5} ${y + h * 0.83} h${w - 10}`} stroke="#aab3c4" strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      ) : (
+        <path d={`M${x + 4} ${y + h * 0.48} h${w - 8} M${x + 4} ${y + h * 0.67} h${w - 12}`} stroke="#aab3c4" strokeWidth="1.8" strokeLinecap="round" />
+      )}
+    </g>
+  );
+  // A badge clipped at the hip on a short ribbon (Stage 1 visitor badge, the Leader's team badge).
+  const hipBadge = (x: number, y: number, rotate: string) => (
+    <g key="hip-badge" data-part="hip-badge" transform={rotate}>
+      {bright && <path d={`M${x + 10} ${y - 18} L${x + 10} ${y - 3}`} stroke="#e2b84a" strokeWidth="7.6" strokeLinecap="round" />}
+      <path d={`M${x + 10} ${y - 18} L${x + 10} ${y - 3}`} stroke={ribbon} strokeWidth={bright ? 5.4 : 4.6} strokeLinecap="round" data-part="badge-ribbon" data-bright={bright || undefined} />
+      {bright && <path d={`M${x + 10} ${y - 17} L${x + 10} ${y - 4}`} stroke="#ffffff" strokeWidth="1.4" strokeLinecap="round" opacity="0.7" />}
+      <rect x={x + 6.5} y={y - 5} width="7" height="7" rx="1.5" fill={gold ? '#c99a2e' : '#b8bfcc'} />
+      {badgeCard(x, y, 20, 27, false)}
+    </g>
+  );
   const skin = look.skin;
   const motion = !silhouette && !still;
   // Each stage dresses up: Developing an overshirt jacket over a tee; Capable a navy blazer over a pale
@@ -1029,6 +1097,13 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
           <path d={`M${x - 18.5 * dir} 537 L${x + 22 * dir} 537`} stroke="#121318" strokeWidth="3.5" strokeLinecap="round" />
           <ellipse cx={x + 8 * dir} cy="526" rx="6" ry="2.2" fill="#ffffff" opacity={level >= 2 ? 0.08 : 0.35} transform={`rotate(${12 * dir} ${x + 8 * dir} 526)`} />
           <path d={`M${x - 5 * dir} 512 l${8 * dir} 2.5`} stroke={lit(leather, 0.25)} strokeWidth="1.4" strokeLinecap="round" />
+          {shine && (
+            // Level 5: a mirror polish, a bright streak along the toe and a second glint at the heel.
+            <g data-part="polished-shoes">
+              <path d={`M${x + 1 * dir} 519 C${x + 9 * dir} 518 ${x + 16 * dir} 522 ${x + 20 * dir} 530`} fill="none" stroke="#ffffff" strokeWidth="2.6" strokeLinecap="round" opacity="0.75" />
+              <ellipse cx={x - 10 * dir} cy="528" rx="3" ry="1.5" fill="#ffffff" opacity="0.6" />
+            </g>
+          )}
         </g>
       );
     return (
@@ -1037,9 +1112,19 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
         <path d={`M${x - 18.5 * dir} 535 L${x + 22 * dir} 535`} stroke={SOLE} strokeWidth="5" strokeLinecap="round" />
         <path d={`M${x - 6 * dir} 513 l${9 * dir} 3 M${x - 7 * dir} 518 l${10 * dir} 3`} stroke={dim(SNEAKER, 0.3)} strokeWidth="1.6" strokeLinecap="round" />
         <path d={`M${x + 9 * dir} 528 c${4 * dir} 0 ${8 * dir} 1 ${10 * dir} 3`} stroke={accent} strokeWidth="2.2" strokeLinecap="round" opacity="0.85" />
+        {shine && (
+          // Level 5 on sneakers: spotless, with a bright glint on the toe cap.
+          <g data-part="polished-shoes">
+            <path d={`M${x + 4 * dir} 520 C${x + 11 * dir} 519 ${x + 16 * dir} 522 ${x + 19 * dir} 528`} fill="none" stroke="#ffffff" strokeWidth="2.6" strokeLinecap="round" opacity="0.95" />
+            <ellipse cx={x + 12 * dir} cy="523" rx="2.4" ry="1.3" fill="#ffffff" />
+          </g>
+        )}
       </g>
     );
   };
+  // Level 5: polished shoes (dulled while behind); level 6: a confident stance, toes turned a little out.
+  const shine = polish >= 5 && level < 2;
+  const stance = polish >= 6 && level < 2 ? 5 : 0;
   const legs = (
     <g key="legs">
       {vol(D, 'trousers', trousers, TR, {
@@ -1067,8 +1152,8 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
         // wrinkled trouser legs
         <path d="M124 452 l10 -4 M123 470 l12 -2 M160 446 l10 4 M159 464 l12 2" stroke={dim(TR, 0.45)} strokeWidth="1.6" strokeLinecap="round" opacity="0.8" />
       )}
-      <g transform="translate(132 540) scale(0.86) translate(-132 -540)">{shoe(132, -1, 'shoeL')}</g>
-      <g transform="translate(168 540) scale(0.86) translate(-168 -540)">{shoe(168, 1, 'shoeR')}</g>
+      <g transform={`translate(132 540) scale(0.86) rotate(${-stance} 0 -8) translate(-132 -540)`}>{shoe(132, -1, 'shoeL')}</g>
+      <g transform={`translate(168 540) scale(0.86) rotate(${stance} 0 -8) translate(-168 -540)`}>{shoe(168, 1, 'shoeR')}</g>
       {level >= 2 && (
         // an untied lace trailing on the floor
         <path data-part="lace" d="M172 516 C180 521 177 530 185 535 C191 539 200 537 206 540" fill="none" stroke={leather ? '#c9b89c' : '#e3e6ee'} strokeWidth="2" strokeLinecap="round" />
@@ -1167,14 +1252,8 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
         {[268, 296, 324].map((y) => (
           <circle key={y} cx={160.5 + (y - 268) * -0.02} cy={y} r="2.1" fill={dim(KNIT, 0.4)} />
         ))}
-        {/* visitor badge clipped at the hip */}
-        <g key="badge" transform={level >= 2 ? 'rotate(28 180 300)' : messy ? 'rotate(16 180 306)' : 'rotate(4 180 318)'}>
-          <rect x="171" y="300" width="20" height="27" rx="3" fill={D.soft('#ffffff', 0.6)} />
-          <rect x="171" y="300" width="20" height="8" rx="3" fill={accent} />
-          <rect x="171" y="305" width="20" height="3" fill={accent} />
-          <path d="M175 313 h12 M175 318 h8" stroke="#aab3c4" strokeWidth="1.8" strokeLinecap="round" />
-          <rect x="177.5" y="295" width="7" height="7" rx="1.5" fill="#b8bfcc" />
-        </g>
+        {/* visitor badge clipped at the hip on a short ribbon (the other hip holds the pins) */}
+        {hipBadge(109, 306, level >= 2 ? 'rotate(-28 119 300)' : messy ? 'rotate(-16 119 306)' : 'rotate(-4 119 318)')}
       </g>
     );
   } else if (dress?.cut === 'shirt') {
@@ -1267,54 +1346,88 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
           </g>
         )}
         {blazer && <circle cx="158" cy="300" r="2.6" fill={dim(J, 0.45)} />}
+        {/* breast pocket (a pen and a pocket square go here once earned) */}
+        {blazer && !dress && <path d="M176 245 h18" stroke={dim(J, 0.35)} strokeWidth="1.6" />}
         {/* team lanyard and badge */}
         {(dress ? dress.lanyard : tier <= 3) && (
         <g key="lanyard">
-        <path d="M134 186 C139 214 144 240 148 262 M166 186 C161 214 156 240 152 262" fill="none" stroke={accent} strokeWidth="4.2" strokeLinecap="round" />
+        {bright && <path d="M134 186 C139 214 144 240 148 262 M166 186 C161 214 156 240 152 262" fill="none" stroke="#e2b84a" strokeWidth="7.4" strokeLinecap="round" />}
+        <path d="M134 186 C139 214 144 240 148 262 M166 186 C161 214 156 240 152 262" fill="none" stroke={ribbon} strokeWidth={bright ? 5 : 4.2} strokeLinecap="round" data-part="badge-ribbon" data-bright={bright || undefined} />
         <path d="M134 186 C139 214 144 240 148 262" fill="none" stroke="#ffffff" strokeWidth="1" opacity="0.35" />
-        <rect x="146" y="258" width="8" height="8" rx="2" fill="#b8bfcc" />
+        {bright && <path d="M134.5 188 C139.5 214 144.3 240 148 260 M165.5 188 C160.5 214 155.7 240 152 260" fill="none" stroke="#ffffff" strokeWidth="1.5" opacity="0.85" />}
+        <rect x="146" y="258" width="8" height="8" rx="2" fill={gold ? '#c99a2e' : '#b8bfcc'} />
         <g transform={level >= 2 ? 'rotate(-24 150 262)' : messy ? 'rotate(-14 150 268)' : 'rotate(-2 150 280)'}>
-          <rect x="139" y="264" width="22" height="30" rx="3.5" fill={D.soft('#ffffff', 0.6)} />
-          <rect x="139" y="264" width="22" height="9" rx="3.5" fill={accent} />
-          <rect x="139" y="270" width="22" height="3" fill={accent} />
-          <circle cx="150" cy="281" r="4" fill="#c9d0dc" />
-          <path d="M144 289 h12" stroke="#aab3c4" strokeWidth="1.8" strokeLinecap="round" />
+          {badgeCard(139, 264, 22, 30, true)}
         </g>
         </g>
         )}
+        {/* the Leader wears the team badge clipped at the hip on a short ribbon */}
+        {!dress && tier >= 4 && hipBadge(177, 322, level >= 2 ? 'rotate(24 187 316)' : messy ? 'rotate(14 187 322)' : 'rotate(3 187 334)')}
       </g>
     );
   }
 
-  // ---- growth: Capable and Leader ----
-  const growth = capable && !dress ? (
-    <g key="growth">
-      <g key="headset" data-part="headset">
-        <path d="M124 183 C128 196 172 196 176 183" fill="none" stroke="#1d2230" strokeWidth="4.5" strokeLinecap="round" />
-        <circle cx="123" cy="181" r="8.5" fill="#262c3b" />
-        <circle cx="123" cy="181" r="5" fill={accent} opacity="0.85" />
-        <circle cx="177" cy="181" r="8.5" fill="#2a3142" />
-        <circle cx="177" cy="181" r="5" fill={accent} opacity="0.7" />
-        <path d="M171 187 C166 197 160 202 153 204" fill="none" stroke="#1d2230" strokeWidth="2.4" strokeLinecap="round" />
-        <circle cx="152" cy="204.5" r="2.6" fill="#1d2230" />
+  // ---- growth: lesson items (pins and objects) ----
+  // The breast pocket: on the blazer the wearer's left chest; on the Developing jacket its chest pocket.
+  const pocket: { x: number; y: number } | null = blazer ? { x: 176, y: 245 } : developing ? { x: 108, y: 236 } : null;
+  const pin = (week: number, x: number, y: number) => {
+    const g = 2 * (PIN_R - 1.5) * 1.08;
+    return (
+      <g key={`pin${week}`} data-part="pin" data-week={week}>
+        <circle cx={x + 0.9} cy={y + 1.5} r={PIN_R} fill={SHADOW} opacity="0.35" />
+        <circle cx={x} cy={y} r={PIN_R} fill={D.soft('#e2b84a', 1.5)} stroke="#6e4f12" strokeWidth="0.9" />
+        <circle cx={x} cy={y} r={PIN_R - 1.5} fill={D.soft(lit(accent, 0.32), 0.5)} />
+        <AbilityGlyph week={week} color="#0b1120" size={g} x={x - g / 2} y={y - g / 2} weight={3.6} />
+        <path d={`M${x - 6.4} ${y - 3} A${PIN_R - 2.2} ${PIN_R - 2.2} 0 0 1 ${x - 2} ${y - 7}`} fill="none" stroke="#ffffff" strokeWidth="1.3" strokeLinecap="round" opacity="0.6" />
       </g>
-      {!leader && <path d="M176 245 h18" stroke={dim(J, 0.35)} strokeWidth="1.6" />}
-      {!leader && (
-        <g key="pen" data-part="pen">
-          <rect x="182" y="228" width="3.6" height="17" rx="1.6" fill={accent} />
-          <rect x="182" y="228" width="3.6" height="4" rx="1.6" fill="#e8ecf3" />
+    );
+  };
+  const cardiganPins = tier === 1 && !developing && !action;
+  const slots = cardiganPins ? PIN_SLOTS_CARDIGAN : PIN_SLOTS_CHEST;
+  const pinWeeks = [...owned].sort((a, b) => a - b);
+  const pinLayer = pinWeeks.length ? (
+    <g key="pins" data-part="pins" data-count={pinWeeks.length} transform={level >= 2 ? (cardiganPins ? 'translate(0 8)' : 'translate(2 7) rotate(3 173 180)') : undefined}>
+      {pinWeeks.slice(0, slots.length).map((w, i) => pin(w, slots[i][0], slots[i][1]))}
+    </g>
+  ) : null;
+  const growth = owned.size ? (
+    <g key="growth">
+      {has(4) && (
+        <g key="headset" data-part="headset">
+          <path d="M124 183 C128 196 172 196 176 183" fill="none" stroke="#1d2230" strokeWidth="4.5" strokeLinecap="round" />
+          <circle cx="123" cy="181" r="8.5" fill="#262c3b" />
+          <circle cx="123" cy="181" r="5" fill={accent} opacity="0.85" />
+          <circle cx="177" cy="181" r="8.5" fill="#2a3142" />
+          <circle cx="177" cy="181" r="5" fill={accent} opacity="0.7" />
+          <path d="M171 187 C166 197 160 202 153 204" fill="none" stroke="#1d2230" strokeWidth="2.4" strokeLinecap="round" />
+          <circle cx="152" cy="204.5" r="2.6" fill="#1d2230" />
         </g>
       )}
-      {leader && (
-        <g key="leader" data-part="leader-pin">
-          <path d="M175 238 L180 229 L185 236 L190 228 L194 238Z" fill={lit(accent, 0.2)} />
-          <path d="M174 238 h21" stroke={dim(J, 0.3)} strokeWidth="1.6" />
-          <path d={starPath(169, 214, 6.5, 2.8)} fill="#e8c35a" />
-          <path d={starPath(169, 214, 3.2, 1.4)} fill="#fff1c2" opacity="0.7" />
+      {pocket && has(7) && (
+        <g key="pocket-square" data-part="pocket-square" transform={blazer ? 'translate(4 0)' : undefined}>
+          <path d={`M${pocket.x} ${pocket.y} L${pocket.x + 3.5} ${pocket.y - 9} L${pocket.x + 7} ${pocket.y - 3} L${pocket.x + 10.5} ${pocket.y - 9.5} L${pocket.x + 14} ${pocket.y}Z`} fill={lit(accent, 0.2)} />
+          <path d={`M${pocket.x + 3.5} ${pocket.y - 9} L${pocket.x + 5} ${pocket.y}`} stroke={dim(accent, 0.25)} strokeWidth="0.9" opacity="0.6" />
+        </g>
+      )}
+      {pocket && has(3) && (
+        <g key="pen" data-part="pen" transform={`translate(${blazer ? 0.5 : has(7) ? 17 : 14} 0)`}>
+          <rect x={pocket.x} y={pocket.y - 17} width="3.6" height="17" rx="1.6" fill={accent} />
+          <rect x={pocket.x} y={pocket.y - 17} width="3.6" height="4" rx="1.6" fill="#e8ecf3" />
+          <rect x={pocket.x + 2.6} y={pocket.y - 14} width="1.3" height="9" rx="0.6" fill="#c9ced8" />
         </g>
       )}
     </g>
   ) : null;
+  // The watch (Week 1) sits just above the cuff of the arm on the viewer's right.
+  const watch = (x: number, y: number, angle: number) =>
+    has(1) ? (
+      <g key="watch" data-part="watch" transform={`rotate(${angle} ${x} ${y})`}>
+        <rect x={x - 10} y={y - 4} width="20" height="8" rx="3" fill="#1d2230" />
+        <rect x={x - 6.5} y={y - 7} width="13" height="14" rx="4" fill={D.soft('#c9ced8', 1)} />
+        <rect x={x - 4.5} y={y - 5} width="9" height="10" rx="2.5" fill="#1b2232" />
+        <path d={`M${x} ${y - 3} v3 l2.4 1.6`} stroke="#ffffff" strokeWidth="1.2" strokeLinecap="round" fill="none" opacity="0.85" />
+      </g>
+    ) : null;
   const hem = developing ? 350 : 345;
   const roughClothes = messy ? (
     <g key="roughClothes" data-part="rough-clothes">
@@ -1422,6 +1535,14 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
       <>
         {papers('papersN', 150, 206, -7)}
         {notebook('notebook', 148, 250, -7, 62, 80, 'top')}
+        {has(3) && (
+          // No pocket yet: the pen clips to the notebook's cover.
+          <g key="pen" data-part="pen" transform="rotate(-7 148 250)">
+            <rect x="168" y="206" width="3.8" height="22" rx="1.7" fill={accent} />
+            <rect x="168" y="206" width="3.8" height="4.5" rx="1.7" fill="#e8ecf3" />
+            <rect x="170.6" y="209" width="1.4" height="11" rx="0.6" fill="#c9ced8" />
+          </g>
+        )}
         {vol(D, 'upperL', limb(upperL, [14, 12.8, 11.8]), sleeve, { tube: true, inner: blob(D, 108, 210, 10, 16, 0.3) })}
         <circle cx="99" cy="288" r="11.8" fill={D.tube(sleeve)} />
         {vol(D, 'foreL', limb(foreL, [11.8, 10.8, 9.4]), sleeve, { tube: true, inner: blob(D, 103, 288, 12, 10, 0.35) })}
@@ -1429,6 +1550,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
         {hand('handL', 167, 259, -112, 1)}
         {vol(D, 'armR', limb(armR, [14, 12.8, 11.8, 10.6, 9.4]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.35) })}
         {cuff('cuffR', 204, 392, 4)}
+        {watch(205.5, 382, 4)}
         {hand('handR', 204, 396, 6, -1)}
       </>
     );
@@ -1477,13 +1599,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
           </g>
         )}
         {dress?.phone && <path transform="translate(-9 66)" d="M199.5 333 C201 337 203.5 339 206.5 339" fill="none" stroke={dim(skin, 0.15)} strokeWidth="5" strokeLinecap="round" />}
-        {/* smartwatch */}
-        <g key="watch" transform="translate(-6 66) rotate(8 208 316)">
-          <rect x="198" y="312" width="20" height="8" rx="3" fill="#1d2230" />
-          <rect x="201.5" y="309" width="13" height="14" rx="4" fill="#2a3142" />
-          <rect x="203.5" y="311" width="9" height="10" rx="2.5" fill={accent} opacity="0.9" />
-          <rect x="204.5" y="312" width="4" height="3" rx="1.5" fill="#ffffff" opacity="0.6" />
-        </g>
+        {!rolled && watch(202, 381, 8)}
       </>
     );
   }
@@ -1510,6 +1626,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
           {fore('foreR', [[202, 292], [192, 310], [180, 326]], 0.05)}
           {wrist('cuffL', 120, 326, -35)}
           {wrist('cuffR', 180, 326, 35)}
+          {watch(185.5, 318, 35)}
           {hand('handL', 124, 330, -40, 1)}
           {hand('handR', 176, 330, 40, -1)}
         </>
@@ -1524,6 +1641,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
           {elbow(201, 290, 0.05)}
           {fore('foreL', [[99, 290], [110, 298], [122, 300]])}
           {fore('foreR', [[201, 290], [190, 298], [178, 300]], 0.05)}
+          {watch(191, 297, 80)}
           <g key="held-tablet" data-part="held-tablet" transform="rotate(-4 150 298)">
             <rect x="112" y="276" width="76" height="50" rx="5" fill={SHADOW} opacity="0.25" />
             <rect x="110" y="273" width="80" height="52" rx="5" fill={D.soft('#2a2f3c', 1)} />
@@ -1541,6 +1659,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
           {elbow(84, 262)}
           {vol(D, 'armR', limb([[194, 199], [206, 247], [209, 295], [206, 345], [200, 390]], [14.5, 13, 12, 10.8, 9.6]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.4) })}
           {wrist('cuffR', 200, 390, 8)}
+          {watch(202, 381, 8)}
           {hand('handR', 199, 394, 8, -1)}
         </>
       );
@@ -1568,6 +1687,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
           {carried(196, 296, -6)}
           {vol(D, 'armR', limb([[194, 199], [206, 247], [209, 295], [206, 345], [200, 390]], [14.5, 13, 12, 10.8, 9.6]), dim(sleeve, 0.05), { tube: true, inner: blob(D, 194, 210, 10, 18, 0.4) })}
           {wrist('cuffR', 200, 390, 8)}
+          {watch(202, 381, 8)}
           {hand('handR', 199, 394, 8, -1)}
         </>
       );
@@ -1626,6 +1746,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
       {messy && roughFace(D, look, level)}
       {mouth(D, f, look)}
       {hp.front}
+      {polish >= 2 && !dress && neatHair(look)}
       {messy && roughHair(look, level)}
     </g>
   );
@@ -1633,8 +1754,13 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
 
   // ---- assembly ----
   // Head held higher with each stage; it sinks and tips when behind, and the whole body slumps.
-  const posture = level >= 3 ? 5 : level === 2 ? 3.5 : messy ? 2 : leader ? -3 : capable ? -2 : developing ? -1 : 1;
-  const tilt = `rotate(${f.tilt + (developing ? 0 : 0.8) + (level >= 3 ? 3.5 : level === 2 ? 2 : level === 1 ? 1 : 0)} 150 166) translate(0 ${f.drop + posture})`;
+  // Level 3 straightens the posture (head and shoulders up, no nervous tilt); level 6 adds a confident stance
+  // (chest a little broader, chin up). The behind look's slump draws over both.
+  const straight = polish >= 3 && !messy;
+  const confident = polish >= 6 && !messy;
+  const posture = (level >= 3 ? 5 : level === 2 ? 3.5 : messy ? 2 : leader ? -3 : capable ? -2 : developing ? -1 : 1) - (straight ? 1.5 : 0) - (confident ? 1 : 0);
+  const tilt = `rotate(${f.tilt + (developing || straight ? 0 : 0.8) - (straight ? 0.6 : 0) + (level >= 3 ? 3.5 : level === 2 ? 2 : level === 1 ? 1 : 0)} 150 166) translate(0 ${f.drop + posture})`;
+  const carriage = `${straight ? 'translate(0 -2.5) ' : ''}${confident ? 'translate(150 300) scale(1.035 1) translate(-150 -300) ' : ''}`;
   const lean = level >= 3 ? 'rotate(2.2 150 540) translate(0 3)' : level === 2 ? 'rotate(1.2 150 540) translate(0 2)' : undefined;
   const headCue = motion && cue?.kind === 'nod' ? 'char-nod' : motion && cue?.kind === 'ponder' ? 'char-ponder' : '';
   const bodyCue = motion && cue?.kind === 'cheer' ? 'char-cheer' : '';
@@ -1651,7 +1777,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
     <>
       {seated ? seatedLegs : legs}
       <g transform={lean}>
-      <g transform={seated ? `translate(0 ${SEAT_DROP}) ${UPPER_FIT}` : UPPER_FIT}>
+      <g transform={seated ? `translate(0 ${SEAT_DROP}) ${carriage}${UPPER_FIT}` : `${carriage}${UPPER_FIT}`} data-polish={polish > 1 ? polish : undefined}>
       <g className={motion ? 'char-breathe' : undefined}>
         {headGroup(back, 'back')}
         <g data-part="body">
@@ -1660,6 +1786,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
           {outfit}
           {roughClothes}
           {growth}
+          {pinLayer}
           {arms}
         </g>
         {headGroup(head, 'head')}
@@ -1685,6 +1812,10 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
       {!silhouette && !messy && !dress && tier >= 3 && (
         // a warm glow behind a Capable / Leader character on pace
         <ellipse data-part="glow" cx="150" cy="300" rx={tier >= 4 ? 125 : 108} ry={tier >= 4 ? 250 : 228} fill={D.blob(tier >= 4 ? '#ffd98a' : '#a8dcff')} opacity={tier >= 4 ? 0.3 : 0.18} />
+      )}
+      {!silhouette && !messy && !dress && polish >= 7 && (
+        // Level 7: a subtle glow in the team colour (out while behind, like the stage glow)
+        <ellipse data-part="level-glow" cx="150" cy="292" rx="136" ry="266" fill={D.blob(accent)} opacity="0.2" />
       )}
       {!silhouette && <ellipse cx="150" cy="541" rx="58" ry="10" fill={D.blob('#000000')} opacity="0.5" />}
       {level >= 3 && (

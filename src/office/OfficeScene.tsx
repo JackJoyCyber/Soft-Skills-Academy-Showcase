@@ -294,7 +294,7 @@ function CollabZone() {
   );
 }
 
-function DeskZone() {
+function DeskZone({ level }: { level: number }) {
   return (
     <g>
       <Box x={8.7} y={8.7} w={0.1} d={0.1} h={1.7} color="#9aa6bd" />
@@ -303,7 +303,7 @@ function DeskZone() {
         <FrontRect key={i} y={8.681} x1={8.75 + i * 0.55} x2={9.2 + i * 0.55} z1={1.85} z2={2.45} fill={i === 0 ? '#2bb3a8' : '#dfe6f1'} />
       ))}
       <Box x={10.9} y={8.7} w={0.1} d={0.1} h={1.7} color="#9aa6bd" />
-      <Chair x={10.4} y={8.95} back="up" color="#2d6f73" />
+      {level >= 5 ? <BetterChair /> : <Chair x={10.4} y={8.95} back="up" color="#2d6f73" />}
       <Plant x={8.5} y={11.4} size={0.8} />
     </g>
   );
@@ -402,7 +402,141 @@ export const OFFICE_FRONT: { key: string; depth: number; node: ReactNode }[] = [
   },
 ];
 
-export const OfficeScene = memo(function OfficeScene({ highlight, accent }: { highlight: LocationId | null; accent: string }) {
+// ---------- level upgrades (shared/growth.ts LEVEL_POLISH): the team's office improves with its level ----------
+// L2 desk plant and L3 second monitor on the team's desk (Week 1's desk; drawn with the desk in the front
+// layer: `deskUpgrades`), L4 framed certificate, L6 wall board of team wins and L7 trophy shelf on the walls
+// (`WallUpgrades`, right after the walls), L5 a better chair at the desk (`BetterChair` in DeskZone).
+
+/** Level 5: an executive chair (tall padded back with a headrest, arms, a five-star base). */
+function BetterChair() {
+  const leather = '#2b3142';
+  return (
+    <g data-upgrade="chair">
+      <Cylinder x={10.72} y={9.27} r={0.36} h={0.04} color="#4a5168" />
+      <Cylinder x={10.72} y={9.27} z={0.04} r={0.05} h={0.3} color="#9aa6bd" />
+      <Box x={10.35} y={8.9} z={0.34} w={0.74} d={0.74} h={0.14} color={leather} />
+      <Box x={10.35} y={8.86} z={0.48} w={0.74} d={0.14} h={0.78} color={leather} />
+      <Box x={10.47} y={8.85} z={1.3} w={0.5} d={0.12} h={0.2} color={leather} />
+      <Box x={10.3} y={9.05} z={0.66} w={0.08} d={0.5} h={0.06} color="#3a4258" />
+      <Box x={11.07} y={9.05} z={0.66} w={0.08} d={0.5} h={0.06} color="#3a4258" />
+      <FrontRect y={9.0} x1={10.42} x2={11.02} z1={0.62} z2={1.18} fill="#353d52" />
+    </g>
+  );
+}
+
+/** Level 2 and 3: a plant and a second monitor on the team's desk (in the front layer, with the desk). */
+export function deskUpgrades(level: number): ReactNode {
+  if (level < 2) return null;
+  return (
+    <g>
+      {level >= 3 && (
+        <g data-upgrade="monitor">
+          {/* turned toward the seat at the desk's left end, so it never covers the main screen or the person */}
+          <Box x={8.97} y={10.0} z={0.76} w={0.09} d={0.12} h={0.2} color="#2a2f3d" />
+          <Box x={8.98} y={9.97} z={0.96} w={0.07} d={0.62} h={0.48} color="#2a3142" />
+          <polygon points={points(iso(9.051, 10.02, 1.0), iso(9.051, 10.54, 1.0), iso(9.051, 10.54, 1.4), iso(9.051, 10.02, 1.4))} fill="#3d7fc4" />
+        </g>
+      )}
+      <g data-upgrade="plant">
+        <Cylinder x={9.55} y={10.05} z={0.76} r={0.11} h={0.16} color="#d9cbb2" />
+        {(() => {
+          const t = iso(9.55, 10.05, 0.92);
+          return (
+            <g>
+              <ellipse cx={t.x - 6} cy={t.y - 6} rx="6" ry="9" fill="#357a51" transform={`rotate(-25 ${t.x - 6} ${t.y - 6})`} />
+              <ellipse cx={t.x + 6} cy={t.y - 7} rx="6" ry="10" fill="#4ea36d" transform={`rotate(22 ${t.x + 6} ${t.y - 7})`} />
+              <ellipse cx={t.x} cy={t.y - 12} rx="5" ry="11" fill="#3f8f5f" />
+            </g>
+          );
+        })()}
+      </g>
+    </g>
+  );
+}
+
+/** Level 4, 6 and 7 on the walls: framed certificate, a board of team wins, a trophy shelf. */
+function WallUpgrades({ level, accent }: { level: number; accent: string }) {
+  if (level < 4) return null;
+  const cupAt = (y: number, h: number) => {
+    const t = iso(0.17, y, 1.11 + h);
+    return (
+      <g key={y}>
+        <Box x={0.1} y={y - 0.06} z={1.05} w={0.14} d={0.12} h={0.06} color="#5e4630" />
+        <Cylinder x={0.17} y={y} z={1.11} r={0.025} h={h * 0.4} color="#c99a2e" />
+        <Cylinder x={0.17} y={y} z={1.11 + h * 0.4} r={0.085} h={h * 0.6} color="#e8c35a" />
+        <ellipse cx={t.x - 2} cy={t.y + 7} rx="1.4" ry="3.2" fill="#fff4cf" opacity="0.75" />
+      </g>
+    );
+  };
+  return (
+    <g data-testid="office-upgrades-wall">
+      {/* L4: framed certificate beside the stage's gold panel */}
+      <g data-upgrade="certificate">
+        <WallRect wall="left" a={2.85} b={3.7} z1={1.95} z2={2.65} fill="#b8891f" offset={0.03}>
+          <WallRect wall="left" a={2.93} b={3.62} z1={2.02} z2={2.58} fill="#f6f1e2" offset={0.05} />
+          <WallRect wall="left" a={3.05} b={3.5} z1={2.43} z2={2.47} fill="#8a93a8" offset={0.06} />
+          <WallRect wall="left" a={3.1} b={3.45} z1={2.32} z2={2.35} fill="#aab3c4" offset={0.06} />
+          <WallRect wall="left" a={3.1} b={3.35} z1={2.25} z2={2.28} fill="#aab3c4" offset={0.06} />
+        </WallRect>
+        {(() => {
+          const c = iso(0.07, 3.45, 2.13);
+          return (
+            <g>
+              <path d={`M${c.x - 3} ${c.y + 3} l-3 11 l4 -2 l2 4 z M${c.x + 3} ${c.y + 3} l3 11 l-4 -2 l-2 4 z`} fill={accent} />
+              <circle cx={c.x} cy={c.y} r="6.5" fill="#e0a526" stroke="#9c7420" strokeWidth="1.2" />
+            </g>
+          );
+        })()}
+      </g>
+      {/* L6: a board of team wins (cards and stars in the team colour), between the lab chart and the window */}
+      {level >= 6 && (
+        <g data-upgrade="wins-board">
+          <WallRect wall="right" a={7.7} b={8.46} z1={1.05} z2={2.6} fill="#8a6440" stroke="#5e4630" offset={0.03}>
+            <WallRect wall="right" a={7.77} b={8.39} z1={1.12} z2={2.53} fill="#c49a6c" offset={0.05} />
+            {[
+              [7.82, 2.12, 2.45, '#f4f6fb'],
+              [8.12, 2.1, 2.42, accent],
+              [7.84, 1.68, 2.0, accent],
+              [8.14, 1.66, 1.98, '#ffe27a'],
+              [7.82, 1.2, 1.55, '#ffe27a'],
+              [8.12, 1.22, 1.56, '#f4f6fb'],
+            ].map(([a, z1, z2, c]) => (
+              <WallRect key={`${a}${z1}`} wall="right" a={a as number} b={(a as number) + 0.26} z1={z1 as number} z2={z2 as number} fill={c as string} offset={0.06} />
+            ))}
+          </WallRect>
+          {[
+            [7.95, 2.28],
+            [8.25, 1.82],
+            [7.95, 1.38],
+          ].map(([a, z]) => {
+            const p = iso(a, 0.07, z);
+            return <path key={a + z} d={starD(p.x, p.y, 6, 2.6)} fill="#0b1120" opacity="0.75" />;
+          })}
+        </g>
+      )}
+      {/* L7: a trophy shelf on the wall by the stage */}
+      {level >= 7 && (
+        <g data-upgrade="trophy-shelf">
+          <Box x={0} y={2.7} z={0.99} w={0.3} d={1.15} h={0.06} color="#8a6440" />
+          {cupAt(2.95, 0.36)}
+          {cupAt(3.27, 0.46)}
+          {cupAt(3.6, 0.32)}
+        </g>
+      )}
+    </g>
+  );
+}
+
+function starD(cx: number, cy: number, outer: number, inner: number): string {
+  const pts = Array.from({ length: 10 }, (_, i) => {
+    const r = i % 2 ? inner : outer;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    return `${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`;
+  });
+  return `M${pts.join(' L')}Z`;
+}
+
+export const OfficeScene = memo(function OfficeScene({ highlight, accent, level = 1 }: { highlight: LocationId | null; accent: string; level?: number }) {
   const ids = Object.keys(OFFICE_LAYOUT) as LocationId[];
   return (
     <svg viewBox="0 0 1920 1080" className="absolute inset-0 h-full w-full" aria-hidden="true">
@@ -440,6 +574,7 @@ export const OfficeScene = memo(function OfficeScene({ highlight, accent }: { hi
       <ellipse cx={iso(FLOOR / 2, FLOOR / 2).x} cy={iso(FLOOR, FLOOR).y - 40} rx="760" ry="110" fill="url(#floor-shadow)" />
       <Floor />
       <Walls />
+      <WallUpgrades level={level} accent={accent} />
       {ids.map((id) => (
         <Rug key={id} id={id} highlight={highlight === id} accent={accent} />
       ))}
@@ -452,7 +587,7 @@ export const OfficeScene = memo(function OfficeScene({ highlight, accent }: { hi
       <CommsZone />
       <BoardZone />
       <CollabZone />
-      <DeskZone />
+      <DeskZone level={level} />
     </svg>
   );
 });
