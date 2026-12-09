@@ -67,6 +67,11 @@ export function LessonPanel() {
               Answering again: {attempt.redo.map((k) => `Decision ${k.slice(1)}`).join(', ')}. The lesson's other answers stand.
             </p>
           )}
+          {attempt.redo && progress.step !== 'summary' && attempt.redo.every((k) => l.decisions.some((d) => d.decisionKey === k)) && (
+            <button type="button" className="focus-ring mt-2 rounded-lg bg-[#ffd27a] px-3 py-1.5 text-sm font-semibold text-[#1a1404]" onClick={l.finishRedo} data-testid="panel-finish-redo">
+              All answered: finish ▸
+            </button>
+          )}
         </div>
         <a href={`#/guide/${lesson.week}`} target="_blank" rel="noopener" className="focus-ring shrink-0 rounded-lg border border-white/15 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-white/10" data-testid="open-guide">
           Guide ↗

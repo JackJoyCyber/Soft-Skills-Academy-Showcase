@@ -52,6 +52,14 @@ export async function lastHistoryChange(db: Db): Promise<Date | null> {
   return r[0].at;
 }
 
+/** Refuses (409 export_first) unless a full download was taken at or after the last history change; returns that download. */
+export async function assertFreshDownload(c: Db, message: string): Promise<{ at: Date; sha256: string } | null> {
+  const changed = await lastHistoryChange(c);
+  const dl = await query<{ at: Date; sha256: string }>(c, `select at, sha256 from data_transfers where kind = 'download' order by at desc limit 1`);
+  if (changed && (!dl.length || dl[0].at < changed)) throw new HttpError(409, 'export_first', message);
+  return dl[0] ?? null;
+}
+
 // ---------------------------------------------------------------------------
 // Final results
 // ---------------------------------------------------------------------------
@@ -173,11 +181,7 @@ export async function resetAll(req: ApiRequest): Promise<ApiResult> {
   await tx(async (c) => {
     await query(c, 'lock table teams in share row exclusive mode');
     assertNoActiveSession(await getActiveSession(c), 'reset the app');
-    const changed = await lastHistoryChange(c);
-    const dl = await query<{ at: Date; sha256: string }>(c, `select at, sha256 from data_transfers where kind = 'download' order by at desc limit 1`);
-    if (changed && (!dl.length || dl[0].at < changed)) {
-      throw new HttpError(409, 'export_first', 'Download all data first: the reset needs a full export taken after the last change, so nothing is lost.');
-    }
+    const dl = await assertFreshDownload(c, 'Download all data first: the reset needs a full export taken after the last change, so nothing is lost.');
     for (const t of HISTORY_DELETE_ORDER) {
       const n = await query<{ n: string }>(c, `select count(*) as n from ${t}`);
       removed += Number(n[0].n);
@@ -198,7 +202,7 @@ export async function resetAll(req: ApiRequest): Promise<ApiResult> {
     } else {
       await query(c, 'delete from teams where archived_at is not null');
     }
-    const sha = dl[0]?.sha256 ?? '0'.repeat(64);
+    const sha = dl?.sha256 ?? '0'.repeat(64);
     await query(c, `insert into data_transfers (kind, rows, sha256) values ('reset', $1, $2)`, [removed, sha]);
   });
   const state = await getState();

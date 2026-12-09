@@ -187,6 +187,8 @@ export interface HistoryAttempt {
   redoPending: string[];
   /** A completed original lesson: what it counts now, by source, and the limits for a correction. */
   earnings: LessonEarnings | null;
+  /** A run that no longer counts and can be deleted between sessions (practice, abandoned, a retaken first run once redone). */
+  removable: boolean;
   decisions: HistoryDecision[];
   events: HistoryEvent[];
 }

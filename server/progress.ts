@@ -13,6 +13,7 @@ import { checkLessonCorrection, lessonEarnings } from '../shared/lessons.js';
 import { CONTENT } from '../shared/generated/content.js';
 import { REASON_MAX, REASON_MIN, checkAward, developmentFrom, isCorrection, isEmptyAward, type Award } from '../shared/progression.js';
 import { approvedOutcomes } from './teams.js';
+import { removableRuns } from './cleanup.js';
 import type { AttemptStatus, HistoryAttempt, HistoryDecision, HistoryEvent, TeamHistory } from '../shared/types.js';
 
 // Defined here, not imported: lessons.ts imports this module, so its values aren't ready at load time.
@@ -341,6 +342,11 @@ export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<Api
     [teamId],
   );
   const voidedRows = new Set(events.filter((e) => e.kind === 'void' && e.ref_event_id).map((e) => e.ref_event_id!));
+  const removable = removableRuns(
+    attempts.map((a) => ({ id: a.id, week: Number(a.week), kind: a.kind, status: a.status })),
+    events,
+    new Map(decisions.map((d) => [d.id, d.attempt_id])),
+  );
   const history: TeamHistory = {
     teamId,
     attempts: attempts.map(
@@ -359,6 +365,7 @@ export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<Api
           a.kind === 'original' && a.status === 'completed' && a.approved_at && lessonFor(Number(a.week))
             ? lessonEarnings(CONTENT.progression, lessonFor(Number(a.week))!, events.filter((e) => e.attempt_id === a.id), voidedRows)
             : null,
+        removable: removable.has(a.id),
         redoPending:
           a.kind === 'original' && a.status === 'completed' && a.approved_at
             ? missingKeys(lessonFor(Number(a.week))!, decisions.filter((d) => d.attempt_id === a.id && !d.void_reason).map((d) => ({ decisionKey: d.decision_key })))

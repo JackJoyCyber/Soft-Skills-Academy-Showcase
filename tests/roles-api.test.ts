@@ -102,6 +102,7 @@ describe('presenter sign-in', () => {
       ['GET', '/api/backups', undefined],
       ['GET', '/api/results', undefined],
       ['POST', '/api/reset', { teams: 'keep' }],
+      ['POST', '/api/teams/1/runs/delete', { ids: [uuid()] }],
     ];
     for (const [method, path, body] of refused) expect((await call(method, path, body, pres)).body, `${method} ${path}`).toMatchObject({ error: 'facilitator_only' });
     expect((await call('POST', '/api/session/end', {}, pres)).status).toBe(200);

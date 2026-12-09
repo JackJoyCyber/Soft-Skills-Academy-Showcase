@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTENT } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
-import { MAX_CHOICE_SPREAD, STAGE_LIMITS, checkLesson, fillTokens, lessonSteps, normalizeStep, paceOf, pathSteps, planCore, planTotal, proposeLesson, remainingOptional, scenarioText, stepSegment, strongestChoice, timingNotes, timingPlan } from '../shared/lessons.js';
+import { MAX_CHOICE_SPREAD, STAGE_LIMITS, checkLesson, fillTokens, lessonSteps, normalizeStep, paceOf, pathSteps, redoNext, planCore, planTotal, proposeLesson, remainingOptional, scenarioText, stepSegment, strongestChoice, timingNotes, timingPlan } from '../shared/lessons.js';
 import type { Lesson } from '../shared/schema.js';
 
 const week1 = LESSONS.find((l) => l.week === 1)!;
@@ -90,7 +90,12 @@ describe('Week 1 content', () => {
     expect(steps).toHaveLength(6 + 9 + 2);
     expect(lessonSteps(week1, ['model', 'teach:3'])).not.toContain('model');
     // A redo moves only through the questions to answer again, then the summary.
-    expect(pathSteps(week1, ['d1', 'd2'])).toEqual(['d1:present', 'd1:feedback', 'd1:debrief', 'd2:present', 'd2:feedback', 'd2:debrief', 'summary']);
+    expect(pathSteps(week1, ['d1', 'd2'])).toEqual(['d1:present', 'd1:feedback', 'd2:present', 'd2:feedback', 'summary']);
+    // Next in a redo: on to the question still waiting, the summary once none waits.
+    expect(redoNext(week1, ['d1', 'd2'], 'd1:present', ['d1'])).toBe('d1:feedback');
+    expect(redoNext(week1, ['d1', 'd2'], 'd1:feedback', ['d1'])).toBe('d2:present');
+    expect(redoNext(week1, ['d1', 'd2'], 'd1:feedback', ['d1', 'd2'])).toBe('summary');
+    expect(redoNext(week1, ['d1', 'd3'], 'd3:feedback', ['d1', 'd3'])).toBe('summary');
     expect(pathSteps(week1, null)).toEqual(lessonSteps(week1));
   });
 

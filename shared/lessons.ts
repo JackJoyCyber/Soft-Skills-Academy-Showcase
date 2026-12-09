@@ -31,9 +31,19 @@ export function lessonSteps(lesson: Lesson, skipped: readonly string[] = []): St
  */
 export function redoSteps(lesson: Lesson, keys: readonly string[]): StepId[] {
   const steps: StepId[] = [];
-  for (const d of lesson.decisions) if (keys.includes(d.key)) steps.push(`${d.key}:present`, `${d.key}:feedback`, `${d.key}:debrief`);
+  // A redo is a quick catch-up: each question and what its answer led to (no debrief), then the summary.
+  for (const d of lesson.decisions) if (keys.includes(d.key)) steps.push(`${d.key}:present`, `${d.key}:feedback`);
   steps.push('summary');
   return steps;
+}
+
+/** In a redo, where Next goes from `step`: from a question to what its answer led to, then on to the next
+ *  question still waiting for an answer, and to the summary once none waits (answered ones are not walked again). */
+export function redoNext(lesson: Lesson, keys: readonly string[], step: string, answered: readonly string[]): StepId {
+  const { decisionKey, phase } = parseStep(step);
+  if (phase === 'present' && decisionKey && answered.includes(decisionKey)) return `${decisionKey}:feedback` as StepId;
+  const waiting = lesson.decisions.find((d) => keys.includes(d.key) && !answered.includes(d.key));
+  return waiting ? (`${waiting.key}:present` as StepId) : 'summary';
 }
 
 /** The steps to move through: the redo's when a completed lesson is open for one, else the lesson's. */

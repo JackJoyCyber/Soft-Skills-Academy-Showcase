@@ -4,7 +4,7 @@
 import { create } from 'zustand';
 import { api, ApiError } from '../api/client';
 import { enqueue, whenIdle } from '../api/queue';
-import { choiceGrowth, findChoice, findDecision, normalizeStep, parseStep, pathSteps, remainingOptional, type StepId } from '../../shared/lessons';
+import { choiceGrowth, findChoice, findDecision, normalizeStep, parseStep, pathSteps, redoNext, remainingOptional, type StepId } from '../../shared/lessons';
 import type { ChoiceKey, Lesson } from '../../shared/schema';
 import { recoveredBy, type Award, type Outcome } from '../../shared/progression';
 import type { AttemptInfo, AwardRecord, DecisionRecord, LessonProgress, TeamLessonState, TeamProgressSummary } from '../../shared/types';
@@ -50,6 +50,8 @@ interface LessonStore {
   voidDecision: (decisionId: string, reason: string) => Promise<void>;
   abandon: (reason: string) => Promise<void>;
   go: (step: StepId) => void;
+  /** A redo whose questions all have an answer again: straight to the summary (no more screens to walk). */
+  finishRedo: () => void;
   next: () => void;
   back: () => void;
   select: (key: ChoiceKey) => void;
@@ -197,9 +199,17 @@ export const useLesson = create<LessonStore>((set, get) => {
       if (phase === 'feedback' && !progress.revealed.includes(decisionKey!)) return; // reveal first
       if (progress.step === 'takeaway' && attempt?.status !== 'completed') return; // complete first
       if (progress.step === 'summary') return useStore.getState().setScreen('office');
+      // A redo goes on to the next question still waiting, and to the summary once none waits.
+      if (attempt?.redo?.length) return get().go(redoNext(lesson, attempt.redo, progress.step, decisions.map((d) => d.decisionKey)));
       // Next passes over skipped optional slides.
       const after = i >= 0 ? all.slice(i + 1).find((s) => !skipped.includes(s)) : undefined;
       if (after) get().go(after);
+    },
+
+    finishRedo: () => {
+      const { attempt, decisions } = get();
+      if (!attempt?.redo?.length || !attempt.redo.every((k) => decisions.some((d) => d.decisionKey === k))) return;
+      get().go('summary');
     },
 
     back: () => {

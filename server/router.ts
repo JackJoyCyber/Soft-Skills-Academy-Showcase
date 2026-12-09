@@ -5,6 +5,7 @@ import { abandonAttempt, addBonus, addCorrection, approveAttempt, getHistory, re
 import { backupStatus, downloadExport, restoreExport } from './backup.js';
 import { endSession, getState, getTeam, health, startSession, updateIdentity } from './handlers.js';
 import { createTeam, removeTeam, restoreTeam } from './team-admin.js';
+import { deleteRuns } from './cleanup.js';
 import { getResults, resetAll, restartTeam } from './cohort.js';
 
 type Handler = (req: ApiRequest, ...params: string[]) => Promise<ApiResult>;
@@ -33,6 +34,7 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/remove$/, handler: removeTeam, admin: true },
   { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/restore$/, handler: restoreTeam, admin: true },
   { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/restart$/, handler: restartTeam, admin: true },
+  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/runs\/delete$/, handler: deleteRuns, admin: true },
   { method: 'POST', pattern: /^\/api\/session\/start$/, handler: startSession },
   { method: 'POST', pattern: /^\/api\/session\/end$/, handler: endSession },
   { method: 'GET', pattern: /^\/api\/lessons\/(\d+)$/, handler: getLesson },

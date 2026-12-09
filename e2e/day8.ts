@@ -483,6 +483,10 @@ check(
   JSON.stringify(redone.outcomes) === (newD1 === 'B' ? '["hit","hit","hit"]' : '["miss","hit","hit"]') && redone.redoWeeks.length === 0,
   `${voidedD1} → ${newD1}: ${JSON.stringify(redone.outcomes)}`,
 );
+check('once every question has its answer again, the panel offers to finish', (await page.getByTestId('panel-finish-redo').count()) === 1);
+await page.getByTestId('panel-finish-redo').click();
+await wait(500);
+check('finishing goes straight to the summary (Decision 3 is not walked again)', (await page.getByTestId('lesson').getAttribute('data-step')) === 'summary');
 await page.getByTestId('panel-exit-lesson').click();
 await page.getByTestId('office').waitFor();
 await wait(600);
@@ -538,6 +542,13 @@ check(
   (await state()).teams.find((t) => t.id === 1)!.progress!.redoWeeks.length === 0 && week2Waiting?.week === 2,
   JSON.stringify(week2Waiting),
 );
+const stepsWalked: string[] = [];
+for (let i = 0; i < 3 && (await page.getByTestId('lesson').getAttribute('data-step')) !== 'summary'; i++) {
+  await page.keyboard.press('n');
+  await wait(400);
+  stepsWalked.push((await page.getByTestId('lesson').getAttribute('data-step')) ?? '');
+}
+check('Next after the last answer goes on to the summary (no debrief, no other questions)', stepsWalked.at(-1) === 'summary' && stepsWalked.every((x) => x === 'd3:feedback' || x === 'summary'), stepsWalked.join(' → '));
 await page.getByTestId('panel-exit-lesson').click();
 await page.getByTestId('office').waitFor();
 await wait(500);
@@ -583,6 +594,57 @@ check(
 await page.screenshot({ path: `${OUT}/09-retake.png` });
 await holdTestId(page, 'end-session');
 await page.getByTestId('running-session').waitFor({ state: 'detached' });
+
+// ---------- Clean up: delete the runs that no longer count (Admin → History & corrections) ----------
+await openAdmin(page, 'history');
+await page.getByTestId('history-team').filter({ hasText: 'Team Harbor' }).click();
+await page.getByTestId('run-cleanup').waitFor();
+await wait(600);
+const runsBefore = await getJson<TeamHistory>('/api/teams/1/history');
+const removableIds = runsBefore.attempts.filter((a) => a.removable).map((a) => a.id);
+check(
+  'the clean-up card counts the practice and abandoned runs, keeps the retaken run until its new run is done, and asks for a download first',
+  removableIds.length === 2 &&
+    runsBefore.attempts.every((a) => a.removable === (a.status === 'abandoned')) &&
+    (await page.getByTestId('cleanup-download-first').count()) === 1 &&
+    (await page.getByTestId('delete-all-runs').count()) === 0 &&
+    (await page.getByTestId('delete-run').count()) === 0,
+  `${removableIds.length}: ${runsBefore.attempts.map((a) => `${a.week}/${a.kind}/${a.status}/${a.removable}`).join(' ')}`,
+);
+await page.getByTestId('cleanup-download').click();
+await page.getByTestId('admin-panel-data').waitFor();
+await Promise.all([page.waitForEvent('download'), page.getByTestId('download-export').click()]);
+await wait(800);
+await openAdmin(page, 'history');
+await page.getByTestId('history-team').filter({ hasText: 'Team Harbor' }).click();
+await page.getByTestId('delete-all-runs').waitFor({ timeout: 5000 });
+check('after the download each of those runs can be deleted (hold), and all at once', (await page.getByTestId('delete-run').count()) === 2);
+const totalsBefore = (await state()).teams.find((t) => t.id === 1)!.progress!;
+{
+  const first = page.getByTestId('delete-run').first();
+  await first.scrollIntoViewIfNeeded();
+  const b = (await first.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await wait(1000);
+  await page.mouse.up();
+}
+await page.getByTestId('cleanup-message').waitFor();
+await wait(600);
+check('one run deleted', (await page.getByTestId('cleanup-message').innerText()).includes('Deleted 1 run') && (await page.getByTestId('delete-run').count()) === 1);
+await holdTestId(page, 'delete-all-runs');
+await wait(1000);
+const runsAfter = await getJson<TeamHistory>('/api/teams/1/history');
+const totalsAfter = (await state()).teams.find((t) => t.id === 1)!.progress!;
+check(
+  'the rest goes in one hold; the history lists only runs that count or wait, and the team’s totals are unchanged',
+  runsAfter.attempts.length === runsBefore.attempts.length - 2 &&
+    !runsAfter.attempts.some((a) => removableIds.includes(a.id)) &&
+    JSON.stringify(totalsAfter) === JSON.stringify(totalsBefore) &&
+    (await page.getByTestId('run-cleanup').innerText()).includes('No runs to delete'),
+  JSON.stringify({ before: totalsBefore.xp, after: totalsAfter.xp }),
+);
+await closeAdmin(page);
 
 // ---------- One facilitator tab owns the audience link; the waiting card ----------
 const tab2 = await context.newPage();

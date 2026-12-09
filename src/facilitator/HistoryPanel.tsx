@@ -36,8 +36,9 @@ const KIND_LABEL: Record<HistoryEvent['kind'], string> = {
   void: 'Void',
 };
 
-/** `alwaysOpen`: in the Admin screen the history is the whole page, so there is no Show/Hide. */
-export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: TeamCard; canChange: boolean; alwaysOpen?: boolean }) {
+/** `alwaysOpen`: in the Admin screen the history is the whole page, so there is no Show/Hide.
+ *  `cleanup`: in Admin between sessions, runs that no longer count can be deleted (`onDownload` opens the Data tab). */
+export function HistoryPanel({ team, canChange, alwaysOpen = false, cleanup }: { team: TeamCard; canChange: boolean; alwaysOpen?: boolean; cleanup?: { onDownload: () => void } }) {
   const [openState, setOpen] = useState(alwaysOpen);
   const open = alwaysOpen || openState;
   // Which correction form is open: a lesson's (its attempt id), the team's ('team'), or none.
@@ -50,6 +51,11 @@ export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: Te
   const refreshState = useStore((s) => s.refreshState);
   const isFacilitator = useIsFacilitator();
   const canVoid = canChange && isFacilitator;
+  const canClean = !!cleanup && isFacilitator;
+  // Deleting runs needs a full download taken after the last change (like the reset): null while unknown.
+  const [downloadReady, setDownloadReady] = useState<boolean | null>(null);
+  const [cleanMsg, setCleanMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [cleaning, setCleaning] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -63,6 +69,29 @@ export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: Te
   useEffect(() => {
     if (open) void load();
   }, [open, load, stateVersion]);
+
+  useEffect(() => {
+    if (!open || !canClean) return;
+    void api<{ resetReady: boolean }>('GET', '/api/backups')
+      .then((b) => setDownloadReady(b.resetReady))
+      .catch(() => setDownloadReady(null));
+  }, [open, canClean, stateVersion]);
+
+  const removable = canClean && history ? history.attempts.filter((a) => a.removable) : [];
+  const deleteRuns = async (ids: string[]) => {
+    setCleaning(true);
+    setCleanMsg(null);
+    try {
+      const r = await api<{ deleted: number }>('POST', `/api/teams/${team.id}/runs/delete`, { ids });
+      setCleanMsg({ text: r.deleted === 1 ? 'Deleted 1 run. The team’s totals are unchanged.' : `Deleted ${r.deleted} runs. The team’s totals are unchanged.`, ok: true });
+      await load();
+      await refreshState();
+    } catch (e) {
+      setCleanMsg({ text: e instanceof ApiError ? e.message : 'The runs could not be deleted. Check the connection.', ok: false });
+    } finally {
+      setCleaning(false);
+    }
+  };
 
   const p = team.progress;
   return (
@@ -91,6 +120,40 @@ export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: Te
               {error}
             </p>
           )}
+          {canClean && history && (
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3" data-testid="run-cleanup">
+              <b className="text-ink">Clean up</b>
+              <p className="mt-1">
+                {removable.length === 0
+                  ? 'No runs to delete. Practice runs, abandoned lessons and retaken first runs can be deleted here once they no longer count.'
+                  : `${removable.length} ${removable.length === 1 ? 'run no longer counts' : 'runs no longer count'} (practice, abandoned or retaken). Deleting them tidies the history, results and downloads; ${team.teamName}’s XP, traits and abilities stay exactly the same. A retaken first run can go once its new run is completed.`}
+              </p>
+              {removable.length > 0 &&
+                (downloadReady === false ? (
+                  <p className="mt-2" data-testid="cleanup-download-first">
+                    Download all data first, so nothing is lost.{' '}
+                    <button type="button" className="focus-ring rounded px-1 font-semibold text-[#ffd27a] hover:bg-white/10" onClick={cleanup!.onDownload} data-testid="cleanup-download">
+                      Open the Data tab ▸
+                    </button>
+                  </p>
+                ) : (
+                  <HoldButton
+                    label={`Delete ${removable.length} ${removable.length === 1 ? 'run' : 'runs'} that no longer count`}
+                    onConfirm={() => void deleteRuns(removable.map((a) => a.id))}
+                    disabled={cleaning || downloadReady !== true}
+                    testId="delete-all-runs"
+                    className="mt-2 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-sm font-semibold text-ink hover:bg-white/15"
+                  >
+                    Hold to delete {removable.length === 1 ? 'it' : `all ${removable.length}`}
+                  </HoldButton>
+                ))}
+              {cleanMsg && (
+                <p className={`mt-2 ${cleanMsg.ok ? 'text-[#3fd39a]' : 'text-[#ffb4aa]'}`} role={cleanMsg.ok ? 'status' : 'alert'} data-testid="cleanup-message">
+                  {cleanMsg.text}
+                </p>
+              )}
+            </div>
+          )}
           {history && history.attempts.length === 0 && <p>No lessons yet.</p>}
           {history?.attempts.map((a) => (
             <AttemptRow
@@ -99,6 +162,7 @@ export function HistoryPanel({ team, canChange, alwaysOpen = false }: { team: Te
               canChange={canVoid}
               onVoid={(id, label) => setVoiding({ id, label })}
               onRetake={canVoid && a.kind === 'original' && a.status === 'completed' && a.approvedAt ? () => setRetaking(a) : null}
+              onDelete={a.removable && canClean && downloadReady === true && !cleaning ? () => void deleteRuns([a.id]) : null}
               corrections={history.corrections.filter((c) => c.attemptId === a.id)}
               correction={
                 canVoid && a.approvedAt && a.status === 'completed' ? (
@@ -185,6 +249,7 @@ function AttemptRow({
   canChange,
   onVoid,
   onRetake,
+  onDelete,
   corrections,
   correction,
 }: {
@@ -192,6 +257,7 @@ function AttemptRow({
   canChange: boolean;
   onVoid: (id: string, label: string) => void;
   onRetake: (() => void) | null;
+  onDelete: (() => void) | null;
   corrections: CorrectionRecord[];
   correction: ReactNode;
 }) {
@@ -293,6 +359,16 @@ function AttemptRow({
         <button type="button" className="focus-ring mt-2 ml-2 rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10 hover:text-ink" onClick={onRetake} data-testid="retake-lesson">
           Retake this lesson…
         </button>
+      )}
+      {onDelete && (
+        <HoldButton
+          label={`Delete this Week ${a.week} run`}
+          onConfirm={onDelete}
+          testId="delete-run"
+          className="mt-2 rounded-lg px-2 py-1 text-xs text-ink-soft hover:bg-white/10 hover:text-ink"
+        >
+          Hold to delete this run
+        </HoldButton>
       )}
     </div>
   );

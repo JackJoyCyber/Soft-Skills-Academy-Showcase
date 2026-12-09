@@ -206,7 +206,7 @@ function HistoryTab() {
         )}
       </div>
 
-      <HistoryPanel key={team.id} team={team} canChange={open} alwaysOpen />
+      <HistoryPanel key={team.id} team={team} canChange={open} alwaysOpen cleanup={session ? undefined : { onDownload: () => useAdmin.getState().show('data') }} />
     </div>
   );
 }
