@@ -115,6 +115,8 @@ export interface AttemptInfo {
   approvedAt: string | null;
   /** Questions being answered again after a void (opened in this session), in lesson order; else null. */
   redo: string[] | null;
+  /** How many decisions this run plays: 4 since 2026-12-09, 3 for runs started before. */
+  decisionCount: number;
 }
 
 export interface DecisionRecord {
@@ -175,6 +177,8 @@ export interface HistoryEvent {
 export interface HistoryAttempt {
   id: string;
   week: number;
+  /** How many decisions the run plays (3 for runs from before four decisions per lesson). */
+  decisionCount: number;
   kind: 'original' | 'replay';
   status: AttemptStatus;
   startedAt: string;
@@ -260,6 +264,8 @@ export interface ResultsLesson {
   retakeReason: string | null;
   /** XP this lesson added to the team (after voids). */
   xp: number;
+  /** How many decisions the run plays (3 for runs from before four decisions per lesson); absent in older files. */
+  decisionCount?: number;
   decisions: ResultsDecision[];
   awards: ResultsAward[];
 }

@@ -2,7 +2,7 @@
 // order override, replay without XP, and history, including session-team separation.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { LESSONS } from '../shared/generated/lessons.js';
-import { call, resetDb, setupAndSignIn, sql, uuid } from './helpers.js';
+import { call, resetDb, setupAndSignIn, sql, uuid, asLegacyRun } from './helpers.js';
 import { closePool } from '../server/db.js';
 import type { TeamCard, TeamHistory, TeamLessonState } from '../shared/types.js';
 
@@ -23,10 +23,11 @@ const history = async (id = 1) => (await call('GET', `/api/teams/${id}/history`,
 const state = (r: { body?: unknown }) => r.body as TeamLessonState;
 
 /** Plays a whole lesson with the given picks and completes it. Returns the attempt id. */
-async function play(week: number, picks: [string, string, string], teamId = 1, replay = false) {
+async function play(week: number, picks: string[], teamId = 1, replay = false) {
   const r = await begin(teamId, week, replay);
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   const id = state(r).attempt!.id;
+  if (picks.length === 3) await asLegacyRun(id); // a run from before four decisions per lesson
   for (const [i, k] of picks.entries()) expect((await lock(id, `d${i + 1}`, k)).status).toBe(200);
   expect((await complete(id)).status).toBe(200);
   return id;
@@ -38,9 +39,10 @@ describe('growth and progression', () => {
     cookie = await setupAndSignIn();
   });
 
-  it('records the growth as soon as the lesson is completed (Revision 3 worked example)', async () => {
+  it('records the growth as soon as the lesson is completed (Revision 3 worked example, a three-decision run)', async () => {
     await start(1);
     const id = state(await begin()).attempt!.id;
+    await asLegacyRun(id);
     for (const [k, c] of [['d1', 'B'], ['d2', 'A'], ['d3', 'C']]) await lock(id, k, c);
     expect((await team()).progress).toMatchObject({ xp: 0, abilities: [], lessonsApproved: 0 }); // nothing before completing
     const r = await complete(id);
@@ -66,6 +68,7 @@ describe('growth and progression', () => {
   it('records a lesson completed by an older page (no growth yet) when the team next starts a session or a lesson', async () => {
     await start(1);
     const first = state(await begin()).attempt!.id;
+    await asLegacyRun(first); // older pages played three decisions
     for (const [k, c] of [['d1', 'B'], ['d2', 'D'], ['d3', 'C']]) await lock(first, k, c);
     await completeWithoutGrowth(first);
     expect((await team()).progress).toMatchObject({ xp: 0, awaitingApproval: [1] });
@@ -75,6 +78,7 @@ describe('growth and progression', () => {
     // The same when the next session starts.
     await start(2);
     const other = state(await begin(2)).attempt!.id;
+    await asLegacyRun(other);
     for (const [k, c] of [['d1', 'A'], ['d2', 'A'], ['d3', 'A']]) await lock(other, k, c);
     await completeWithoutGrowth(other);
     await end();
@@ -89,7 +93,7 @@ describe('growth and progression', () => {
     await start(1);
     const notDone = state(await begin()).attempt!.id;
     expect((await bonus(notDone, { xp: 5, traits: {}, reason: 'Great debate' })).body).toMatchObject({ error: 'not_completed' });
-    for (const [k, c] of [['d1', 'A'], ['d2', 'A'], ['d3', 'A']]) await lock(notDone, k, c); // no strongest move: 20 for completing
+    for (const [k, c] of [['d1', 'A'], ['d2', 'A'], ['d3', 'A'], ['d4', 'B']]) await lock(notDone, k, c); // no strongest move: 20 for completing
     await complete(notDone);
     const id = notDone;
     const bad = [
@@ -108,13 +112,14 @@ describe('growth and progression', () => {
     expect(state(r).awards).toEqual([{ kind: 'bonus', ...award }]);
     expect((await bonus(id, award, write)).status).toBe(200); // the same write again: added once
     expect((await bonus(id, { xp: 5, traits: {}, reason: 'Another one' })).body).toMatchObject({ error: 'bonus_exists' });
-    expect((await team()).progress).toMatchObject({ xp: 20 + 15, rough: true, steps: 0, par: 3 });
+    expect((await team()).progress).toMatchObject({ xp: 20 + 15, rough: true, steps: 0, par: 4 });
     expect((await team()).progress!.traits).toMatchObject({ empathy: 11, judgment: 11 });
   });
 
   it('still checks a bonus and an adjustment sent with an approval queued by an older page', async () => {
     await start(1);
     const id = state(await begin()).attempt!.id;
+    await asLegacyRun(id);
     for (const [k, c] of [['d1', 'A'], ['d2', 'A'], ['d3', 'A']]) await lock(id, k, c);
     await completeWithoutGrowth(id);
     const bad = [
@@ -135,10 +140,10 @@ describe('growth and progression', () => {
 
   it('reaches the Developing stage after two approved lessons, with both abilities', async () => {
     await start(1);
-    await play(1, ['B', 'D', 'C']); // 110
-    expect((await team()).progress).toMatchObject({ stage: 1, stageName: 'New Hire' });
-    await play(2, ['C', 'A', 'D']); // 110
-    expect((await team()).progress).toMatchObject({ xp: 220, level: 3, stage: 2, stageName: 'Developing', abilities: ['Timekeeper', 'Connector'], lessonsApproved: 2 });
+    await play(1, ['B', 'D', 'C', 'A']); // 140
+    expect((await team()).progress).toMatchObject({ xp: 140, level: 2, stage: 1, stageName: 'New Hire' });
+    await play(2, ['C', 'A', 'D', 'B']); // 140
+    expect((await team()).progress).toMatchObject({ xp: 280, level: 3, stage: 2, stageName: 'Developing', abilities: ['Timekeeper', 'Connector'], lessonsApproved: 2 });
   });
 });
 
@@ -160,6 +165,23 @@ describe('growth and setbacks', () => {
     expect(p).toMatchObject({ xp: 20 + 110 + 30, rough: true, mess: 2, steps: 4, par: 6, stage: 1, stageName: 'New Hire' });
     const kinds = (await history()).attempts.find((a) => a.week === 2)!.events.map((e) => [e.kind, e.xp]);
     expect(kinds).toContainEqual(['recovery', 30]);
+  });
+
+  it('with four decisions, a perfect lesson is a full pace streak: every missed step is won back', async () => {
+    await start(1);
+    await play(1, ['A', 'A', 'A', 'B']); // four misses: completion only
+    expect((await team()).progress).toMatchObject({ xp: 20, rough: true, mess: 3, steps: 0, par: 4, stage: 1 });
+    await play(2, ['C', 'A', 'D', 'B']); // four strongest moves in a row
+    // 120 for the strongest moves + 20 completion; two in a row wins one step (30), four in a row the other three (90).
+    expect((await team()).progress).toMatchObject({ xp: 20 + 140 + 120, rough: false, mess: 0, steps: 8, par: 8, stage: 2, stageName: 'Developing' });
+    const rec = (await history()).attempts.find((a) => a.week === 2)!.events.filter((e) => e.kind === 'recovery');
+    expect(rec.reduce((n, e) => n + e.xp, 0)).toBe(120);
+  });
+
+  it('with four decisions, a miss in the middle is won back by the two strongest moves after it', async () => {
+    await start(1);
+    await play(1, ['B', 'A', 'C', 'A']); // strongest, miss, strongest, strongest
+    expect((await team()).progress).toMatchObject({ xp: 90 + 20 + 30, outcomes: ['hit', 'miss', 'hit', 'hit'], steps: 4, par: 4, rough: false, mess: 0 });
   });
 
   it('never wins the same miss back twice, even after a void', async () => {
@@ -231,6 +253,7 @@ describe('growth and setbacks', () => {
   it('counts each approved lesson in lesson order, even after a void and re-lock', async () => {
     await start(1);
     const id = state(await begin()).attempt!.id;
+    await asLegacyRun(id);
     const d1 = state(await lock(id, 'd1', 'B')).decisions[0].id;
     await lock(id, 'd2', 'D');
     await lock(id, 'd3', 'C');

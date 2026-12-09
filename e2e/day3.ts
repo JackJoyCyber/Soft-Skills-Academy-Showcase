@@ -140,8 +140,8 @@ await page.getByTestId('start-lesson').waitFor();
 await page.getByTestId('start-lesson').click();
 await page.getByTestId('lesson').waitFor();
 check('Start lesson opens the title screen', (await step(page)) === 'intro');
-check('the facilitator panel shows the lesson and its step', (await page.getByTestId('panel-step').innerText()).includes('Step 1 of 17'));
-check('the presenter view shows the timing plan: 25 minutes, per section', (await page.getByTestId('timing-total').innerText()).includes('of 25:00 planned') && (await page.getByTestId('timing-practice').innerText()).includes('12 min') && (await page.getByTestId('timing-model').innerText()).includes('3 min, optional'));
+check('the facilitator panel shows the lesson and its step', (await page.getByTestId('panel-step').innerText()).includes('Step 1 of 20'));
+check('the presenter view shows the timing plan: 25 minutes, per section', (await page.getByTestId('timing-total').innerText()).includes('of 25:00 planned') && (await page.getByTestId('timing-practice').innerText()).includes('14 min') && (await page.getByTestId('timing-model').innerText()).includes('2 min, optional'));
 const panelFingerprint = await page.getByTestId('lesson-panel').innerText();
 
 // ---------- Presentation Mode from here ----------
@@ -299,6 +299,20 @@ const decisions = (synced.body as { decisions: { decisionKey: string; choiceKey:
 check('after reconnecting, everything synced with no duplicates', decisions.map((d) => d.decisionKey + d.choiceKey).join() === 'd1C,d2D,d3C', JSON.stringify(decisions));
 check('the saved step matches the screen', (synced.body as { attempt: { progress: { step: string } } }).attempt.progress.step === (await step(page)));
 
+// ---------- Decision 4: closing the loop (the handoff before a day away) ----------
+check('Decision 4 follows Decision 3', (await step(page)) === 'd4:present' && (await page.getByTestId('lesson-present').innerText()).includes('Handing over before Monday'));
+await scanStage(page, 'd4:present');
+await page.screenshot({ path: `${OUT}/07b-decision4-present.png` });
+await press(page, '1');
+await holdKey(page, 'Enter');
+await page.waitForTimeout(500);
+check('locking in Decision 4\'s strongest move (A) reveals it at once', (await step(page)) === 'd4:feedback' && (await page.getByTestId('lesson-feedback').getAttribute('data-revealed')) === 'yes');
+await scanStage(page, 'd4:feedback');
+await page.screenshot({ path: `${OUT}/07c-decision4-feedback.png` });
+await press(page, 'ArrowRight');
+check('Decision 4 has its debrief', (await step(page)) === 'd4:debrief');
+await press(page, 'ArrowRight');
+
 // ---------- Wrap: takeaway, commitment, completion ----------
 check('the Wrap follows the last decision', (await step(page)) === 'takeaway');
 check('the Wrap shows the takeaway and the commitment question', plainQ(await page.getByTestId('takeaway-headline').innerText()).startsWith(plainQ(lesson.takeaway.headline).slice(0, 20)) && plainQ(await page.getByTestId('commitment').innerText()).includes(plainQ(lesson.wrap.commitment).slice(0, 30)));
@@ -308,16 +322,16 @@ await press(page, 'ArrowRight');
 check('Next on the takeaway waits for completion', (await step(page)) === 'takeaway');
 await holdKey(page, 'Enter');
 check('holding Enter completes the lesson and shows the summary', (await step(page)) === 'summary');
-// d1 C backfires 0 + d2 D strongest 30 + d3 C strongest 30 + 20 completion + 30 for the missed step
-// won back by two strongest moves in a row
-await page.waitForFunction(() => document.querySelector('[data-testid="proposed-xp"]')?.textContent?.includes('+110'), undefined, { timeout: 5000 }).catch(() => {});
-check('summary shows 110 XP, added to the team at once', (await page.getByTestId('proposed-xp').innerText()).includes('+110 XP') && (await page.getByTestId('approval-chip').innerText()).includes('Added to progress'));
+// d1 C backfires 0 + d2 D strongest 30 + d3 C strongest 30 + d4 A strongest 30 + 20 completion + 30 for the
+// missed step won back by two strongest moves in a row
+await page.waitForFunction(() => document.querySelector('[data-testid="proposed-xp"]')?.textContent?.includes('+140'), undefined, { timeout: 5000 }).catch(() => {});
+check('summary shows 140 XP, added to the team at once', (await page.getByTestId('proposed-xp').innerText()).includes('+140 XP') && (await page.getByTestId('approval-chip').innerText()).includes('Added to progress'));
 check('…including the step won back by a streak after the miss', (await page.getByTestId('recovery-row').innerText()).includes('+30 XP'));
 await scanStage(page, 'summary');
 await page.screenshot({ path: `${OUT}/09-summary.png` });
 await page.waitForTimeout(800);
 const team = await api(page, 'GET', '/api/teams/1');
-check('the server records the completed lesson and its growth (no approval step)', (team.body as { team: { progress: { lessonsCompleted: number; xp: number } } }).team.progress.lessonsCompleted === 1 && (team.body as { team: { progress: { xp: number } } }).team.progress.xp === 110, JSON.stringify((team.body as { team: { progress: unknown } }).team.progress));
+check('the server records the completed lesson and its growth (no approval step)', (team.body as { team: { progress: { lessonsCompleted: number; xp: number } } }).team.progress.lessonsCompleted === 1 && (team.body as { team: { progress: { xp: number } } }).team.progress.xp === 140, JSON.stringify((team.body as { team: { progress: unknown } }).team.progress));
 check('no private facilitator text appeared on the stage at any step', leaks.length === 0, leaks.join(' | '));
 
 // ---------- Facilitator Mode: notes and the Facilitator Guide ----------
@@ -329,10 +343,16 @@ await page.waitForTimeout(300);
 check('Facilitator Mode shows the Wrap script and the practice card', (await page.getByTestId('script-wrap').innerText()).includes(lesson.wrap.script.round.slice(0, 40)) && (await page.getByTestId('practice-card-note').innerText()).includes(card.title));
 await page.getByTestId('panel-back').click();
 await page.waitForTimeout(400);
-check('Facilitator Mode shows the debrief guidance privately', (await step(page)) === 'd3:debrief' && (await page.getByTestId('private-notes').innerText()).includes('warning early is what makes you dependable'));
+check('Facilitator Mode shows the debrief guidance privately', (await step(page)) === 'd4:debrief' && (await page.getByTestId('private-notes').innerText()).includes('clients trust the studio, not one planner'));
 await page.getByTestId('panel-back').click();
 await page.waitForTimeout(300);
 check('Facilitator Mode shows the rationale and workplace example for the chosen answer', (await page.getByTestId('private-notes').innerText()).includes('Workplace example'));
+await page.getByTestId('panel-back').click();
+await page.waitForTimeout(300);
+check('the presenter view shows Decision 4 with its facilitator prompts, the character named as on the stage', (await step(page)) === 'd4:present' && (await page.getByTestId('private-notes').innerText()).includes('Could Marcus keep both promises without phoning Avery?') && !(await page.getByTestId('private-notes').innerText()).includes('[Name]'));
+await page.screenshot({ path: `${OUT}/10b-decision4-presenter.png` });
+await page.getByTestId('panel-next').click().catch(() => undefined);
+await page.waitForTimeout(300);
 await page.screenshot({ path: `${OUT}/10-facilitator-notes.png` });
 // ---------- Presenter view: scripts, timing and skipping optional slides ----------
 async function backTo(target: string) {
@@ -392,16 +412,22 @@ const pasted = await page.evaluate(() => navigator.clipboard.readText()).catch((
 check('Copy timing puts the notes on the clipboard and sends nothing', (await page.getByTestId('timing-copied').innerText()) === 'Copied.' && pasted.startsWith('Week 1 · ') && pasted.includes('Hook') && writes.length === 0, writes.join(' | '));
 await page.getByTestId('timing-card').screenshot({ path: `${OUT}/14-timing-parts.png` });
 await page.getByTestId('timing-parts').locator('summary').click();
-for (let i = 0; i < lesson.teach.length; i++) await page.getByTestId('panel-next').click();
-await page.waitForTimeout(300);
-check('Next then goes from the last Teach slide straight to Decision 1', (await step(page)) === 'd1:present', String(await step(page)));
+// Teach 3 and the Model are optional in Week 1: skipped, Next goes from Teach 2 straight to Decision 1.
+const lastCore = lesson.teach.filter((t) => t.core).length;
+const walked: string[] = [];
+for (let i = 0; i < 6 && (await step(page)) !== 'd1:present'; i++) {
+  await page.getByTestId('panel-next').click();
+  await page.waitForTimeout(250);
+  walked.push((await step(page)) ?? '');
+}
+check('Next then goes from the last core Teach slide straight to Decision 1', walked.join() === [...Array.from({ length: lastCore - 1 }, (_, i) => `teach:${i + 2}`), 'd1:present'].join(), walked.join(' → '));
 await page.getByTestId('panel-back').click();
 await page.waitForTimeout(300);
-check('and Back passes over the skipped Model too', (await step(page)) === `teach:${lesson.teach.length}`);
+check('and Back passes over the skipped slides too', (await step(page)) === `teach:${lastCore}`);
 await page.getByTestId('unskip').click();
 await page.getByTestId('panel-next').click();
 await page.waitForTimeout(300);
-check('"show them again" brings the skipped slides back', (await step(page)) === 'model');
+check('"show them again" brings the skipped slides back', (await step(page)) === `teach:${lastCore + 1}`);
 
 const [guide] = await Promise.all([ctx.waitForEvent('page'), page.getByTestId('open-guide').click()]);
 watch(guide);

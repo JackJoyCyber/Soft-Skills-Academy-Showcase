@@ -277,6 +277,7 @@ function AttemptRow({
       </div>
       <div className="text-xs text-ink-faint">
         Started {date(a.startedAt)} · completed {date(a.completedAt)}
+        {a.decisionCount < 4 && <span data-testid="history-older-run"> · {a.decisionCount} decisions (played before lessons had four)</span>}
       </div>
       {a.abandonReason && <div className="mt-1 text-xs">Reason: <i>{a.abandonReason}</i></div>}
       {a.status === 'retaken' && (

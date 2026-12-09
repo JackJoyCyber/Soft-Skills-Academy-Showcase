@@ -170,7 +170,7 @@ export const lessonSchema = z
     minutes: z.number().int().min(5).max(60),
     focusTraits: z.array(traitSchema).min(2).max(3),
     objectives: z.array(text).min(2).max(4),
-    timing: z.array(z.object({ segment: text, minutes: z.number().int().min(1) })).min(1), // guide
+    timing: z.array(z.object({ segment: text, minutes: z.number().multipleOf(0.5).min(0.5) })).min(1), // guide; half minutes allowed
     // Hook (about 2 min): the opening scene and one question to the room.
     hook: z
       .object({

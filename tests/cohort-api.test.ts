@@ -2,7 +2,7 @@
 // reset for the next group (only after a full download taken since the last change), and starting
 // one team over (its earlier run kept under Removed teams).
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { call, resetDb, setupAndSignIn, sql, uuid } from './helpers.js';
+import { call, resetDb, setupAndSignIn, sql, uuid, asLegacyRun } from './helpers.js';
 import { closePool } from '../server/db.js';
 import { csvCell, resultsFileName, resultsToCsv, resultsToHtml, teamOnly } from '../shared/results.js';
 import type { AppState, BackupStatus, CohortResults, TeamLessonState } from '../shared/types.js';
@@ -22,6 +22,7 @@ async function play(week: number, picks: string[], teamId = 1) {
   const r = await call('POST', `/api/teams/${teamId}/attempts`, { id: uuid(), week, replay: false }, cookie);
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   const id = state(r).attempt!.id;
+  if (picks.length === 3) await asLegacyRun(id); // a run from before four decisions per lesson
   for (const [i, k] of picks.entries()) expect((await call('POST', `/api/attempts/${id}/decisions`, { id: uuid(), decisionKey: `d${i + 1}`, choiceKey: k }, cookie)).status).toBe(200);
   expect((await call('POST', `/api/attempts/${id}/complete`, {}, cookie)).status).toBe(200);
   return id;

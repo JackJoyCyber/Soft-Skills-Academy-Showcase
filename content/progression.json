@@ -12,7 +12,7 @@
   "focusTraitBonus": 1,
   "bonus": { "maxXp": 15, "maxTraitPoints": 2 },
   "adjustmentLimits": { "xp": 30, "traitPerLesson": 3 },
-  "levels": [0, 100, 220, 360, 520, 700, 900],
+  "levels": [0, 130, 280, 460, 660, 890, 1100],
   "stages": [
     { "stage": 1, "name": "New Hire", "lessonsCompleted": 0 },
     { "stage": 2, "name": "Developing", "lessonsCompleted": 2 },

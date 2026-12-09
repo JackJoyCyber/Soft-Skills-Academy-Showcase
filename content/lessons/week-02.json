@@ -22,11 +22,11 @@
     },
     {
       "segment": "Teach 1",
-      "minutes": 2
+      "minutes": 1.5
     },
     {
       "segment": "Teach 2",
-      "minutes": 2
+      "minutes": 1.5
     },
     {
       "segment": "Teach 3",
@@ -34,19 +34,23 @@
     },
     {
       "segment": "Model",
-      "minutes": 3
+      "minutes": 2
     },
     {
       "segment": "Decision 1",
-      "minutes": 4
+      "minutes": 3.5
     },
     {
       "segment": "Decision 2",
-      "minutes": 4
+      "minutes": 3.5
     },
     {
       "segment": "Decision 3",
-      "minutes": 4
+      "minutes": 3.5
+    },
+    {
+      "segment": "Decision 4",
+      "minutes": 3.5
     },
     {
       "segment": "Wrap",
@@ -97,7 +101,7 @@
         "Suggest once, then support",
         "Say what happens next"
       ],
-      "core": false,
+      "core": true,
       "script": {
         "talk": "Clients sometimes choose differently from what we'd advise. Suggest once, then back their choice and spell out the next step and its owner.",
         "example": "A client keeps their own DJ instead of ours. The planner sends the DJ the venue's power and timing details that day.",
@@ -108,7 +112,7 @@
   "model": {
     "title": "Calming a worried client",
     "format": "call",
-    "core": true,
+    "core": false,
     "lines": [
       {
         "speaker": "Sam",
@@ -435,6 +439,97 @@
       ],
       "debrief": "When is it hard to go along with a client's choice?",
       "debriefGuidance": "Wanting to steer the client is natural. What counts is the next sentence: the practical next step, and your offer of help."
+    },
+    {
+      "key": "d4",
+      "title": "Calling the wedding client back",
+      "cast": [
+        {
+          "coworker": "dana",
+          "pose": "conversation"
+        }
+      ],
+      "scenario": "Thursday, 10:50 a.m. The tent supplier has confirmed: side walls and extra weights go up on Saturday at 8:00, before the ceremony. [Name] promised this morning's worried wedding client a call by 11:00. Dana is listening in.",
+      "variants": [],
+      "discussion": "What should [Name] do now that the tent is arranged?",
+      "facilitatorPrompts": [
+        "What does the client need to hear to stop worrying?",
+        "How would [Name] know whether anything else is on their mind?",
+        "Should anything be written down after the call?"
+      ],
+      "choices": [
+        {
+          "key": "A",
+          "text": "Send a quick email before 11:00: \"Good news, the tent is sorted for Saturday. Everything is in hand, so please don't worry. Speak soon!\"",
+          "rating": "almost",
+          "reaction": "thinking",
+          "reactionLine": "Kind. But sorted how?",
+          "consequence": "The client reads it between appointments, then phones at 2:00 to ask what \"sorted\" means and whether the guests will stay dry. [Name] explains it all again.",
+          "getsRight": "On time and reassuring.",
+          "overlooks": "Breaks the promise of a call, skips the details that calm the worry, and never asks if anything else is troubling them.",
+          "whyAnother": "Option B calls as promised, explains the plan and checks for other worries.",
+          "improve": "Keep the promise in the form you made it, and say what's been done.",
+          "rationale": "Warm in tone, but thin on detail and on the promise itself.",
+          "workplaceExample": "A \"don't worry, it's sorted\" message that makes the client phone to find out what that means.",
+          "traits": [
+            "empathy",
+            "communication"
+          ]
+        },
+        {
+          "key": "B",
+          "text": "Call at 11:00 as promised: \"Your tent gets walls and weights at 8:00 on Saturday.\" Ask if anything else worries them, then email a short summary.",
+          "rating": "strongest",
+          "reaction": "pleased",
+          "reactionLine": "Promise kept, worry eased.",
+          "consequence": "The client sighs with relief and mentions the elderly guests; [Name] adds two heaters to the order. Their reply to the summary says: \"Thank you for actually calling.\"",
+          "getsRight": "Keeps the promised time, explains the fix in plain words, makes room for other worries and confirms it in writing.",
+          "improve": "Add the name of who will be on site on Saturday, so they know who to look for.",
+          "rationale": "Closing the loop builds trust: the promise kept, the fix explained, the client asked, and a written record for everyone.",
+          "workplaceExample": "A planner's on-time call turns a nervous client into one who recommends the studio.",
+          "traits": [
+            "empathy",
+            "communication",
+            "composure"
+          ]
+        },
+        {
+          "key": "C",
+          "text": "Skip the call; the plan is in place. Mention the walls and weights to the client on Saturday morning when they arrive at the venue.",
+          "rating": "partly",
+          "reaction": "neutral",
+          "reactionLine": "Fixed, yes. But they didn't know.",
+          "consequence": "The client spends two days refreshing the forecast and phones the studio twice. On Saturday they're relieved, but tell Dana it was a stressful week.",
+          "getsRight": "Gets the problem solved before the day.",
+          "overlooks": "A fix the client doesn't know about doesn't ease the worry, and the 11:00 promise is broken.",
+          "whyAnother": "Option B tells them the plan the moment it's confirmed.",
+          "improve": "Tell the client the moment a worry is dealt with, not on the day.",
+          "rationale": "Solves the problem, forgets the person.",
+          "workplaceExample": "A client worries all week about a problem that was fixed on Monday.",
+          "traits": [
+            "composure"
+          ]
+        },
+        {
+          "key": "D",
+          "text": "Text the client a thumbs-up and \"All good!\" at 11:30, after finishing the other calls in the queue, then close their request in the system.",
+          "rating": "backfires",
+          "reaction": "concerned",
+          "reactionLine": "All good? Says who?",
+          "consequence": "The client, waiting since 11:00, reads the text as a brush-off and calls Priya to ask whether anyone is really dealing with the tent.",
+          "getsRight": "Eventually lets them know something happened.",
+          "overlooks": "Late, vague and closed without checking: a worried client hears they weren't worth a call.",
+          "whyAnother": "Option B keeps the time, explains the fix and checks in with them.",
+          "improve": "Never close a request before the client agrees it's done.",
+          "rationale": "Late and vague; tie it back to how the client felt in Decision 1.",
+          "workplaceExample": "A ticket closed with \"done\" that the client reopens the same afternoon.",
+          "traits": [
+            "empathy"
+          ]
+        }
+      ],
+      "debrief": "When did someone close the loop with you well, and how did it feel?",
+      "debriefGuidance": "Draw out that the call matters as much as the fix: the promised time, the plain explanation and the question \"Anything else?\" are what turn a worried client into a confident one."
     }
   ],
   "takeaway": {
@@ -446,7 +541,7 @@
     ]
   },
   "wrap": {
-    "commitment": "Which moment was hardest today: the worried caller, the nervous first-time client or the client's call? Why?",
+    "commitment": "Which moment was hardest today: the worried caller, the nervous client, the client's call or the call back? Why?",
     "script": {
       "say": "Read the takeaway aloud and link each point to one moment from today.",
       "round": "Each person names the hardest moment and one thing to try, in a sentence. Nothing is written down.",

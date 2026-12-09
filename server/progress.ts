@@ -8,7 +8,8 @@ import { getPool, query, tx, type Db } from './db.js';
 import { requireAuth } from './auth.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
-import { closePractice, lessonFor, lockAttempt, missingKeys, recordGrowth, requireSessionTeam, teamLessonState } from './lessons.js';
+import { LEGACY_DECISIONS } from '../shared/constants.js';
+import { closePractice, lessonFor, lessonForRun, lockAttempt, missingKeys, recordGrowth, requireSessionTeam, teamLessonState } from './lessons.js';
 import { checkLessonCorrection, lessonEarnings } from '../shared/lessons.js';
 import { CONTENT } from '../shared/generated/content.js';
 import { REASON_MAX, REASON_MIN, checkAward, developmentFrom, isCorrection, isEmptyAward, type Award } from '../shared/progression.js';
@@ -197,12 +198,12 @@ export async function addCorrection(req: ApiRequest, teamRaw: string): Promise<A
     if (attemptId) {
       // A correction to a lesson: the team's own lesson, approved (an unapproved one is corrected
       // at approval, with an adjustment).
-      const rows = await query<{ team_id: number; week: number; approved_at: Date | null; status: string }>(c, 'select team_id, week, approved_at, status from attempts where id = $1 for update', [attemptId]);
+      const rows = await query<{ team_id: number; week: number; approved_at: Date | null; status: string; decision_count: number | null }>(c, 'select team_id, week, approved_at, status, decision_count from attempts where id = $1 for update', [attemptId]);
       if (!rows.length || Number(rows[0].team_id) !== teamId) throw new HttpError(404, 'no_attempt', 'Lesson not found.');
       if (!rows[0].approved_at) throw new HttpError(409, 'not_approved', 'This lesson is not finished yet: correct it once it is completed.');
       if (rows[0].status === 'retaken') throw new HttpError(409, 'retaken', 'This lesson was set aside to be retaken; correct the new run instead.');
       // The lesson's totals stay between 0 and what it can earn (a retried write is already counted: let it through).
-      const lesson = lessonFor(Number(rows[0].week));
+      const lesson = lessonForRun(Number(rows[0].week), rows[0].decision_count);
       const again = await query(c, 'select 1 from progression_events where id = $1', [id]);
       if (lesson && !again.length) {
         const ledger = await query<{ id: string; kind: string; xp: number; traits: Record<string, number> }>(c, 'select id, kind, xp, traits from progression_events where attempt_id = $1', [attemptId]);
@@ -322,7 +323,8 @@ export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<Api
     abandon_reason: string | null;
     retake_reason: string | null;
     retaken_at: Date | null;
-  }>(db, 'select id, week, kind, status, started_at, completed_at, approved_at, abandon_reason, retake_reason, retaken_at from scoped_attempts where team_id = $1 order by started_at desc', [teamId]);
+    decision_count: number | null;
+  }>(db, 'select id, week, kind, status, started_at, completed_at, approved_at, abandon_reason, retake_reason, retaken_at, decision_count from scoped_attempts where team_id = $1 order by started_at desc', [teamId]);
   const decisions = await query<{ id: string; attempt_id: string; decision_key: string; choice_key: string; rating: string; xp: number; created_at: Date; void_reason: string | null; voided_at: Date | null }>(
     db,
     `select d.id, d.attempt_id, d.decision_key, d.choice_key, d.rating, d.xp, d.created_at, v.reason as void_reason, v.created_at as voided_at
@@ -353,6 +355,7 @@ export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<Api
       (a): HistoryAttempt => ({
         id: a.id,
         week: Number(a.week),
+        decisionCount: a.decision_count == null ? LEGACY_DECISIONS : Number(a.decision_count),
         kind: a.kind,
         status: a.status,
         startedAt: a.started_at.toISOString(),
@@ -362,13 +365,13 @@ export async function getHistory(_req: ApiRequest, teamRaw: string): Promise<Api
         retakeReason: a.retake_reason,
         retakenAt: a.retaken_at?.toISOString() ?? null,
         earnings:
-          a.kind === 'original' && a.status === 'completed' && a.approved_at && lessonFor(Number(a.week))
-            ? lessonEarnings(CONTENT.progression, lessonFor(Number(a.week))!, events.filter((e) => e.attempt_id === a.id), voidedRows)
+          a.kind === 'original' && a.status === 'completed' && a.approved_at && lessonForRun(Number(a.week), a.decision_count)
+            ? lessonEarnings(CONTENT.progression, lessonForRun(Number(a.week), a.decision_count)!, events.filter((e) => e.attempt_id === a.id), voidedRows)
             : null,
         removable: removable.has(a.id),
         redoPending:
           a.kind === 'original' && a.status === 'completed' && a.approved_at
-            ? missingKeys(lessonFor(Number(a.week))!, decisions.filter((d) => d.attempt_id === a.id && !d.void_reason).map((d) => ({ decisionKey: d.decision_key })))
+            ? missingKeys(lessonForRun(Number(a.week), a.decision_count)!, decisions.filter((d) => d.attempt_id === a.id && !d.void_reason).map((d) => ({ decisionKey: d.decision_key })))
             : [],
         decisions: decisions
           .filter((d) => d.attempt_id === a.id)

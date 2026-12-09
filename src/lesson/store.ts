@@ -4,7 +4,7 @@
 import { create } from 'zustand';
 import { api, ApiError } from '../api/client';
 import { enqueue, whenIdle } from '../api/queue';
-import { choiceGrowth, findChoice, findDecision, normalizeStep, parseStep, pathSteps, redoNext, remainingOptional, type StepId } from '../../shared/lessons';
+import { choiceGrowth, findChoice, findDecision, lessonWithDecisions, normalizeStep, parseStep, pathSteps, redoNext, remainingOptional, type StepId } from '../../shared/lessons';
 import type { ChoiceKey, Lesson } from '../../shared/schema';
 import { recoveredBy, type Award, type Outcome } from '../../shared/progression';
 import type { AttemptInfo, AwardRecord, DecisionRecord, LessonProgress, TeamLessonState, TeamProgressSummary } from '../../shared/types';
@@ -94,7 +94,10 @@ export const useLesson = create<LessonStore>((set, get) => {
     enqueue('PUT', `/api/attempts/${attempt.id}/progress`, { progress }).catch(fail);
   };
 
-  const apply = (s: TeamLessonState, lesson?: { lesson: Lesson; fingerprint: string }) => {
+  const apply = (s: TeamLessonState, fetched?: { lesson: Lesson; fingerprint: string }) => {
+    // The lesson as this run plays it: a run from before four decisions per lesson keeps its three.
+    const full = fetched ?? (s.attempt ? lessonCache.get(s.attempt.week) : undefined);
+    const lesson = full && s.attempt ? { lesson: lessonWithDecisions(full.lesson, s.attempt.decisionCount), fingerprint: full.fingerprint } : fetched;
     const content = lesson?.lesson ?? get().lesson;
     const progress = s.attempt ? { ...empty(), ...s.attempt.progress } : empty();
     // A step saved under an older lesson layout opens on its nearest screen in this one.

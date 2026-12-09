@@ -13,7 +13,7 @@ import { approvedOutcomes, loadIdentities } from './teams.js';
 import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
 import { approvalEntries, developmentFrom, type Award, type Outcome } from '../shared/progression.js';
-import { choiceGrowth, fillTokens, findChoice, findDecision, lessonFingerprint, lessonSteps, proposeLesson, scenarioText, type Picks } from '../shared/lessons.js';
+import { LEGACY_DECISIONS, choiceGrowth, fillTokens, findChoice, findDecision, lessonFingerprint, lessonSteps, lessonWithDecisions, proposeLesson, scenarioText, type Picks } from '../shared/lessons.js';
 import type { ChoiceKey, Lesson } from '../shared/schema.js';
 import type { AttemptInfo, AttemptStatus, DecisionRecord, LessonProgress, TeamLessonState } from '../shared/types.js';
 import { reconcileRecovery, recoveryTarget } from './progress.js';
@@ -25,6 +25,12 @@ export const UNDO_REASON = 'Undone within 5 seconds';
 
 export function lessonFor(week: number): Lesson | undefined {
   return LESSONS.find((l) => l.week === week);
+}
+
+/** The lesson as one run plays it: a run started before four decisions keeps its three (`decision_count`). */
+export function lessonForRun(week: number, decisionCount: number | null | undefined): Lesson | undefined {
+  const lesson = lessonFor(week);
+  return lesson && lessonWithDecisions(lesson, decisionCount);
 }
 
 function parseWeek(raw: string): number {
@@ -58,6 +64,7 @@ export interface AttemptRow {
   redo_opened_at: Date | null;
   retake_reason: string | null;
   retaken_at: Date | null;
+  decision_count: number | null;
 }
 
 export const emptyProgress = (): LessonProgress => ({ step: 'intro', selected: {}, revealed: [], exploring: null });
@@ -75,6 +82,7 @@ export function toAttempt(r: AttemptRow): AttemptInfo {
     completedAt: r.completed_at?.toISOString() ?? null,
     approvedAt: r.approved_at?.toISOString() ?? null,
     redo: r.status === 'completed' && r.redo_opened_at && r.redo_keys?.length ? r.redo_keys : null,
+    decisionCount: r.decision_count == null ? LEGACY_DECISIONS : Number(r.decision_count),
   };
 }
 
@@ -139,7 +147,7 @@ const LIVE_RECOVERY = `select sum(e.xp) as xp from scoped_progression_events e
 export async function pendingRecoverySteps(db: Db, attempt: AttemptInfo, decisions: DecisionRecord[]): Promise<number> {
   const p = CONTENT.progression;
   if (attempt.kind !== 'original' || !p.recovery.xpPerStep) return 0;
-  const lesson = lessonFor(attempt.week);
+  const lesson = lessonForRun(attempt.week, attempt.decisionCount);
   const order = new Map((lesson?.decisions ?? []).map((d, i) => [d.key, i]));
   const added = [...decisions].sort((a, b) => (order.get(a.decisionKey) ?? 0) - (order.get(b.decisionKey) ?? 0)).map((d): Outcome => (d.rating === 'strongest' ? 'hit' : 'miss'));
   const before = (await approvedOutcomes(db, [attempt.teamId], attempt.id)).get(attempt.teamId) ?? [];
@@ -172,7 +180,7 @@ export async function lockAttempt(db: Db, attemptId: string, opts: { active?: bo
   const attempt = toAttempt(rows[0]);
   await requireSessionTeam(db, attempt.teamId);
   if (opts.active && attempt.status !== 'active') throw new HttpError(409, 'attempt_closed', 'This lesson is no longer in progress.');
-  const lesson = lessonFor(attempt.week);
+  const lesson = lessonForRun(attempt.week, attempt.decisionCount);
   if (!lesson) throw new HttpError(409, 'no_lesson', 'The lesson content for this week is missing.');
   return { attempt, lesson };
 }
@@ -210,7 +218,7 @@ export async function recordPendingGrowth(c: Db, teamId: number): Promise<void> 
     [teamId],
   );
   for (const r of rows) {
-    const lesson = lessonFor(Number(r.week));
+    const lesson = lessonForRun(Number(r.week), r.decision_count);
     if (lesson) await recordGrowth(c, toAttempt(r), lesson);
   }
 }
@@ -277,9 +285,9 @@ export async function startAttempt(req: ApiRequest, idRaw: string): Promise<ApiR
     }
     await query(
       c,
-      `insert into attempts (id, team_id, week, kind, content_version, progress, session_id)
-       values ($1, $2, $3, $4, $5, $6, $7)`,
-      [id, teamId, week, replay ? 'replay' : 'original', CONTENT_VERSION, JSON.stringify(emptyProgress()), session.id],
+      `insert into attempts (id, team_id, week, kind, content_version, progress, session_id, decision_count)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [id, teamId, week, replay ? 'replay' : 'original', CONTENT_VERSION, JSON.stringify(emptyProgress()), session.id, lesson.decisions.length],
     );
     return { status: 200, body: await teamLessonState(c, teamId, id) };
   });

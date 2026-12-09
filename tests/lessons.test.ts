@@ -19,7 +19,7 @@ describe('Week 2 content', () => {
 
   it('moves the strongest move to a different letter in each decision, never the same pattern as Week 1', () => {
     const letters = (l: Lesson) => l.decisions.map((d) => strongestChoice(d).key).join('');
-    expect(letters(week2)).toBe('CAD');
+    expect(letters(week2)).toBe('CADB');
     expect(letters(week2)).not.toBe(letters(week1));
   });
 
@@ -29,10 +29,10 @@ describe('Week 2 content', () => {
     for (const k of ['B', 'D'] as const) expect(scenarioText(d2, { d1: k })).toContain('short all morning');
   });
 
-  it('ranges from 20 to 110 XP like every lesson (only strongest moves earn)', () => {
+  it('ranges from 20 to 140 XP like every lesson (only strongest moves earn)', () => {
     const pick = (r: string) => Object.fromEntries(week2.decisions.map((d) => [d.key, d.choices.find((c) => c.rating === r)!.key]));
     expect(proposeLesson(CONTENT.progression, week2, pick('backfires')).xp).toBe(20);
-    expect(proposeLesson(CONTENT.progression, week2, pick('strongest')).xp).toBe(110);
+    expect(proposeLesson(CONTENT.progression, week2, pick('strongest')).xp).toBe(140);
   });
 });
 
@@ -45,10 +45,10 @@ describe('Week 1 content', () => {
     for (const w of CONTENT.curriculum.weeks) expect(w.status).toBe(LESSONS.find((l) => l.week === w.week)?.status === 'published' ? 'published' : 'coming_soon');
   });
 
-  it('has three decisions with one strongest move each, in a different position every time', () => {
-    expect(week1.decisions).toHaveLength(3);
+  it('has four decisions with one strongest move each, in a different position every time', () => {
+    expect(week1.decisions).toHaveLength(4);
     const positions = week1.decisions.map((d) => d.choices.indexOf(strongestChoice(d)));
-    expect(new Set(positions).size).toBe(3);
+    expect(new Set(positions).size).toBe(4);
   });
 
   it('scores the worked example (strongest, almost there, strongest) as 80 XP: only strongest moves earn', () => {
@@ -63,11 +63,11 @@ describe('Week 1 content', () => {
     expect(p.traits).toEqual({ prioritization: 5, communication: 5, composure: 2, judgment: 1 });
   });
 
-  it('ranges from 20 to 110 XP', () => {
+  it('ranges from 20 to 140 XP', () => {
     const pick = (r: string) => Object.fromEntries(week1.decisions.map((d) => [d.key, d.choices.find((c) => c.rating === r)!.key]));
     expect(proposeLesson(CONTENT.progression, week1, pick('backfires')).xp).toBe(20);
     expect(proposeLesson(CONTENT.progression, week1, pick('almost')).xp).toBe(20);
-    expect(proposeLesson(CONTENT.progression, week1, pick('strongest')).xp).toBe(110);
+    expect(proposeLesson(CONTENT.progression, week1, pick('strongest')).xp).toBe(140);
   });
 
   it('adds the Decision 2 variant only after the matching Decision 1 choices', () => {
@@ -87,7 +87,7 @@ describe('Week 1 content', () => {
     expect(steps.slice(0, 6)).toEqual(['intro', 'hook', 'teach:1', 'teach:2', 'teach:3', 'model']);
     expect(steps).toContain('d2:feedback');
     expect(steps.slice(-2)).toEqual(['takeaway', 'summary']);
-    expect(steps).toHaveLength(6 + 9 + 2);
+    expect(steps).toHaveLength(6 + 12 + 2);
     expect(lessonSteps(week1, ['model', 'teach:3'])).not.toContain('model');
     // A redo moves only through the questions to answer again, then the summary.
     expect(pathSteps(week1, ['d1', 'd2'])).toEqual(['d1:present', 'd1:feedback', 'd2:present', 'd2:feedback', 'summary']);
@@ -115,7 +115,12 @@ describe('lesson timing', () => {
       expect(planTotal(plan), `week ${l.week}`).toBeLessThanOrEqual(25);
       expect(planCore(plan), `week ${l.week}`).toBeLessThanOrEqual(22);
       expect(l.minutes).toBe(planTotal(plan));
-      expect(plan.filter((p) => p.section === 'Practice').map((p) => p.minutes)).toEqual([4, 4, 4]);
+      expect(plan.filter((p) => p.section === 'Practice').map((p) => p.minutes)).toEqual([3.5, 3.5, 3.5, 3.5]);
+      // Hook 2, Teach 4 (two core slides, one optional), Model 2 (optional), Practice 14, Wrap 3
+      const by = (s: string) => plan.filter((p) => p.section === s).reduce((n, p) => n + p.minutes, 0);
+      expect([by('Hook'), by('Teach'), by('Model'), by('Practice'), by('Wrap')]).toEqual([2, 4, 2, 14, 3]);
+      expect(plan.filter((p) => p.section === 'Teach').map((p) => p.optional).filter(Boolean)).toHaveLength(1);
+      expect(plan.find((p) => p.section === 'Model')!.optional).toBe(true);
     }
   });
 
@@ -126,12 +131,15 @@ describe('lesson timing', () => {
   it('runs behind only when finished sections overran, or the current one runs past its plan', () => {
     const plan = timingPlan(week1);
     const min = 60_000;
-    // Hook took 3 min (plan 2), Teach 1 is 1 min in (plan 2): one minute behind.
+    // Hook took 3 min (plan 2), Teach 1 is 1 min in (plan 1.5): one minute behind.
     expect(paceOf(plan, { Hook: 3 * min, 'Teach 1': min }, 'Teach 1')).toEqual({ elapsed: 4 * min, behind: min });
     // Teach 1 now at 3 min: that overrun counts too.
-    expect(paceOf(plan, { Hook: 3 * min, 'Teach 1': 3 * min }, 'Teach 1').behind).toBe(2 * min);
+    expect(paceOf(plan, { Hook: 3 * min, 'Teach 1': 3 * min }, 'Teach 1').behind).toBe(2.5 * min);
     // A quick Hook makes up for it.
-    expect(paceOf(plan, { Hook: min, 'Teach 1': 2.5 * min }, 'Teach 1').behind).toBe(-min + 0.5 * min);
+    expect(paceOf(plan, { Hook: min, 'Teach 1': 2.5 * min }, 'Teach 1').behind).toBe(0);
+    // Each decision has 3.5 minutes: 4 minutes into Decision 2 after an on-plan lesson is half a minute behind.
+    const onPlan = Object.fromEntries(plan.slice(0, plan.findIndex((p) => p.segment === 'Decision 2')).map((p) => [p.segment, p.minutes * min]));
+    expect(paceOf(plan, { ...onPlan, 'Decision 2': 4 * min }, 'Decision 2').behind).toBe(0.5 * min);
   });
 
   it('skipping saves exactly the optional slides still ahead', () => {
@@ -160,8 +168,9 @@ describe('lesson timing', () => {
     expect(timingNotes(week1, { ...all, Hook: 5 * min }).split('\n')[1]).toMatch(/\(1:00 over\)$/);
     expect(lines).toHaveLength(2 + plan.length);
     expect(lines.find((l) => l.startsWith('Hook'))).toMatch(/2 min\s+3:05 \(\+1:05\)$/);
-    expect(lines.find((l) => l.startsWith('Teach 1'))).toMatch(/2 min\s+2:00$/);
-    expect(lines.find((l) => l.startsWith('Decision 1'))).toMatch(/4 min\s+3:00 \(−1:00\)$/);
+    expect(lines.find((l) => l.startsWith('Teach 1'))).toMatch(/1\.5 min\s+2:00 \(\+0:30\)$/);
+    expect(lines.find((l) => l.startsWith('Decision 1'))).toMatch(/3\.5 min\s+3:00 \(−0:30\)$/);
+    expect(lines.find((l) => l.startsWith('Decision 4'))).toMatch(/3\.5 min\s+not reached$/);
     expect(lines.find((l) => l.startsWith('Wrap'))).toMatch(/not reached$/);
     for (const p of optional) expect(lines.find((l) => l.startsWith(p.segment))).toMatch(/\(optional\)\s+skipped$/);
     expect(notes).not.toMatch(/Team|Avery|Harbor/);
@@ -244,7 +253,7 @@ describe('lesson check', () => {
   it('checks the timing plan: every section, 22-25 minutes, core content in 22', () => {
     const l = clone();
     l.timing = l.timing.filter((t) => t.segment !== 'Model');
-    expect(checkLesson(l, CONTENT, 1).errors.join('\n')).toContain('Timing plan: list Hook, Teach 1, Teach 2, Teach 3, Model, Decision 1, Decision 2, Decision 3, Wrap in that order');
+    expect(checkLesson(l, CONTENT, 1).errors.join('\n')).toContain('Timing plan: list Hook, Teach 1, Teach 2, Teach 3, Model, Decision 1, Decision 2, Decision 3, Decision 4, Wrap in that order');
     const c = clone();
     c.teach.forEach((t) => (t.core = true));
     c.model.core = true;

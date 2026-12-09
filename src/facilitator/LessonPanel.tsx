@@ -8,7 +8,7 @@ import { useIsFacilitator, useStore } from '../store';
 import { lessonStatus, runAction } from '../lesson/controls';
 import { UNDO_MS, useLesson } from '../lesson/store';
 import { RATING_COLOR, ratingLabel } from '../lesson/LessonScreen';
-import { choiceGrowth, findChoice, findDecision, parseStep, pathSteps, strongestChoice, teachIndex } from '../../shared/lessons';
+import { choiceGrowth, fillTokens, findChoice, findDecision, parseStep, pathSteps, strongestChoice, teachIndex, type TokenTeam } from '../../shared/lessons';
 import { TimingCard } from './TimingCard';
 import { CONTENT } from '../lib/content';
 import type { Choice, Decision, Lesson } from '../../shared/schema';
@@ -38,6 +38,7 @@ export function LessonPanel() {
     return () => clearTimeout(t);
   }, [l.lastLock]);
   const { lesson, attempt, progress, fingerprint } = l;
+  const team = useStore((s) => (s.state?.session ? s.state.teams.find((t) => t.id === s.state!.session!.teamId) : undefined));
   if (!lesson || !attempt) {
     return (
       <section className="rounded-2xl border border-white/10 bg-night-2 p-5" data-testid="lesson-panel">
@@ -140,7 +141,7 @@ export function LessonPanel() {
       <div className="mt-5 border-t border-white/10 pt-4">
         <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-amber">Script and private notes</h3>
         <div className="mt-2 space-y-3 text-sm text-ink-soft" data-testid="private-notes">
-          <Notes lesson={lesson} step={progress.step} />
+          <Notes lesson={team ? withTokens(lesson, team) : lesson} step={progress.step} />
         </div>
       </div>
 
@@ -182,6 +183,13 @@ export function LessonPanel() {
       )}
     </section>
   );
+}
+
+/** The lesson with [Name], [Team] and the pronoun tokens filled in for the session's team (as on the stage). */
+function withTokens(lesson: Lesson, team: TokenTeam): Lesson {
+  const walk = (v: unknown): unknown =>
+    typeof v === 'string' ? fillTokens(v, team) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
+  return walk(lesson) as Lesson;
 }
 
 function Notes({ lesson, step }: { lesson: Lesson; step: string }) {

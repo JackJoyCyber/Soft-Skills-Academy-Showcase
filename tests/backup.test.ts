@@ -1,7 +1,7 @@
 // Day 5: export of all data, and a restore that is checked table by table before it commits.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
-import { TEST_DB, call, resetDb, setupAndSignIn, sql, uuid } from './helpers.js';
+import { TEST_DB, call, resetDb, setupAndSignIn, sql, uuid, asLegacyRun } from './helpers.js';
 import { closePool } from '../server/db.js';
 import { canonical, compareExports, exportAll, exportFileName, importAll, verifyExport, type ExportFile } from '../server/backup-core.js';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -24,6 +24,7 @@ async function play(teamId: number, week: number, picks: string[], replay = fals
   const r = await call('POST', `/api/teams/${teamId}/attempts`, { id: uuid(), week, replay }, cookie);
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   const id = state(r).attempt!.id;
+  if (picks.length === 3) await asLegacyRun(id); // a run from before four decisions per lesson
   for (const [i, k] of picks.entries()) expect((await call('POST', `/api/attempts/${id}/decisions`, { id: uuid(), decisionKey: `d${i + 1}`, choiceKey: k }, cookie)).status).toBe(200);
   expect((await call('POST', `/api/attempts/${id}/complete`, {}, cookie)).status).toBe(200);
   return id;
@@ -72,7 +73,7 @@ describe('export and restore', () => {
     expect(r.status).toBe(200);
     const file = r.body as ExportFile;
     expect(file).toMatchObject({ format: 'ssa-export', version: 1, contentVersion: expect.any(String) });
-    expect(file.migrations).toEqual(['001_init.sql', '002_approval.sql', '003_data_transfers.sql', '004_more_teams.sql', '005_reset.sql', '006_recovery.sql', '007_recovery_corrections.sql', '008_presenter.sql', '009_corrections.sql', '010_redo_retake.sql']);
+    expect(file.migrations).toEqual(['001_init.sql', '002_approval.sql', '003_data_transfers.sql', '004_more_teams.sql', '005_reset.sql', '006_recovery.sql', '007_recovery_corrections.sql', '008_presenter.sql', '009_corrections.sql', '010_redo_retake.sql', '011_decision_count.sql']);
     expect(Object.keys(file.tables)).toEqual(['teams', 'training_sessions', 'lesson_unlocks', 'attempts', 'decisions', 'decision_voids', 'progression_events', 'notes']);
     expect(file.checksums.teams.rows).toBe(5);
     expect(file.checksums.attempts.rows).toBe(4);

@@ -2,7 +2,7 @@
 // token filling, scenario variants, growth per choice, the end-of-lesson proposal and the
 // lesson check (errors block the build, warnings are printed).
 import type { Choice, ChoiceKey, ContentBundle, Decision, Lesson, Progression, Rating, Trait } from './schema.js';
-import { CHOICE_KEYS, REACTIONS, TRAITS } from './constants.js';
+import { CHOICE_KEYS, LEGACY_DECISIONS, REACTIONS, TRAITS } from './constants.js';
 import { addTraits, traitPointsFor, type TraitMap } from './progression.js';
 
 // ---------------------------------------------------------------------------
@@ -10,6 +10,19 @@ import { addTraits, traitPointsFor, type TraitMap } from './progression.js';
 // ---------------------------------------------------------------------------
 export type DecisionPhase = 'present' | 'feedback' | 'debrief';
 export type StepId = 'intro' | 'hook' | `teach:${number}` | 'model' | `${string}:${DecisionPhase}` | 'takeaway' | 'summary';
+
+export { LEGACY_DECISIONS };
+
+/**
+ * The lesson as one run plays it: its first `count` decisions (null: LEGACY_DECISIONS) and the timing lines
+ * that go with them. A lesson's decisions only ever grow at the end, so an older run's decisions are unchanged.
+ */
+export function lessonWithDecisions(lesson: Lesson, count: number | null | undefined): Lesson {
+  const n = count ?? LEGACY_DECISIONS;
+  if (n >= lesson.decisions.length) return lesson;
+  const dropped = new Set(lesson.decisions.slice(n).map((_, i) => `Decision ${n + i + 1}`));
+  return { ...lesson, decisions: lesson.decisions.slice(0, n), timing: lesson.timing.filter((t) => !dropped.has(t.segment)) };
+}
 
 /**
  * Every screen of a lesson, in order: title, Hook, Teach slides, Model, the decisions (Practice),
@@ -173,7 +186,7 @@ export function timingNotes(lesson: Lesson, spent: Record<string, number>, skipp
   const lines = [`Week ${lesson.week} · ${lesson.title} · timing`, `Total: ${mmss(used)} used of ${planTotal(plan)} min planned${note}`];
   const width = Math.max(...plan.map((p) => p.segment.length));
   for (const p of plan) {
-    const head = `${p.segment.padEnd(width)}  ${String(p.minutes).padStart(2)} min${p.optional ? ' (optional)' : ''}`;
+    const head = `${p.segment.padEnd(width)}  ${String(p.minutes).padStart(3)} min${p.optional ? ' (optional)' : ''}`;
     const t = spent[p.segment];
     if (isSkipped(p)) lines.push(`${head}  skipped`);
     else if (!t) lines.push(`${head}  not reached`);
@@ -347,6 +360,10 @@ export const STAGE_LIMITS = {
 } as const;
 /** A lesson runs 22-25 minutes; its core content (no optional slides) fits 22. */
 export const LESSON_MINUTES = { min: 22, max: 25, core: 22 } as const;
+/** Every lesson has four decisions (2026-12-09; lessons completed earlier keep their three: LEGACY_DECISIONS). */
+export const DECISIONS_PER_LESSON = 4;
+/** Practice plans about this many minutes per decision (4 × 3.5 = 14). */
+export const PRACTICE_MINUTES_EACH = 3.5;
 /** Choices in one decision may differ by at most this many words. */
 export const MAX_CHOICE_SPREAD = 4;
 
@@ -386,13 +403,13 @@ export function checkLesson(lesson: Lesson, content: ContentBundle, fileWeek?: n
     if (core > LESSON_MINUTES.core) errors.push(`Timing plan: core content alone runs ${core} minutes; mark slides optional until it fits ${LESSON_MINUTES.core}.`);
     if (lesson.minutes !== total) errors.push(`The header says ${lesson.minutes} minutes but the timing plan adds up to ${total}.`);
     const practice = plan.filter((p) => p.section === 'Practice').reduce((n, p) => n + p.minutes, 0);
-    if (practice < 3 * lesson.decisions.length) warnings.push(`Timing plan: Practice has ${practice} minutes for ${lesson.decisions.length} decisions (about 4 each).`);
+    if (practice < PRACTICE_MINUTES_EACH * lesson.decisions.length) warnings.push(`Timing plan: Practice has ${practice} minutes for ${lesson.decisions.length} decisions (about ${PRACTICE_MINUTES_EACH} each).`);
   }
   if (!lesson.teach.some((t) => t.core)) errors.push('At least one Teach slide must be core.');
   if (new Set(lesson.focusTraits).size !== lesson.focusTraits.length) errors.push('Focus traits repeat.');
 
   // Decisions
-  if (lesson.decisions.length !== 3) warnings.push(`The lesson has ${lesson.decisions.length} decisions (3 is the standard).`);
+  if (lesson.decisions.length !== DECISIONS_PER_LESSON) errors.push(`The lesson has ${lesson.decisions.length} decisions; every lesson has ${DECISIONS_PER_LESSON}.`);
   lesson.decisions.forEach((d, i) => {
     if (d.key !== `d${i + 1}`) errors.push(`Decision ${i + 1} must have key "d${i + 1}" (found "${d.key}").`);
   });
@@ -502,6 +519,11 @@ export function checkLesson(lesson: Lesson, content: ContentBundle, fileWeek?: n
   }
   if (strongestPositions.length > 1 && new Set(strongestPositions).size === 1) {
     warnings.push(`The strongest move is choice ${CHOICE_KEYS[strongestPositions[0]]} in every decision; vary its position.`);
+  }
+  // With four decisions the strongest letter moves around: no letter is the strongest move more than twice.
+  for (const pos of new Set(strongestPositions)) {
+    const n = strongestPositions.filter((x) => x === pos).length;
+    if (n > 2) errors.push(`The strongest move is choice ${CHOICE_KEYS[pos]} in ${n} decisions; vary its letter (at most twice).`);
   }
   // Wrap and practice card
   fit('the takeaway', lesson.takeaway.headline, STAGE_LIMITS.takeawayHeadline, 'Wrap');

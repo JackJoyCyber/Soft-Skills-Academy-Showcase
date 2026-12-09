@@ -45,9 +45,10 @@ describe('progression rules', () => {
 
   it('computes levels and stages', () => {
     expect(levelForXp(p, 0).level).toBe(1);
-    expect(levelForXp(p, 99).level).toBe(1);
-    expect(levelForXp(p, 100).level).toBe(2);
-    expect(levelForXp(p, 1000)).toMatchObject({ level: 7, nextAt: null });
+    expect(levelForXp(p, 129).level).toBe(1);
+    expect(levelForXp(p, 130).level).toBe(2);
+    expect(levelForXp(p, 1099)).toMatchObject({ level: 6, nextAt: 1100 });
+    expect(levelForXp(p, 1100)).toMatchObject({ level: 7, nextAt: null });
     expect(stageForCompleted(p, 1).stage).toBe(1);
     expect(stageForCompleted(p, 2).name).toBe('Developing');
     expect(stageForCompleted(p, 5).name).toBe('Capable');
@@ -112,6 +113,22 @@ describe('growth and setbacks', () => {
     // a decision voided after approval leaves the pace intact
     expect(lookFor(p, seq('o'.repeat(23)), 8).stageName).toBe('Leader');
   });
+
+  it('with four decisions per lesson the streaks still behave: lesson by lesson (32 decisions over eight weeks)', () => {
+    // a perfect lesson is four in a row: it wins back every step missed before it
+    expect(dev('xxxx' + 'oooo')).toMatchObject({ steps: 8, behind: 0, recovered: 4 });
+    // a miss on Decision 4 is won back by the next lesson's first two strongest moves
+    expect(dev('ooox' + 'oo')).toMatchObject({ steps: 6, behind: 0, recovered: 1 });
+    // a lesson with two misses split up ("xoxo") wins nothing back: the streak never reaches two
+    expect(dev('oooo' + 'xoxo')).toMatchObject({ steps: 6, behind: 2, recovered: 0 });
+    // a miss in each lesson, always on Decision 1: the three after it win it back every time, never past par
+    const missFirst = 'xooo'.repeat(8);
+    expect(dev(missFirst)).toMatchObject({ steps: 32, behind: 0, recovered: 8 });
+    expect(lookFor(p, seq(missFirst), 8).stageName).toBe('Leader');
+    // a miss on the last decision of the course is still behind at the end
+    expect(lookFor(p, seq('o'.repeat(31) + 'x'), 8)).toMatchObject({ earnedStage: 4, stageName: 'Capable', mess: 3 });
+    expect(lookFor(p, seq('o'.repeat(32)), 8).stageName).toBe('Leader');
+  });
 });
 
 describe('facilitator approval rules', () => {
@@ -173,27 +190,34 @@ describe('facilitator approval rules', () => {
 });
 
 describe('the whole eight-week programme (acceptance 47)', () => {
-  // Weeks 3–8 are not written yet, so their lessons are simulated with their curriculum ability and
-  // three strongest moves; the rules are the same for every week.
+  // Every lesson is simulated with its curriculum ability and four strongest moves (since 2026-12-09;
+  // scripts/simulate.ts prints the same run week by week, before and after).
   const lessonFor = (week: number) => ({ focusTraits: ['judgment', 'communication'] as const, ability: CONTENT.curriculum.weeks[week - 1].ability });
   const strongest = (i: number) => ({ id: `w-d${i}`, xp: 30, traits: traitPointsFor(p, 'strongest', ['judgment', 'communication', 'composure']) });
 
-  it('reaches every ability, the top level and the Leader stage, with traits capped at 50', () => {
+  it('reaches every ability, the top level in week 8 and the Leader stage, with traits capped at 50', () => {
     const events: LedgerEvent[] = [];
     const stages: string[] = [];
+    const levels: number[] = [];
+    const plain: number[] = []; // the same run without the discussion bonus
     for (let week = 1; week <= 8; week++) {
-      const entries = approvalEntries(p, lessonFor(week), 'original', [1, 2, 3].map((i) => ({ ...strongest(i), id: `w${week}-d${i}` })), { xp: 15, traits: { judgment: 2 }, reason: 'Strong discussion' }, null);
+      const entries = approvalEntries(p, lessonFor(week), 'original', [1, 2, 3, 4].map((i) => ({ ...strongest(i), id: `w${week}-d${i}` })), { xp: 15, traits: { judgment: 2 }, reason: 'Strong discussion' }, null);
       entries.forEach((e, i) => events.push({ id: `w${week}-${i}`, kind: e.kind, xp: e.xp, traits: e.traits, ability: e.ability, refEventId: null }));
-      stages.push(lookFor(p, Array.from({ length: week * 3 }, (): Outcome => 'hit'), week).stageName);
+      stages.push(lookFor(p, Array.from({ length: week * 4 }, (): Outcome => 'hit'), week).stageName);
+      levels.push(levelForXp(p, totalsFromLedger(p, events).xp).level);
+      plain.push(levelForXp(p, week * 140).level);
     }
     const totals = totalsFromLedger(p, events);
     expect(totals.abilities).toEqual(CONTENT.curriculum.weeks.map((w) => w.ability));
     expect(totals.abilities).toHaveLength(8);
-    expect(totals.xp).toBe(8 * (90 + 20 + 15)); // 1000
+    expect(totals.xp).toBe(8 * (120 + 20 + 15)); // 1240
     expect(levelForXp(p, totals.xp)).toMatchObject({ level: 7, nextAt: null });
+    // Levels come in the same weeks as with three decisions (100/220/360/520/700/900 then): the top level in week 8.
+    expect(levels).toEqual([2, 3, 4, 4, 5, 6, 6, 7]);
+    expect(plain).toEqual([2, 3, 3, 4, 5, 5, 6, 7]);
     expect(stages).toEqual(['New Hire', 'Developing', 'Developing', 'Developing', 'Capable', 'Capable', 'Capable', 'Leader']);
-    expect(totals.traits.judgment).toBe(50); // 10 + 8 × (9 + 1 + 2) = 106, capped
-    expect(totals.traits.communication).toBe(10 + 8 * (3 + 1));
+    expect(totals.traits.judgment).toBe(50); // 10 + 8 × (12 + 1 + 2) = 130, capped
+    expect(totals.traits.communication).toBe(50); // 10 + 8 × (4 + 1) = 50
     expect(totals.traits.empathy).toBe(10);
   });
 

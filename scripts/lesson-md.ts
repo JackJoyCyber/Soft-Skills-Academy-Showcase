@@ -231,8 +231,8 @@ export function markdownToLesson(md: string, patterns?: Patterns): ConvertResult
   const timingSec = one('timing plan', 'Timing plan (guide)');
   noSubs(timingSec, 'Timing plan (guide)');
   const timing = listItems(timingSec?.body ?? [], false).map((item) => {
-    const m = /^(.*?)\s*:\s*(\d+)\s*(?:min(?:utes)?)?$/i.exec(item);
-    if (!m) err(timingSec!.line, `A timing line looks like "- Decision 1: 5", not "- ${item}".`);
+    const m = /^(.*?)\s*:\s*(\d+(?:\.5)?)\s*(?:min(?:utes)?)?$/i.exec(item);
+    if (!m) err(timingSec!.line, `A timing line looks like "- Decision 1: 3.5" (whole or half minutes), not "- ${item}".`);
     return { segment: m?.[1] ?? item, minutes: Number(m?.[2] ?? 0) };
   });
   /** "- Label: value" lines (continuation lines join the last one); `many` labels may repeat. */

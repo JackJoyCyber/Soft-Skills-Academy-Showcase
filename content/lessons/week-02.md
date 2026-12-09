@@ -15,13 +15,14 @@ traits_focus: [empathy, communication, composure]
 
 # Timing plan (guide)
 - Hook: 2
-- Teach 1: 2
-- Teach 2: 2
+- Teach 1: 1.5
+- Teach 2: 1.5
 - Teach 3: 1
-- Model: 3
-- Decision 1: 4
-- Decision 2: 4
-- Decision 3: 4
+- Model: 2
+- Decision 1: 3.5
+- Decision 2: 3.5
+- Decision 3: 3.5
+- Decision 4: 3.5
 - Wrap: 3
 
 # Hook
@@ -54,7 +55,7 @@ When did a stranger on the phone last put you at ease? What did they do?
 - Example: A first-time client mentions their dog will attend the party. The planner asks its name, smiles, then moves to the guest list.
 - Check: "How long should small talk last?" (About a minute, then the task.)
 
-# Teach 3 (optional): Back their choice, then plan it
+# Teach 3 (core): Back their choice, then plan it
 - Suggest once, then support
 - Say what happens next
 
@@ -63,7 +64,7 @@ When did a stranger on the phone last put you at ease? What did they do?
 - Example: A client keeps their own DJ instead of ours. The planner sends the DJ the venue's power and timing details that day.
 - Check: "Once the client has chosen, what do you add?" (The next step and who owns it.)
 
-# Model (core): Calming a worried client
+# Model (optional): Calming a worried client
 Format: call
 
 ## Lines
@@ -316,6 +317,82 @@ When is it hard to go along with a client's choice?
 ## Debrief guidance (guide)
 Wanting to steer the client is natural. What counts is the next sentence: the practical next step, and your offer of help.
 
+# Decision 4: Calling the wedding client back
+
+## Cast
+dana (conversation)
+
+## Scenario
+Thursday, 10:50 a.m. The tent supplier has confirmed: side walls and extra weights go up on Saturday at 8:00, before the ceremony. [Name] promised this morning's worried wedding client a call by 11:00. Dana is listening in.
+
+## Discussion prompt
+What should [Name] do now that the tent is arranged?
+
+## Facilitator prompts (guide)
+- What does the client need to hear to stop worrying?
+- How would [Name] know whether anything else is on their mind?
+- Should anything be written down after the call?
+
+## Choice A
+- Text: Send a quick email before 11:00: "Good news, the tent is sorted for Saturday. Everything is in hand, so please don't worry. Speak soon!"
+- Rating: almost there
+- Reaction: thinking
+- Reaction line: Kind. But sorted how?
+- Consequence: The client reads it between appointments, then phones at 2:00 to ask what "sorted" means and whether the guests will stay dry. [Name] explains it all again.
+- Gets right: On time and reassuring.
+- Overlooks: Breaks the promise of a call, skips the details that calm the worry, and never asks if anything else is troubling them.
+- Why another works better: Option B calls as promised, explains the plan and checks for other worries.
+- Improve at work: Keep the promise in the form you made it, and say what's been done.
+- Rationale (guide): Warm in tone, but thin on detail and on the promise itself.
+- Workplace example (guide): A "don't worry, it's sorted" message that makes the client phone to find out what that means.
+- Traits: empathy +2, communication +2
+
+## Choice B
+- Text: Call at 11:00 as promised: "Your tent gets walls and weights at 8:00 on Saturday." Ask if anything else worries them, then email a short summary.
+- Rating: strongest
+- Reaction: pleased
+- Reaction line: Promise kept, worry eased.
+- Consequence: The client sighs with relief and mentions the elderly guests; [Name] adds two heaters to the order. Their reply to the summary says: "Thank you for actually calling."
+- Gets right: Keeps the promised time, explains the fix in plain words, makes room for other worries and confirms it in writing.
+- Taking it further at work: Add the name of who will be on site on Saturday, so they know who to look for.
+- Rationale (guide): Closing the loop builds trust: the promise kept, the fix explained, the client asked, and a written record for everyone.
+- Workplace example (guide): A planner's on-time call turns a nervous client into one who recommends the studio.
+- Traits: empathy +3, communication +1, composure +1
+
+## Choice C
+- Text: Skip the call; the plan is in place. Mention the walls and weights to the client on Saturday morning when they arrive at the venue.
+- Rating: partly effective
+- Reaction: neutral
+- Reaction line: Fixed, yes. But they didn't know.
+- Consequence: The client spends two days refreshing the forecast and phones the studio twice. On Saturday they're relieved, but tell Dana it was a stressful week.
+- Gets right: Gets the problem solved before the day.
+- Overlooks: A fix the client doesn't know about doesn't ease the worry, and the 11:00 promise is broken.
+- Why another works better: Option B tells them the plan the moment it's confirmed.
+- Improve at work: Tell the client the moment a worry is dealt with, not on the day.
+- Rationale (guide): Solves the problem, forgets the person.
+- Workplace example (guide): A client worries all week about a problem that was fixed on Monday.
+- Traits: composure +1
+
+## Choice D
+- Text: Text the client a thumbs-up and "All good!" at 11:30, after finishing the other calls in the queue, then close their request in the system.
+- Rating: backfires
+- Reaction: concerned
+- Reaction line: All good? Says who?
+- Consequence: The client, waiting since 11:00, reads the text as a brush-off and calls Priya to ask whether anyone is really dealing with the tent.
+- Gets right: Eventually lets them know something happened.
+- Overlooks: Late, vague and closed without checking: a worried client hears they weren't worth a call.
+- Why another works better: Option B keeps the time, explains the fix and checks in with them.
+- Improve at work: Never close a request before the client agrees it's done.
+- Rationale (guide): Late and vague; tie it back to how the client felt in Decision 1.
+- Workplace example (guide): A ticket closed with "done" that the client reopens the same afternoon.
+- Traits: empathy +1
+
+## Debrief prompt
+When did someone close the loop with you well, and how did it feel?
+
+## Debrief guidance (guide)
+Draw out that the call matters as much as the fix: the promised time, the plain explanation and the question "Anything else?" are what turn a worried client into a confident one.
+
 # Wrap
 
 ## Takeaway
@@ -325,7 +402,7 @@ Start with how the client feels, keep the friendliness natural, and back the cli
 - After "it's your call", explain what happens next.
 
 ## Commitment
-Which moment was hardest today: the worried caller, the nervous first-time client or the client's call? Why?
+Which moment was hardest today: the worried caller, the nervous client, the client's call or the call back? Why?
 
 ## Script (guide)
 - Say: Read the takeaway aloud and link each point to one moment from today.

@@ -19,7 +19,7 @@ frazzled for a while when it doesn't.
 - **An office to explore.** An isometric SVG office with one destination per week, where the team's
   coworkers work; each earned ability stands as a team-coloured pennant with its own prop (an hourglass,
   a chess knight, balance scales, a trophy…).
-- **Lessons as decisions.** Each lesson is an opening scene and three workplace decisions with four
+- **Lessons as decisions.** Each lesson is an opening scene, short teaching slides and four workplace decisions (the last one closes the loop) with four
   choices. The team discusses, the facilitator holds to lock in a choice (with a five-second undo),
   then the stage shows what happened, what the choice gets right and what it overlooks. Choosing the
   strongest move reveals it at once; otherwise the facilitator reveals it when the discussion is ready.

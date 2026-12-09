@@ -260,8 +260,13 @@ export function GuidePage({ week, cardOnly = false }: { week: number; cardOnly?:
         </table>
         </div>
         <p className="guide-small">
-          Lesson total = the three locked decisions + {CONTENT.progression.completionXp} XP for completing, and +{CONTENT.progression.focusTraitBonus} to each focus trait. Facilitator bonus up to {CONTENT.progression.bonus.maxXp} XP and {CONTENT.progression.bonus.maxTraitPoints} trait points, with a reason.
+          Lesson total = the {lesson.decisions.length === 4 ? 'four' : lesson.decisions.length} locked decisions + {CONTENT.progression.completionXp} XP for completing, and +{CONTENT.progression.focusTraitBonus} to each focus trait. Facilitator bonus up to {CONTENT.progression.bonus.maxXp} XP and {CONTENT.progression.bonus.maxTraitPoints} trait points, with a reason.
         </p>
+        {lesson.decisions.length > 3 && (
+          <p className="guide-small" data-testid="guide-older-runs">
+            Runs of this lesson completed before 9 December 2026 played Decisions 1–3 only; they keep their scores, and a voided answer in one is answered again with those three.
+          </p>
+        )}
       </section>
 
       <footer className="guide-footer" data-testid="guide-footer">

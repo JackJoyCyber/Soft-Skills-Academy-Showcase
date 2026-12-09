@@ -310,7 +310,7 @@ await closeAdmin(page);
 const finished = await page.evaluate(async () => {
   const headers = { 'Content-Type': 'application/json' };
   const attemptId = (await (await fetch('/api/teams/1/lesson')).json()).attempt.id as string;
-  for (const [k, c] of [['d2', 'D'], ['d3', 'C']])
+  for (const [k, c] of [['d2', 'D'], ['d3', 'C'], ['d4', 'A']])
     await fetch(`/api/attempts/${attemptId}/decisions`, { method: 'POST', headers, body: JSON.stringify({ id: crypto.randomUUID(), decisionKey: k, choiceKey: c }) });
   const done = await fetch(`/api/attempts/${attemptId}/complete`, { method: 'POST', headers, body: '{}' });
   return done.ok && !!(await done.json()).attempt?.approvedAt;
@@ -480,13 +480,13 @@ await wait(800);
 const redone = (await state()).teams.find((t) => t.id === 1)!.progress!;
 check(
   'the new answers count and nothing is left to redo',
-  JSON.stringify(redone.outcomes) === (newD1 === 'B' ? '["hit","hit","hit"]' : '["miss","hit","hit"]') && redone.redoWeeks.length === 0,
+  JSON.stringify(redone.outcomes) === (newD1 === 'B' ? '["hit","hit","hit","hit"]' : '["miss","hit","hit","hit"]') && redone.redoWeeks.length === 0,
   `${voidedD1} → ${newD1}: ${JSON.stringify(redone.outcomes)}`,
 );
 check('once every question has its answer again, the panel offers to finish', (await page.getByTestId('panel-finish-redo').count()) === 1);
 await page.getByTestId('panel-finish-redo').click();
 await wait(500);
-check('finishing goes straight to the summary (Decision 3 is not walked again)', (await page.getByTestId('lesson').getAttribute('data-step')) === 'summary');
+check('finishing goes straight to the summary (Decisions 3 and 4 are not walked again)', (await page.getByTestId('lesson').getAttribute('data-step')) === 'summary');
 await page.getByTestId('panel-exit-lesson').click();
 await page.getByTestId('office').waitFor();
 await wait(600);

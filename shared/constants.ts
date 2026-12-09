@@ -10,3 +10,5 @@ export const MAX_ACTIVE_TEAMS = 10;
 export const REMOVED_KEEP_DAYS = 14;
 /** Archived teams keep their id, so ids run up to this. */
 export const MAX_TEAM_ID = 99;
+/** Runs started before four decisions per lesson (attempts.decision_count null) play the first three. */
+export const LEGACY_DECISIONS = 3;

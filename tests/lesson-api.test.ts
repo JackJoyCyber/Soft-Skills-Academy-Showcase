@@ -71,9 +71,11 @@ describe('lesson attempts', () => {
 
     await lock(id, 'd2', 'A');
     await lock(id, 'd3', 'C');
+    expect((await call('POST', `/api/attempts/${id}/complete`, {}, cookie)).body).toMatchObject({ error: 'decisions_missing' }); // four decisions now
+    await lock(id, 'd4', 'B');
     const done = await call('POST', `/api/attempts/${id}/complete`, {}, cookie);
     expect(done.status).toBe(200);
-    expect(done.body).toMatchObject({ attempt: { status: 'completed', approvedAt: expect.any(String) }, proposal: { xp: 80 } }); // B, A, C: only the two strongest moves earn
+    expect(done.body).toMatchObject({ attempt: { status: 'completed', decisionCount: 4, approvedAt: expect.any(String) }, proposal: { xp: 80 } }); // B, A, C, B: only the two strongest moves earn
     expect((await call('POST', `/api/attempts/${id}/complete`, {}, cookie)).status).toBe(200); // idempotent
 
     // Completing records the growth at once (no approval step since 2026-12-08), only once.

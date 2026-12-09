@@ -3,7 +3,7 @@
 // completed lesson can be set aside to be played again and scored afresh, its first run kept as history.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { LESSONS } from '../shared/generated/lessons.js';
-import { call, resetDb, setupAndSignIn, sql, uuid } from './helpers.js';
+import { call, resetDb, setupAndSignIn, sql, uuid, asLegacyRun } from './helpers.js';
 import { closePool } from '../server/db.js';
 import type { CohortResults, TeamCard, TeamHistory, TeamLessonState } from '../shared/types.js';
 import { resultsToHtml } from '../shared/results.js';
@@ -28,6 +28,7 @@ async function play(week: number, picks: string[], teamId = 1) {
   const r = await begin(teamId, week);
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   const id = state(r).attempt!.id;
+  if (picks.length === 3) await asLegacyRun(id); // a run from before four decisions per lesson
   for (const [i, k] of picks.entries()) expect((await lock(id, `d${i + 1}`, k)).status).toBe(200);
   expect((await complete(id)).status).toBe(200);
   return id;
@@ -134,6 +135,7 @@ describe('redo a voided decision', () => {
     expect((await call('POST', '/api/teams/1/attempts', { id: uuid(), week: 1, replay: true }, cookie)).body).toMatchObject({ error: 'attempt_active' });
     expect(state(await lock(w2id, 'd2', 'A')).attempt!.id).toBe(w2id);
     await lock(w2id, 'd3', 'D');
+    await lock(w2id, 'd4', 'B'); // Week 2 is a new run: four decisions, while Week 1's redo was a three-decision lesson
     const done = state(await complete(w2id));
     expect(done.attempt).toMatchObject({ id: w2id, status: 'completed' });
     expect(done.running).toBeNull();
@@ -160,7 +162,7 @@ describe('an unfinished practice run never holds anything back', () => {
     expect(await closed(p0)).toMatchObject({ status: 'abandoned', abandonReason: 'Practice closed unfinished' });
     // A lesson that counts still has to be finished (or abandoned) first.
     expect((await call('POST', '/api/teams/1/attempts', { id: uuid(), week: 1, replay: true }, cookie)).body).toMatchObject({ error: 'attempt_active' });
-    for (const [k, c] of [['d1', 'C'], ['d2', 'A'], ['d3', 'D']]) await lock(state(w2).attempt!.id, k, c);
+    for (const [k, c] of [['d1', 'C'], ['d2', 'A'], ['d3', 'D'], ['d4', 'B']]) await lock(state(w2).attempt!.id, k, c);
     await complete(state(w2).attempt!.id);
 
     // A practice run of Week 1 left open, then a Week 1 answer voided: answering again closes the practice.

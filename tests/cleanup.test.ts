@@ -1,7 +1,7 @@
 // Deleting runs that no longer count (practice, abandoned, retaken first runs): between sessions, after a
 // full download, and only when deleting changes nothing that counts. Team totals stay exactly the same.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { call, resetDb, setupAndSignIn, sql, uuid } from './helpers.js';
+import { call, resetDb, setupAndSignIn, sql, uuid, asLegacyRun } from './helpers.js';
 import { closePool } from '../server/db.js';
 import type { CohortResults, TeamCard, TeamHistory, TeamLessonState } from '../shared/types.js';
 
@@ -21,6 +21,7 @@ const download = () => call('GET', '/api/export', undefined, cookie);
 
 async function play(week: number, picks: string[], replay = false) {
   const id = state(await begin(week, replay)).attempt!.id;
+  if (picks.length === 3) await asLegacyRun(id); // a run from before four decisions per lesson
   for (const [i, k] of picks.entries()) expect((await lock(id, `d${i + 1}`, k)).status).toBe(200);
   expect((await complete(id)).status).toBe(200);
   return id;

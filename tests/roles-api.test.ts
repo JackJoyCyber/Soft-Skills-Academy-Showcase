@@ -84,9 +84,9 @@ describe('presenter sign-in', () => {
     expect((await call('POST', '/api/session/start', { id: uuid(), teamId: 1 }, pres)).status).toBe(200);
     const begin = await call('POST', '/api/teams/1/attempts', { id: uuid(), week: 1, replay: false }, pres);
     const attemptId = (begin.body as TeamLessonState).attempt!.id;
-    for (const [k, c] of [['d1', 'B'], ['d2', 'D'], ['d3', 'C']]) expect((await call('POST', `/api/attempts/${attemptId}/decisions`, { id: uuid(), decisionKey: k, choiceKey: c }, pres)).status).toBe(200);
+    for (const [k, c] of [['d1', 'B'], ['d2', 'D'], ['d3', 'C'], ['d4', 'A']]) expect((await call('POST', `/api/attempts/${attemptId}/decisions`, { id: uuid(), decisionKey: k, choiceKey: c }, pres)).status).toBe(200);
     expect((await call('POST', `/api/attempts/${attemptId}/complete`, {}, pres)).status).toBe(200);
-    expect(((await call('GET', '/api/teams/1', undefined, pres)).body as { team: TeamCard }).team.progress).toMatchObject({ xp: 110, lessonsApproved: 1 });
+    expect(((await call('GET', '/api/teams/1', undefined, pres)).body as { team: TeamCard }).team.progress).toMatchObject({ xp: 140, lessonsApproved: 1 });
     const bonus = { id: uuid(), xp: 5, traits: {}, reason: 'Great debate' };
     expect((await call('POST', `/api/attempts/${attemptId}/bonus`, bonus, pres)).body).toMatchObject({ error: 'facilitator_only' });
     expect((await call('POST', `/api/attempts/${attemptId}/approve`, { bonus }, pres)).status).toBe(200); // an older page's queued approval: nothing to add
@@ -154,7 +154,7 @@ describe('corrections to past lessons, in a session opened for corrections', () 
   async function playWeek1(finish = true) {
     await call('POST', '/api/session/start', { id: uuid(), teamId: 1 }, fac);
     const attemptId = ((await call('POST', '/api/teams/1/attempts', { id: uuid(), week: 1, replay: false }, fac)).body as TeamLessonState).attempt!.id;
-    for (const [k, c] of [['d1', 'B'], ['d2', 'D'], ['d3', 'C']]) await call('POST', `/api/attempts/${attemptId}/decisions`, { id: uuid(), decisionKey: k, choiceKey: c }, fac);
+    for (const [k, c] of [['d1', 'B'], ['d2', 'D'], ['d3', 'C'], ['d4', 'A']]) await call('POST', `/api/attempts/${attemptId}/decisions`, { id: uuid(), decisionKey: k, choiceKey: c }, fac);
     if (finish) expect((await call('POST', `/api/attempts/${attemptId}/complete`, {}, fac)).status).toBe(200);
     await call('POST', '/api/session/end', {}, fac);
     return attemptId;
@@ -183,35 +183,36 @@ describe('corrections to past lessons, in a session opened for corrections', () 
   });
 
   it('shows what a lesson earned, by source, and keeps a correction between 0 and what the lesson can earn', async () => {
-    const attemptId = await playWeek1(); // B D C: every strongest move
+    const attemptId = await playWeek1(); // B D C A: every strongest move
     await call('POST', '/api/session/start', { id: uuid(), teamId: 1, purpose: 'corrections' }, fac);
     const e = (await history()).attempts[0].earnings!;
-    expect(e.xp).toEqual({ decisions: 90, completion: 20, recovery: 0, bonus: 0, corrections: 0, total: 110 });
-    expect(e.max.xp).toBe(125); // 3 × 30 + 20 + 15 bonus room
-    expect(e.maxParts).toEqual({ decisions: 3, perDecision: 30, completion: 20, recovery: 0, bonusRoom: 15 });
+    expect(e.xp).toEqual({ decisions: 120, completion: 20, recovery: 0, bonus: 0, corrections: 0, total: 140 });
+    expect(e.max.xp).toBe(155); // 4 × 30 + 20 + 15 bonus room
+    expect(e.maxParts).toEqual({ decisions: 4, perDecision: 30, completion: 20, recovery: 0, bonusRoom: 15 });
     // Week 1's focus traits score at completion; each strongest move scores its own traits.
     const prioritization = e.scoring.find((s) => s.trait === 'prioritization')!;
     expect(prioritization.from).toContain('completion +1');
     expect(prioritization.from.some((f) => f.startsWith('Decision'))).toBe(true);
     const sum = (map: Partial<Record<string, number>>) => Object.values(map).reduce((x: number, y) => x + (y ?? 0), 0);
-    expect(sum(e.traits)).toBe(3 * 5 + 3); // [3,1,1] per decision, +1 per focus trait
+    expect(sum(e.traits)).toBe(4 * 5 + 3); // [3,1,1] per decision, +1 per focus trait
     expect(e.max.traits.prioritization).toBe((e.traits.prioritization ?? 0) + 2); // + bonus room
     // Above the maximum or below 0: refused, with the reason.
     const fix = (xp: number, traits: Record<string, number> = {}) => call('POST', '/api/teams/1/corrections', { id: uuid(), xp, traits, reason: 'Checking the limits', attemptId }, fac);
     const over = await fix(16);
     expect(over.body).toMatchObject({ error: 'correction_limit' });
-    expect((over.body as { message: string }).message).toContain('between 0 and 125 XP');
+    expect((over.body as { message: string }).message).toContain('between 0 and 155 XP');
     expect((await fix(15)).status).toBe(200);
     expect((await fix(1)).body).toMatchObject({ error: 'correction_limit' });
     expect((await fix(-30)).status).toBe(200);
     expect((await fix(-30)).status).toBe(200);
     expect((await fix(-30)).status).toBe(200);
-    expect((await fix(-30)).status).toBe(200); // 125 − 120 = 5
+    expect((await fix(-30)).status).toBe(200);
+    expect((await fix(-30)).status).toBe(200); // 155 − 150 = 5
     expect((await fix(-6)).body).toMatchObject({ error: 'correction_limit' }); // would be −1
     expect((await fix(0, { empathy: 3 })).body).toMatchObject({ error: 'correction_limit' }); // Week 1 scores no empathy: bonus room only
     expect((await fix(0, { empathy: 2 })).status).toBe(200);
     const after = (await history()).attempts[0].earnings!;
-    expect(after.xp).toMatchObject({ corrections: -105, total: 5 });
+    expect(after.xp).toMatchObject({ corrections: -135, total: 5 });
   });
 
   it('links a correction to a completed lesson of the same team; shows it under that lesson', async () => {

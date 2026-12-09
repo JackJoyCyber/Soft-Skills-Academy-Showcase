@@ -66,3 +66,11 @@ export async function setupAndSignIn(): Promise<string> {
 export function uuid() {
   return crypto.randomUUID();
 }
+
+/**
+ * Marks a run as one started before lessons had four decisions (decision_count null: it plays the first
+ * three). Tests that play three picks use it, so the older runs a live database holds stay covered.
+ */
+export async function asLegacyRun(attemptId: string) {
+  await sql('update attempts set decision_count = null where id = $1', [attemptId]);
+}

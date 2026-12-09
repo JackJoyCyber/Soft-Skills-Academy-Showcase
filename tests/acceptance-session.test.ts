@@ -3,7 +3,7 @@
 // one database role, so S6 is shown with the scoped views and triggers (not role permissions), and
 // there is no security log (S8 checks that Team B's record came through unchanged instead).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { call, resetDb, setupAndSignIn, sql, uuid } from './helpers.js';
+import { call, resetDb, setupAndSignIn, sql, uuid, asLegacyRun } from './helpers.js';
 import { closePool } from '../server/db.js';
 import type { ApiResult } from '../server/http.js';
 import type { AppState, TeamCard, TeamHistory, TeamLessonState } from '../shared/types.js';
@@ -25,6 +25,7 @@ let bDecision: string;
 
 async function play(teamId: number, week: number, picks: string[]) {
   const id = state(await call('POST', `/api/teams/${teamId}/attempts`, { id: uuid(), week }, cookie)).attempt!.id;
+  if (picks.length === 3) await asLegacyRun(id); // a run from before four decisions per lesson
   for (const [i, k] of picks.entries()) await call('POST', `/api/attempts/${id}/decisions`, { id: uuid(), decisionKey: `d${i + 1}`, choiceKey: k }, cookie);
   await call('POST', `/api/attempts/${id}/complete`, {}, cookie);
   return id;

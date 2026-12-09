@@ -17,6 +17,7 @@ import { getState } from './handlers.js';
 import { HAS_HISTORY, loadProgress, toIdentity } from './teams.js';
 import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
+import { LEGACY_DECISIONS } from '../shared/constants.js';
 import { MAX_TEAM_ID } from '../shared/constants.js';
 import { isCorrection } from '../shared/progression.js';
 import type { AttemptStatus, CohortResults, ResultsLesson, ResultsTeam } from '../shared/types.js';
@@ -80,7 +81,8 @@ export async function buildResults(db: Db): Promise<CohortResults> {
     approved_at: Date | null;
     abandon_reason: string | null;
     retake_reason: string | null;
-  }>(db, 'select id, team_id, week, kind, status, started_at, completed_at, approved_at, abandon_reason, retake_reason from scoped_attempts order by started_at');
+    decision_count: number | null;
+  }>(db, 'select id, team_id, week, kind, status, started_at, completed_at, approved_at, abandon_reason, retake_reason, decision_count from scoped_attempts order by started_at');
   const decisions = await query<{ id: string; attempt_id: string; decision_key: string; choice_key: string; rating: string; xp: number; void_reason: string | null }>(
     db,
     `select d.id, d.attempt_id, d.decision_key, d.choice_key, d.rating, d.xp, v.reason as void_reason
@@ -115,6 +117,7 @@ export async function buildResults(db: Db): Promise<CohortResults> {
           abandonReason: a.abandon_reason,
           retakeReason: a.retake_reason,
           xp: mine.filter((e) => e.kind !== 'void' && !voidedEvents.has(e.id)).reduce((n, e) => n + e.xp, 0),
+          decisionCount: a.decision_count == null ? LEGACY_DECISIONS : Number(a.decision_count),
           decisions: decisions
             .filter((d) => d.attempt_id === a.id)
             .map((d) => {

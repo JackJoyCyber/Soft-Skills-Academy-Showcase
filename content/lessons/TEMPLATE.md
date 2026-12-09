@@ -15,13 +15,14 @@ traits_focus: [judgment, initiative]
 
 # Timing plan (guide)
 - Hook: 2
-- Teach 1: 2
-- Teach 2: 2
+- Teach 1: 1.5
+- Teach 2: 1.5
 - Teach 3: 1
-- Model: 3
-- Decision 1: 4
-- Decision 2: 4
-- Decision 3: 4
+- Model: 2
+- Decision 1: 3.5
+- Decision 2: 3.5
+- Decision 3: 3.5
+- Decision 4: 3.5
 - Wrap: 3
 
 # Hook
@@ -161,6 +162,12 @@ Optional: added to the scenario when the team chose A or C in Decision 1.
 (… the same sections as Decision 1 …)
 
 # Decision 3: Short title
+
+(… the same sections as Decision 1 …)
+
+# Decision 4: Short title
+
+Close the loop: the follow-up email, the handoff note or confirming the fix with the client.
 
 (… the same sections as Decision 1 …)
 

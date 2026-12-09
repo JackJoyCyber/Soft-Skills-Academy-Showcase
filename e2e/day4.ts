@@ -143,7 +143,7 @@ if (await page.getByTestId('running-session').count()) await endSession();
 const week2 = ((await api('GET', '/api/lessons/2')).body as { lesson: Lesson }).lesson;
 check('Week 2 is served and published', week2.title === 'The Rainy Saturday' && week2.status === 'published');
 const before = await teamCard(1);
-check('Week 1 counted as soon as day3 completed it: nothing waits for approval', before.progress!.xp === 110 && before.progress!.awaitingApproval.length === 0 && before.progress!.abilities.join() === 'Timekeeper', JSON.stringify(before.progress));
+check('Week 1 counted as soon as day3 completed it: nothing waits for approval', before.progress!.xp === 140 && before.progress!.awaitingApproval.length === 0 && before.progress!.abilities.join() === 'Timekeeper', JSON.stringify(before.progress));
 
 // ---------- No approval step: the next week is open at once ----------
 await startSession('Team Harbor');
@@ -172,14 +172,14 @@ await fillReason(VOID_REASON);
 await wait(800);
 const afterVoid = await teamCard(1);
 const h1 = await history(1);
-// The void breaks the streak that won the earlier miss back, so its recovery entry is voided too.
+// Decision 4's strongest move still follows Decision 2's, so the miss stays won back: no recovery is lost.
 const w1Events = h1.attempts[0].events;
 const lostRecovery = w1Events
   .filter((e) => e.kind === 'void' && e.reason?.startsWith('Recovery recalculated after a void'))
   .reduce((n, e) => n + (w1Events.find((x) => x.id === e.refEventId && x.kind === 'recovery')?.xp ?? 0), 0);
 check(
-  'voiding a decision of a completed lesson removes what it earned, and the step it no longer wins back',
-  lostRecovery === 30 && afterVoid.progress!.xp === afterW1.progress!.xp - d3.xp - lostRecovery,
+  'voiding a decision of a completed lesson removes what it earned (the streak after the miss still holds)',
+  lostRecovery === 0 && afterVoid.progress!.xp === afterW1.progress!.xp - d3.xp - lostRecovery,
   `${afterW1.progress!.xp} → ${afterVoid.progress!.xp} (recovery −${lostRecovery})`,
 );
 check('history keeps the decision, struck through, with the void entry and reason', !!h1.attempts[0].decisions.find((d) => d.id === d3.id)?.voided && h1.attempts[0].events.some((e) => e.kind === 'void' && e.reason === VOID_REASON));
@@ -206,6 +206,8 @@ await playDecision(3); // C, strongest
 check('Decision 2 shows the variant for a good first reply', (await step()) === 'd2:present' && (await page.getByTestId('variant').innerText()).includes('thumbs-up'));
 await playDecision(1); // A, strongest
 await playDecision(4); // D, strongest
+check('Decision 4 closes the loop with the nervous new client', (await step()) === 'd4:present');
+await playDecision(2); // B, strongest
 check('the lesson reaches the Wrap', (await step()) === 'takeaway');
 const beforeW2 = await teamCard(1);
 await holdKey('Enter'); // complete
@@ -214,8 +216,8 @@ await wait(1500);
 check('the stage says the growth was added, with no approval step', (await page.getByTestId('approval-chip').innerText()).includes('Added to progress'));
 const afterW2 = await teamCard(1);
 check(
-  'completing adds 110 XP for three strongest moves, plus 30 for the step the streak wins back',
-  afterW2.progress!.xp === beforeW2.progress!.xp + 110 + 30,
+  'completing adds 140 XP for four strongest moves (the team is already back on pace: no recovery to add)',
+  afterW2.progress!.xp === beforeW2.progress!.xp + 140,
   `${beforeW2.progress!.xp} → ${afterW2.progress!.xp}`,
 );
 check('two completed lessons reach the Developing stage with both abilities', afterW2.progress!.stage === 2 && afterW2.progress!.stageName === 'Developing' && afterW2.progress!.abilities.join() === 'Timekeeper,Connector');
@@ -293,6 +295,7 @@ await toDecisions();
 await playDecision(3);
 await playDecision(1);
 await playDecision(4);
+await playDecision(2);
 await press('n');
 await holdKey('Enter');
 await page.getByTestId('lesson-summary').waitFor();

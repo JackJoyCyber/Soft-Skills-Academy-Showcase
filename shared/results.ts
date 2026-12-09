@@ -120,6 +120,7 @@ function lessonRows(t: ResultsTeam): string {
             : l.approvedAt
               ? `Completed ${day(l.completedAt ?? l.approvedAt)}`
               : `Completed ${day(l.completedAt)}, growth added at the team's next session`;
+      const older = l.decisionCount !== undefined && l.decisionCount < 4 ? ` · ${l.decisionCount} decisions (played before lessons had four)` : '';
       const choices = l.decisions
         .map((d) => {
           const label = `${esc(d.title)}: <b>${esc(d.choice)}</b> <span class="r-${esc(d.rating)}">${RATING_LABEL[d.rating] ?? esc(d.rating)}</span>${
@@ -129,7 +130,7 @@ function lessonRows(t: ResultsTeam): string {
         })
         .join('');
       const awards = l.awards.map((a) => `<div class="small">${a.kind === 'bonus' ? 'Bonus' : 'Adjustment'} ${signed(a.xp)} XP: ${esc(a.reason)}</div>`).join('');
-      return `<tr><td class="n">${l.week}</td><td><b>${esc(l.title)}</b>${l.kind === 'replay' ? ' <span class="muted">(practice replay)</span>' : ''}<div class="small muted">${status}</div></td><td>${choices || '<span class="muted">No decisions</span>'}${awards}</td><td class="n">${l.status === 'abandoned' || l.status === 'retaken' ? '—' : l.status === 'completed' && !l.approvedAt ? '<span class="muted">pending</span>' : l.status === 'active' ? '—' : l.xp}</td></tr>`;
+      return `<tr><td class="n">${l.week}</td><td><b>${esc(l.title)}</b>${l.kind === 'replay' ? ' <span class="muted">(practice replay)</span>' : ''}<div class="small muted">${status}${older}</div></td><td>${choices || '<span class="muted">No decisions</span>'}${awards}</td><td class="n">${l.status === 'abandoned' || l.status === 'retaken' ? '—' : l.status === 'completed' && !l.approvedAt ? '<span class="muted">pending</span>' : l.status === 'active' ? '—' : l.xp}</td></tr>`;
     })
     .join('');
   return rows
@@ -169,7 +170,7 @@ function byLesson(r: CohortResults): string {
   const blocks = played
     .map((w) => {
       const done = r.teams.flatMap((t) => originals(t).filter((l) => l.week === w.week && l.status === 'completed'));
-      const keys = [...new Set(done.flatMap((l) => l.decisions.map((d) => d.key)))];
+      const keys = [...new Set(done.flatMap((l) => l.decisions.map((d) => d.key)))].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
       const rows = keys
         .map((k) => {
           const ds = done.map((l) => l.decisions.find((d) => d.key === k && !d.voidReason)).filter((d): d is NonNullable<typeof d> => !!d);

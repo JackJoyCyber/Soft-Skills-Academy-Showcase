@@ -15,13 +15,14 @@ traits_focus: [prioritization, composure, communication]
 
 # Timing plan (guide)
 - Hook: 2
-- Teach 1: 2
-- Teach 2: 2
+- Teach 1: 1.5
+- Teach 2: 1.5
 - Teach 3: 1
-- Model: 3
-- Decision 1: 4
-- Decision 2: 4
-- Decision 3: 4
+- Model: 2
+- Decision 1: 3.5
+- Decision 2: 3.5
+- Decision 3: 3.5
+- Decision 4: 3.5
 - Wrap: 3
 
 # Hook
@@ -54,7 +55,7 @@ When your inbox is full on a Monday, what do you pick up first, and why?
 - Example: A client wants new seating cards "by Friday". One question shows only the top table's cards go to print on Thursday; the rest can follow next week.
 - Check: "What one question turns a rush date into a real one?" (What happens if it isn't done by then?)
 
-# Teach 3 (core): Warn early, bring choices
+# Teach 3 (optional): Warn early, bring choices
 - The facts, plainly
 - Two choices and your suggestion
 - Agree when you'll check in
@@ -313,6 +314,82 @@ Why does it feel so uncomfortable to warn a client about a delay?
 ## Debrief guidance (guide)
 Admit the discomfort, then flip it: warning early is what makes you dependable. People accept a changed plan; it's the surprise they remember.
 
+# Decision 4: Handing over before Monday
+
+## Cast
+marcus (conversation)
+
+## Scenario
+Friday, 4:30 p.m. [Name] is at a venue visit all of Monday. Two promises are still open: the birthday client expects the photo booth confirmed by Monday at 10:00, and the conference client was promised a message Monday evening about the last signs. Marcus will look after [Name]'s clients.
+
+## Discussion prompt
+What should [Name] do before leaving for the weekend?
+
+## Facilitator prompts (guide)
+- Could Marcus keep both promises without phoning [Name]?
+- Do the clients know who to expect on Monday?
+- Where would anyone on the team look for an open promise?
+
+## Choice A
+- Text: Add a note to each event file: the promise, its deadline, what's done and what's next. Brief Marcus, and tell both clients he'll be in touch.
+- Rating: strongest
+- Reaction: pleased
+- Reaction line: Every promise has a home.
+- Consequence: On Monday Marcus confirms the booth at 9:40 and sends the sign update at 6:00. The birthday client writes back: "Good to know who's looking after us." [Name] returns to files that say exactly where things stand.
+- Gets right: Writes each promise where the whole team can find it, with its deadline and next step, and lets the clients know who will follow up.
+- Taking it further at work: Put the deadline at the top of each note, so the person covering sees it first.
+- Rationale (guide): A handover keeps the promise alive when its owner is away; the event file, not a private message, is where it belongs, and the client hears who is next.
+- Workplace example (guide): A planner on leave leaves tidy file notes, and the colleague covering keeps every promise without a single phone call.
+- Traits: prioritization +3, communication +1, composure +1
+
+## Choice B
+- Text: Message Marcus on the team chat with everything: both promises, the deadlines and what's left, so he's ready to pick them up on Monday.
+- Rating: almost there
+- Reaction: thinking
+- Reaction line: Marcus knows. Who else does?
+- Consequence: Marcus keeps both promises, but on Monday morning the birthday client rings the main line, and the colleague who answers finds nothing about a booth in the event file.
+- Gets right: Hands over early, with the detail Marcus needs.
+- Overlooks: Only Marcus can see it. Anyone else who picks up the phone finds blank event files, and neither client knows Marcus is stepping in.
+- Why another works better: Option A writes that detail into the event files, where everyone looks, and lets both clients know.
+- Improve at work: Write the handover where the work lives, in the event file.
+- Rationale (guide): The right detail in the wrong place, and the clients are left out of it.
+- Workplace example (guide): A handover by private message that the colleague on the phones never saw.
+- Traits: communication +2, prioritization +2
+
+## Choice C
+- Text: Confirm the booth today, before it's certain, and send the conference client a sign update now, then pick everything else up again on Tuesday.
+- Rating: partly effective
+- Reaction: neutral
+- Reaction line: Done early. Not quite done right.
+- Consequence: The booth supplier can't confirm until Monday, so Friday's "confirmed" has to be taken back. The conference client gets no message on Monday evening, as agreed.
+- Gets right: Keeps both clients in mind and tries not to load a busy colleague.
+- Overlooks: Moves both promises without asking: a guess isn't a confirmation, and a Friday update isn't the Monday one agreed.
+- Why another works better: With Option A, Marcus delivers each promise at the agreed hour.
+- Improve at work: Away on the day? Pass the promise to a colleague; never quietly reschedule it.
+- Rationale (guide): Ownership that bends the promise to fit one person's diary; links back to Decision 3's agreed check-ins.
+- Workplace example (guide): An early "all confirmed" that has to be withdrawn on Monday morning.
+- Traits: prioritization +1, composure +1
+
+## Choice D
+- Text: Leave both files as they are. It's only one day away, the clients can wait until Tuesday, and Marcus will notice anything urgent.
+- Rating: backfires
+- Reaction: concerned
+- Reaction line: Nobody's watching these now.
+- Consequence: Monday's booth deadline passes without a word, and the conference client hears nothing. "Your colleague said we'd hear tonight," the client tells Marcus, who has no idea what was promised.
+- Gets right: Knows a single day away is short.
+- Overlooks: A promise from one planner is a promise from the studio. Nobody can keep what nobody can see.
+- Why another works better: Option A gives Marcus everything needed to deliver on Monday.
+- Improve at work: On your last afternoon before leave, scan your event files for dates that fall while you're out.
+- Rationale (guide): Assumes someone will notice. Discuss it gently: everyone has left a loose end before a day off.
+- Workplace example (guide): A client chases an update that was promised, and the colleague who answers knows nothing about it.
+- Traits: composure +1
+
+## Debrief prompt
+Which promises are you holding right now, and could a colleague find them tomorrow?
+
+## Debrief guidance (guide)
+Draw out that clients trust the studio, not one planner: an open promise should be visible to whoever is in the office. Invite each person to name one place they keep their own open promises.
+
 # Wrap
 
 ## Takeaway
@@ -322,7 +399,7 @@ Sort by deadline and impact, find out what a rush deadline depends on, and warn 
 - Delayed? Bring the facts, the choices and your suggestion.
 
 ## Commitment
-Which of the three moments felt most familiar? What one habit will you try this week?
+Which of the four moments felt most familiar? What one habit will you try this week?
 
 ## Script (guide)
 - Say: Read the takeaway aloud: sort first, ask what a rush depends on, warn early with choices.

@@ -4,7 +4,7 @@ import { CONTENT } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
 import { levelForXp, lookFor, totalsFromLedger, type LedgerEvent, type Outcome } from '../shared/progression.js';
 import type { TeamIdentity, TeamProgressSummary } from '../shared/types.js';
-import { REMOVED_KEEP_DAYS } from '../shared/constants.js';
+import { LEGACY_DECISIONS, REMOVED_KEEP_DAYS } from '../shared/constants.js';
 
 interface TeamRow {
   id: number;
@@ -138,12 +138,12 @@ export async function loadProgress(db: Db, teamIds: number[]): Promise<Map<numbe
     [teamIds],
   );
   // Completed lessons with a question voided and not answered again yet (a redo is waiting).
-  const answered = await query<{ team_id: number; week: number; live: string }>(
+  const answered = await query<{ team_id: number; week: number; live: string; planned: number }>(
     db,
-    `select a.team_id, a.week, count(d.id) filter (where d.id is not null and not exists (select 1 from scoped_decision_voids v where v.decision_id = d.id)) as live
+    `select a.team_id, a.week, coalesce(a.decision_count, ${LEGACY_DECISIONS}) as planned, count(d.id) filter (where d.id is not null and not exists (select 1 from scoped_decision_voids v where v.decision_id = d.id)) as live
        from scoped_attempts a left join scoped_decisions d on d.attempt_id = a.id
       where a.team_id = any($1::smallint[]) and a.kind = 'original' and a.status = 'completed' and a.approved_at is not null
-      group by a.team_id, a.week`,
+      group by a.team_id, a.week, a.decision_count`,
     [teamIds],
   );
   const unlocks = await query<{ team_id: number; week: number }>(
@@ -179,7 +179,7 @@ export async function loadProgress(db: Db, teamIds: number[]): Promise<Map<numbe
     const redo: Record<number, number> = {};
     for (const r of answered) {
       if (Number(r.team_id) !== id) continue;
-      const waiting = (LESSONS.find((l) => l.week === Number(r.week))?.decisions.length ?? 0) - Number(r.live);
+      const waiting = Number(r.planned) - Number(r.live);
       if (waiting > 0) redo[Number(r.week)] = waiting;
     }
     out.set(id, {
