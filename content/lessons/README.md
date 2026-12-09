@@ -10,9 +10,13 @@ examples; `TEMPLATE.md` is a blank one.
 1. Open `content/lessons/` → **Add file → Create new file** → name it `week-03.md` (the week's
    number). Paste `TEMPLATE.md`, fill it in, keep `status: draft`.
 2. **Commit changes → Create a new branch** → **Propose changes** → **Create pull request**.
-3. The **Lesson check** on the pull request lists every problem, for example
+3. Vercel builds a preview of the pull request and runs the lesson check as part of the build. If
+   the lesson has a problem, the preview deployment fails and its build log (Vercel → the deployment
+   → **Building**) lists every problem, for example
    `line 88: Decision 2, Choice C: "Why another works better" is missing.` Edit the file on the
-   same branch (pencil icon) until the check is green.
+   same branch (pencil icon) until the preview builds. (The same report is available on demand
+   under Actions → **Lesson check** → **Run workflow**, picking the branch: one minute of GitHub
+   Actions per run, so only when needed.)
 4. Vercel posts a **preview link** on the pull request. Drafts are playable there (the preview has
    its own copy of the database), so rehearse the lesson and open its guide at `#/guide/3`.
 5. When it's ready, change `status: draft` to `status: published` and merge. Production then shows

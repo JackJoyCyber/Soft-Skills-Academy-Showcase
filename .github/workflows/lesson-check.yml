@@ -1,11 +1,10 @@
-# Runs the lesson check on every pull request that changes content, and lists any problem in the
-# check's summary. No secrets, no database; about a minute of GitHub Actions per run.
+# The lesson check, on demand only (Actions → Lesson check → Run workflow), to keep GitHub Actions minutes
+# down: Vercel's build already runs the same check on every preview and production deploy, and it runs in
+# every working session. Lists any problem in the run's summary. No secrets, no database; one billed minute per run.
 name: Lesson check
 
 on:
-  pull_request:
-    paths:
-      - 'content/**'
+  workflow_dispatch:
 
 permissions:
   contents: read
