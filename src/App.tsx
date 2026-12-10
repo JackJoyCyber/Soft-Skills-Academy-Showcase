@@ -6,11 +6,25 @@ import { Shell } from './Shell';
 import { AudienceView } from './audience/AudienceView';
 import { AUDIENCE_HASH } from './audience/link';
 import { useStore } from './store';
+import { LearnApp, LEARN_HASH } from './learn/LearnApp';
 
 export function App() {
   // The audience window draws the stage from the facilitator window; it never calls the server.
-  if (window.location.hash === AUDIENCE_HASH) return <AudienceView />;
+  const hash = useHash();
+  if (hash === AUDIENCE_HASH) return <AudienceView />;
+  // Learner seats (Academy Stage 4) have their own pages; they never load the facilitator's.
+  if (hash.startsWith(LEARN_HASH)) return <LearnApp />;
   return <FacilitatorApp />;
+}
+
+function useHash() {
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const on = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return hash;
 }
 
 function FacilitatorApp() {
@@ -21,15 +35,24 @@ function FacilitatorApp() {
   const refreshState = useStore((s) => s.refreshState);
   const guideWeek = useGuideRoute();
 
+  // The sign-in is read afresh each time this view opens (a seat may have signed in or out on #/learn).
+  const [checked, setChecked] = useState(false);
   useEffect(() => {
     void (async () => {
       await refreshAuth();
-      if (useStore.getState().auth?.signedIn) await refreshState();
+      setChecked(true);
+      const a = useStore.getState().auth;
+      if (a?.signedIn && a.role !== 'learner') await refreshState();
     })();
   }, [refreshAuth, refreshState]);
 
-  if (!auth) {
+  if (!auth || !checked) {
     return loadError ? <Problem message={loadError} onRetry={() => void refreshAuth()} /> : <Loading />;
+  }
+  // A browser signed in as a learner seat belongs on the learner pages.
+  if (auth.role === 'learner') {
+    window.location.hash = LEARN_HASH;
+    return <Loading />;
   }
   if (!auth.signedIn) return <AuthScreen />;
   if (guideWeek) {

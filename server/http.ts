@@ -127,6 +127,9 @@ export function errorResult(err: unknown): ApiResult {
   if (pgErr?.code === 'P0003') {
     return { status: 409, body: { error: 'team_archived', message: 'That team has been removed. Bring it back first.' } };
   }
+  if (pgErr?.code === 'P0004') {
+    return { status: 403, body: { error: 'not_your_seat', message: 'A seat can change only its own record.' } };
+  }
   if (pgErr?.code === '23505') {
     return { status: 409, body: { error: 'conflict', message: 'That change conflicts with existing data.' } };
   }

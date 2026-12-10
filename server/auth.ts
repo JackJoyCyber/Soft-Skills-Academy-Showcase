@@ -53,25 +53,31 @@ function safeEqualText(a: string, b: string): boolean {
   return ab.length === bb.length && timingSafeEqual(ab, bb);
 }
 
-async function lockedUntil(): Promise<Date | null> {
+/**
+ * Failed sign-ins are counted per scope (migration 015): 'staff' for the facilitator's and presenter's
+ * passphrases and the setup code; 'seat:<tag>' for one seat's code; 'seat' for codes that match no seat.
+ * A learner's wrong codes never lock the facilitator out.
+ */
+export async function lockedUntil(scope = 'staff', max = MAX_FAILURES): Promise<Date | null> {
   const rows = await query<{ n: string; oldest: Date | null }>(
     getPool(),
-    `select count(*)::text as n, min(at) as oldest from login_failures where at > now() - interval '${LOCK_WINDOW_MIN} minutes'`,
+    `select count(*)::text as n, min(at) as oldest from login_failures where scope = $1 and at > now() - interval '${LOCK_WINDOW_MIN} minutes'`,
+    [scope],
   );
   const n = Number(rows[0].n);
-  if (n >= MAX_FAILURES && rows[0].oldest) return new Date(rows[0].oldest.getTime() + LOCK_WINDOW_MIN * 60_000);
+  if (n >= max && rows[0].oldest) return new Date(rows[0].oldest.getTime() + LOCK_WINDOW_MIN * 60_000);
   return null;
 }
 
-async function recordFailure() {
+export async function recordFailure(scope = 'staff') {
   const db = getPool();
-  await query(db, 'insert into login_failures default values');
+  await query(db, 'insert into login_failures (scope) values ($1)', [scope]);
   await query(db, `delete from login_failures where at < now() - interval '1 day'`);
 }
 
-async function startAuthSession(req: ApiRequest, role: Role = 'facilitator'): Promise<string> {
+export async function startAuthSession(req: ApiRequest, role: Role | 'learner' = 'facilitator', seatId: string | null = null): Promise<string> {
   const id = randomUUID();
-  await query(getPool(), `insert into auth_sessions (id, expires_at, role) values ($1, now() + interval '${SESSION_HOURS} hours', $2)`, [id, role]);
+  await query(getPool(), `insert into auth_sessions (id, expires_at, role, seat_id) values ($1, now() + interval '${SESSION_HOURS} hours', $2, $3)`, [id, role, seatId]);
   await query(getPool(), `delete from auth_sessions where expires_at < now() - interval '7 days'`);
   return cookieFor(req, `${id}.${sign(id)}`, SESSION_HOURS * 3600);
 }
@@ -81,15 +87,41 @@ export interface AuthSession {
   role: Role;
 }
 
-/** Returns the signed-in session (id and role), or throws 401. */
-export async function requireAuth(req: ApiRequest): Promise<AuthSession> {
+/** Whoever is signed in: the facilitator, the presenter or a learner seat. Throws 401. */
+export async function sessionOf(req: ApiRequest): Promise<{ id: string; role: Role | 'learner'; seatId: string | null }> {
   const raw = req.cookies[COOKIE];
   if (!raw) throw new HttpError(401, 'signed_out', 'Please sign in.');
   const [id, sig] = raw.split('.');
   if (!id || !sig || !safeEqualText(sig, sign(id))) throw new HttpError(401, 'signed_out', 'Please sign in.');
-  const rows = await query<{ role: Role }>(getPool(), 'select role from auth_sessions where id = $1 and revoked_at is null and expires_at > now()', [id]);
+  const rows = await query<{ role: Role | 'learner'; seat_id: string | null }>(getPool(), 'select role, seat_id from auth_sessions where id = $1 and revoked_at is null and expires_at > now()', [id]);
   if (!rows.length) throw new HttpError(401, 'signed_out', 'Your sign-in has expired. Please sign in again.');
-  return { id, role: rows[0].role };
+  return { id, role: rows[0].role, seatId: rows[0].seat_id };
+}
+
+/** Returns the signed-in facilitator's or presenter's session (id and role), or throws 401. A learner seat gets 403. */
+export async function requireAuth(req: ApiRequest): Promise<AuthSession> {
+  const s = await sessionOf(req);
+  if (s.role === 'learner') throw new HttpError(403, 'staff_only', 'A learner seat can open only its own pages.');
+  return { id: s.id, role: s.role };
+}
+
+/**
+ * A learner seat's own sign-in (Academy Stage 4): returns its seat, or throws. The seat must still exist,
+ * not be removed, and its team must be on the ring.
+ */
+export async function requireSeat(req: ApiRequest): Promise<{ id: string; seatId: string }> {
+  const s = await sessionOf(req);
+  if (s.role !== 'learner' || !s.seatId) throw new HttpError(403, 'learner_only', 'This page is for learner seats.');
+  const ok = await query(getPool(), 'select 1 from seats s join teams t on t.id = s.team_id where s.id = $1 and s.removed_at is null and t.archived_at is null', [s.seatId]);
+  if (!ok.length) throw new HttpError(401, 'signed_out', 'This seat is closed. Ask your facilitator.');
+  return { id: s.id, seatId: s.seatId };
+}
+
+/** For timing only: a wrong code for a seat that doesn't exist takes as long as one for a seat that does. */
+let dummyHash: Promise<string> | null = null;
+export async function verifyAgainstNothing(text: string): Promise<void> {
+  dummyHash ??= hashPassphrase(randomBytes(16).toString('hex'));
+  await verifyPassphrase(text, await dummyHash);
 }
 
 /** Facilitator-only actions (teams, data, corrections, sign-in settings). */
@@ -130,9 +162,11 @@ async function checkSetupCode(code: unknown) {
 
 export async function authStatus(req: ApiRequest): Promise<ApiResult> {
   const fac = await query<{ presenter: boolean }>(getPool(), 'select presenter_hash is not null as presenter from facilitator where id = 1');
-  let role: Role | null = null;
+  let role: Role | 'learner' | null = null;
   try {
-    role = (await requireAuth(req)).role;
+    const s = await sessionOf(req);
+    role = s.role;
+    if (role === 'learner') await requireSeat(req);
   } catch {
     role = null;
   }
@@ -142,7 +176,8 @@ export async function authStatus(req: ApiRequest): Promise<ApiResult> {
     signedIn: role !== null,
     role,
     presenterEnabled: role === 'facilitator' ? !!fac[0]?.presenter : undefined,
-    lockedUntil: until ? until.toISOString() : null,
+    // A learner's page never learns about the facilitator's sign-in.
+    lockedUntil: until && role !== 'learner' ? until.toISOString() : null,
   };
   return { status: 200, body };
 }
@@ -184,7 +219,7 @@ export async function resetPassphrase(req: ApiRequest): Promise<ApiResult> {
   }
   const hash = await hashPassphrase(parsed.data.passphrase);
   await query(getPool(), 'update facilitator set passphrase_hash = $1, updated_at = now() where id = 1', [hash]);
-  await query(getPool(), 'update auth_sessions set revoked_at = now() where revoked_at is null');
+  await query(getPool(), `update auth_sessions set revoked_at = now() where revoked_at is null and role <> 'learner'`);
   return { status: 200, body: { ok: true }, setCookies: [await startAuthSession(req)] };
 }
 
@@ -202,7 +237,7 @@ export async function changePassphrase(req: ApiRequest): Promise<ApiResult> {
     throw new HttpError(400, 'same_as_presenter', 'Choose a passphrase different from the presenter passphrase.');
   }
   await query(getPool(), 'update facilitator set passphrase_hash = $1, updated_at = now() where id = 1', [await hashPassphrase(parsed.data.passphrase)]);
-  await query(getPool(), 'update auth_sessions set revoked_at = now() where revoked_at is null and id <> $1', [me.id]);
+  await query(getPool(), `update auth_sessions set revoked_at = now() where revoked_at is null and role <> 'learner' and id <> $1`, [me.id]);
   return { status: 200, body: { ok: true } };
 }
 

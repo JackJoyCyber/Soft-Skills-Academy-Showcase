@@ -286,11 +286,11 @@ export const moduleContentSchema = z
     title: text,
     status: z.enum(['draft', 'published']),
     minutes: z.object({ live: z.number().int().min(5).max(30), self: z.number().int().min(5).max(30) }).strict(),
-    intro: z.object({ headline: text, points: z.array(text).min(1).max(3), say: text /* guide */ }).strict(),
+    intro: z.object({ headline: text, points: z.array(text).min(1).max(3), say: text /* guide */, learner: text /* self-paced: read in place of the spoken script */ }).strict(),
     terms: z.array(termCardSchema).min(4).max(6),
     decisions: z.array(callerDecisionSchema).min(3).max(4),
     recall: z.array(recallItemSchema).min(3).max(5),
-    wrap: z.object({ takeaway: text, say: text /* guide */ }).strict(),
+    wrap: z.object({ takeaway: text, say: text /* guide */, learner: text /* self-paced */ }).strict(),
   })
   .strict();
 

@@ -21,6 +21,8 @@ export const MODULE_LIMITS = {
   headline: 12,
   point: 22,
   takeaway: 30,
+  /** Self-paced text (the learner's own screen, not the stage). */
+  learner: 60,
 } as const;
 /** Choices of one question differ by at most this many words (as in the lessons). */
 export const MODULE_CHOICE_SPREAD = 4;
@@ -90,10 +92,10 @@ export function moduleBlockedBy(position: number, positions: number[], completed
 export function stageModule(m: ModuleContent): ModuleContent {
   return {
     ...m,
-    intro: { ...m.intro, say: '' },
+    intro: { ...m.intro, say: '', learner: '' },
     terms: m.terms.map((t) => ({ ...t, ask: '' })),
     decisions: m.decisions.map((d) => ({ ...d, listenFor: '' })),
-    wrap: { ...m.wrap, say: '' },
+    wrap: { ...m.wrap, say: '', learner: '' },
   };
 }
 
@@ -120,6 +122,12 @@ export function checkModule(m: ModuleContent, handoff: Handoff, allTermIds: stri
   limit('Intro headline', m.intro.headline, MODULE_LIMITS.headline);
   m.intro.points.forEach((p, i) => limit(`Intro point ${i + 1}`, p, MODULE_LIMITS.point));
   limit('Takeaway', m.wrap.takeaway, MODULE_LIMITS.takeaway);
+  for (const [where, s] of [['Intro learner text', m.intro.learner], ['Wrap learner text', m.wrap.learner]] as const) {
+    if (words(s) > MODULE_LIMITS.learner) errors.push(`${where}: ${words(s)} words (at most ${MODULE_LIMITS.learner}).`);
+    noRealDomains(where, s);
+    // Written for one reader: no instructions to a facilitator or a room.
+    if (/\b(the room|the team|ask each|remind them)\b/i.test(s)) errors.push(`${where}: written for one learner reading alone (no "the room", "the team").`);
+  }
 
   const ids = new Set<string>();
   for (const t of m.terms) {

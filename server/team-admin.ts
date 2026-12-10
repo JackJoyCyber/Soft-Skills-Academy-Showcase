@@ -22,7 +22,10 @@ async function lockTeams(c: Db) {
 
 /** Removed teams with no history whose days to be brought back are over are deleted (their id is free again). */
 export async function purgeRemoved(c: Db) {
-  await query(c, `delete from teams t where t.archived_at is not null and not ${HAS_HISTORY('t')} and not ${RESTORABLE('t')}`);
+  const gone = `t.archived_at is not null and not ${HAS_HISTORY('t')} and not ${RESTORABLE('t')}`;
+  // Their learner seats (none has played, or the team would have history) go with them.
+  await query(c, `delete from seats st using teams t where st.team_id = t.id and ${gone}`);
+  await query(c, `delete from teams t where ${gone}`);
 }
 
 async function activeCount(c: Db) {

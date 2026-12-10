@@ -174,7 +174,8 @@ export type Role = 'facilitator' | 'presenter';
 export interface AuthStatus {
   setupRequired: boolean;
   signedIn: boolean;
-  role: Role | null;
+  /** 'learner': a seat's own sign-in (Academy Stage 4); it gets the learner pages and none of the rest. */
+  role: Role | 'learner' | null;
   /** Shown to the facilitator only: whether a presenter passphrase is set. */
   presenterEnabled?: boolean;
   lockedUntil: string | null;
@@ -374,6 +375,22 @@ export interface ResultsTeam {
   lessons: ResultsLesson[];
   openedEarly: { week: number; reason: string | null }[];
   corrections: CorrectionRecord[];
+  /** The team's learner seats and what each did on its own (Academy Stage 4); never added to the team's points. */
+  seats?: ResultsSeat[];
+}
+export interface ResultsSeat {
+  handle: string;
+  removedAt: string | null;
+  xp: number;
+  level: number;
+  stageName: string;
+  /** Modules completed of its assigned courses. */
+  done: number;
+  total: number;
+  /** Right answers of all, over its completed modules. */
+  right: number;
+  answered: number;
+  signatures: string[];
 }
 export interface CohortResults {
   format: 'ssa-results';

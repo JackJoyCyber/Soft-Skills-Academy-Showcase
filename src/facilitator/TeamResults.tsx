@@ -273,6 +273,20 @@ function TeamDetail({ team: t, accent, courses = [], schools = [] }: { team: Res
           </div>
         );
       })}
+      {!!t.seats?.length && (
+        <div data-testid="team-results-seats">
+          <div className="text-xs font-semibold uppercase tracking-wide text-ink-faint">Learner seats (self-paced, their own points)</div>
+          <ul className="mt-1 space-y-0.5 text-ink-soft">
+            {t.seats.map((s) => (
+              <li key={s.handle} data-testid="team-results-seat">
+                <b className="text-ink">{s.handle}</b>
+                {s.removedAt ? ' (removed)' : ''}: {s.done} of {s.total} modules{s.answered ? ` · ${s.right} of ${s.answered} answers right` : ''} · {s.xp} XP · level {s.level}
+                {s.signatures.length ? ` · ${s.signatures.join(', ')}` : ''}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {t.openedEarly.length > 0 && (
         <p className="text-xs text-ink-faint">Opened early: {t.openedEarly.map((u) => `week ${u.week}${u.reason ? ` (${u.reason})` : ''}`).join('; ')}</p>
       )}

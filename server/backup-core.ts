@@ -2,8 +2,10 @@
 // restore in Facilitator Mode), scripts/restore.ts and the nightly backup job, so this file needs
 // nothing but a Postgres client and node:crypto.
 //
-// The file holds every team's identity and history. It never holds the facilitator passphrase
-// hash, sign-in sessions or failed-sign-in counts, and the app stores no personal data anyway.
+// The file holds every team's identity and history, and since migration 015 the learner seats (handle,
+// look, courses) with their solo runs. It never holds the facilitator passphrase hash, a seat's sign-in
+// code (seat_codes), sign-in sessions or failed-sign-in counts, and the app stores no personal data anyway.
+// A restored seat therefore needs a new code from the facilitator before it can sign in.
 //
 // Each table carries a row count and a SHA-256 checksum of its rows in canonical form (keys
 // sorted), so a damaged or edited file is refused, and a restore is compared table by table with
@@ -20,6 +22,8 @@ export const EXPORT_TABLES = [
   ['departments', 'id'],
   ['schools', 'id'],
   ['teams', 'id'],
+  // Learner seats (Academy Stage 4), since migration 015: identity only, never the sign-in code.
+  ['seats', 'id'],
   ['training_sessions', 'id'],
   ['lesson_unlocks', 'id'],
   ['attempts', 'id'],
@@ -30,20 +34,25 @@ export const EXPORT_TABLES = [
   // Module runs and their answers (Academy Stage 2), since migration 013.
   ['module_runs', 'id'],
   ['module_answers', 'id'],
+  // Solo runs and their answers (Academy Stage 4), since migration 015.
+  ['seat_runs', 'id'],
+  ['seat_answers', 'id'],
 ] as const;
 export type ExportTable = (typeof EXPORT_TABLES)[number][0];
 const TABLE_NAMES = EXPORT_TABLES.map(([t]) => t) as ExportTable[];
 /** Settings an older export doesn't have (it came from before migration 012): the database keeps its own. */
 export const OPTIONAL_SETTINGS = ['organization', 'departments', 'schools'] as const;
 /** History an older export doesn't have (before migration 013): there was none. */
-export const OPTIONAL_HISTORY = ['module_runs', 'module_answers'] as const;
-export const OPTIONAL_TABLES = [...OPTIONAL_SETTINGS, ...OPTIONAL_HISTORY] as const;
+export const OPTIONAL_HISTORY = ['module_runs', 'module_answers', 'seat_runs', 'seat_answers'] as const;
+/** Seats an older export doesn't have (before migration 015): there were none. */
+export const OPTIONAL_SEATS = ['seats'] as const;
+export const OPTIONAL_TABLES = [...OPTIONAL_SETTINGS, ...OPTIONAL_SEATS, ...OPTIONAL_HISTORY] as const;
 export type OptionalTable = (typeof OPTIONAL_TABLES)[number];
 type SettingsTable = (typeof OPTIONAL_SETTINGS)[number];
 type RequiredTable = Exclude<ExportTable, OptionalTable>;
 const isOptional = (t: string) => (OPTIONAL_TABLES as readonly string[]).includes(t);
 /** Settings and identities a restore replaces; every other table must be empty before a restore. */
-const SETTINGS_TABLES: ExportTable[] = [...OPTIONAL_SETTINGS, 'teams'];
+const SETTINGS_TABLES: ExportTable[] = [...OPTIONAL_SETTINGS, 'teams', ...OPTIONAL_SEATS];
 const HISTORY_TABLES = TABLE_NAMES.filter((t) => !SETTINGS_TABLES.includes(t));
 /** The tables a file (or a set of checksums) holds, in export order. */
 const present = (obj: object) => TABLE_NAMES.filter((t) => t in obj);
@@ -301,7 +310,9 @@ export async function importAll(db: Queryable, data: unknown): Promise<RestoreRe
 
     const t = file.tables;
     // With no history, the target's teams are only the seeded or edited identities: the file's
-    // teams replace them all (teams added or removed since the migrations seeded five).
+    // teams replace them all (teams added or removed since the migrations seeded five). Seats with no
+    // runs go with them (their sign-in codes and sign-ins too); the file's seats come back below.
+    await db.query('delete from seats');
     await db.query('delete from teams');
     // The organization's settings and departments (with their schools) are the file's. An export from
     // before migration 012 has none: this database keeps its own.
@@ -317,6 +328,7 @@ export async function importAll(db: Queryable, data: unknown): Promise<RestoreRe
     // A session still running at export time is restored as running, but only after every other
     // row is in: while a session is active the database refuses other teams' rows.
     const running = t.training_sessions.filter((s) => s.ended_at === null).map((s) => s.id);
+    await insertRows(db, 'seats', t.seats ?? []);
     await insertRows(db, 'training_sessions', t.training_sessions.map((s) => (s.ended_at === null ? { ...s, ended_at: file.exportedAt } : s)));
     await insertRows(db, 'lesson_unlocks', t.lesson_unlocks);
     await insertRows(db, 'attempts', t.attempts);
@@ -327,6 +339,11 @@ export async function importAll(db: Queryable, data: unknown): Promise<RestoreRe
     await insertRows(db, 'notes', t.notes);
     await insertRows(db, 'module_runs', t.module_runs ?? []);
     await insertRows(db, 'module_answers', t.module_answers ?? []);
+    // Solo runs are written only by their own seat (migration 015); a restore puts back what the file holds.
+    await db.query(`set local ssa.restore = 'on'`);
+    await insertRows(db, 'seat_runs', t.seat_runs ?? []);
+    await insertRows(db, 'seat_answers', t.seat_answers ?? []);
+    await db.query(`set local ssa.restore = 'off'`);
     if (running.length) await db.query('update training_sessions set ended_at = null where id = any($1::uuid[])', [running]);
     // An export from before migration 014 has no stage floors or signature items: seed them as the
     // migration did (the stage each team showed then; the seeded schools' items).

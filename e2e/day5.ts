@@ -144,7 +144,7 @@ const exportPath = `${OUT}/${download.suggestedFilename()}`;
 await download.saveAs(exportPath);
 const file = verifyExport(JSON.parse(readFileSync(exportPath, 'utf8')));
 const rows = Object.values(file.checksums).reduce((n, c) => n + c.rows, 0);
-check('the download is a verified export with every table', /^ssa-export-\d{4}-\d{2}-\d{2}T\d{4}Z\.json$/.test(download.suggestedFilename()) && Object.keys(file.tables).length === 13, `${download.suggestedFilename()}, ${rows} rows`);
+check('the download is a verified export with every table', /^ssa-export-\d{4}-\d{2}-\d{2}T\d{4}Z\.json$/.test(download.suggestedFilename()) && Object.keys(file.tables).length === 16, `${download.suggestedFilename()}, ${rows} rows`);
 check('it holds the teams and their history', file.checksums.teams.rows === 5 && file.checksums.attempts.rows > 0 && file.checksums.progression_events.rows > 0, JSON.stringify(file.checksums.attempts));
 check('it holds no sign-in data', !/passphrase|scrypt|auth_sessions|login_failures/.test(readFileSync(exportPath, 'utf8')));
 check('the panel confirms the download and its fingerprint', (await message()).includes(file.sha256.slice(0, 12)));
@@ -209,7 +209,7 @@ try {
   const msg = await message(p2);
   check('the restore succeeds and reports every table matching', msg.includes(`Restored ${rows} rows`) && msg.includes('Every table matches'), msg);
   const reportRows = await p2.getByTestId('restore-report').locator('tr').allInnerTexts();
-  check('the report lists all thirteen tables as matching', reportRows.length === 13 && reportRows.every((r) => r.includes('matches')), reportRows.join(' | '));
+  check('the report lists all sixteen tables as matching', reportRows.length === 16 && reportRows.every((r) => r.includes('matches')), reportRows.join(' | '));
   await shotPanel(p2, '04-restored-report');
   check('the last restore is shown', (await p2.getByTestId('last-restore').count()) === 1);
 

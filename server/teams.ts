@@ -40,7 +40,9 @@ export async function loadIdentities(db: Db): Promise<TeamIdentity[]> {
 }
 
 /** Every history row needs a session of that team, so a team with no session has no history. */
-export const HAS_HISTORY = (alias: string) => `exists (select 1 from training_sessions s where s.team_id = ${alias}.id)`;
+export const HAS_HISTORY = (alias: string) =>
+  `(exists (select 1 from training_sessions s where s.team_id = ${alias}.id)
+    or exists (select 1 from seat_runs sr join seats st on st.id = sr.seat_id where st.team_id = ${alias}.id))`; // or a seat of it has played (Academy Stage 4)
 /** Still within the days Bring back is offered. */
 export const RESTORABLE = (alias: string) => `${alias}.archived_at > now() - make_interval(days => ${REMOVED_KEEP_DAYS})`;
 

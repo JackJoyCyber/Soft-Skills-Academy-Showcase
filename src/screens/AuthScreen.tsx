@@ -113,6 +113,14 @@ export function AuthScreen() {
             {busy ? 'Please wait…' : forgot ? 'Reset and sign in' : setup ? 'Save passphrase and sign in' : 'Sign in'}
           </Button>
         </div>
+        {!setup && (
+          <p className="mt-6 border-t border-white/10 pt-4 text-sm text-ink-soft">
+            Have a learner sign-in code?{' '}
+            <a className="focus-ring rounded font-semibold text-ink underline" href="#/learn" data-testid="learner-link">
+              Sign in to your seat
+            </a>
+          </p>
+        )}
       </form>
     </div>
   );

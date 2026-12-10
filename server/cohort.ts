@@ -16,6 +16,7 @@ import { assertNoActiveSession, getActiveSession, parseTeamId } from './scope.js
 import { getState } from './handlers.js';
 import { HAS_HISTORY, loadProgress, toIdentity } from './teams.js';
 import { defaultDepartment, loadAcademy } from './academy.js';
+import { loadSeatsAdmin } from './seats.js';
 import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
 import { LEGACY_DECISIONS } from '../shared/constants.js';
@@ -24,7 +25,7 @@ import { isCorrection } from '../shared/progression.js';
 import type { AttemptStatus, CohortResults, ResultsLesson, ResultsTeam } from '../shared/types.js';
 
 /** Every table that holds learning history, children first (the order a reset deletes them in). */
-const HISTORY_DELETE_ORDER = ['module_answers', 'module_runs', 'notes', 'decision_voids', 'progression_events', 'decisions', 'attempts', 'lesson_unlocks', 'training_sessions'];
+const HISTORY_DELETE_ORDER = ['seat_answers', 'seat_runs', 'module_answers', 'module_runs', 'notes', 'decision_voids', 'progression_events', 'decisions', 'attempts', 'lesson_unlocks', 'training_sessions'];
 
 /** The five starting teams (the same as migration 001). */
 const DEFAULT_TEAMS = [
@@ -49,6 +50,9 @@ export async function lastHistoryChange(db: Db): Promise<Date | null> {
        (select max(created_at) from notes),
        (select max(updated_at) from module_runs),
        (select max(created_at) from module_answers),
+       -- solo play (Academy Stage 4): a run started, finished or closed, or an answer given (not each page turned)
+       (select max(greatest(started_at, coalesce(completed_at, started_at), coalesce(closed_at, started_at))) from seat_runs),
+       (select max(created_at) from seat_answers),
        -- a restore brings back rows with their old timestamps, so it counts as a change itself
        (select max(r.at) from data_transfers r where r.kind = 'restore'
           and r.at > coalesce((select max(x.at) from data_transfers x where x.kind = 'reset'), '-infinity'))) as at`,
@@ -99,6 +103,7 @@ export async function buildResults(db: Db): Promise<CohortResults> {
   const voidedEvents = new Set(events.filter((e) => e.kind === 'void' && e.ref_event_id).map((e) => e.ref_event_id as string));
 
   const lessonOf = (week: number) => LESSONS.find((l) => l.week === week);
+  const seats = await loadSeatsAdmin(db);
   const out: ResultsTeam[] = [];
   for (const t of teams) {
     const id = Number(t.id);
@@ -149,6 +154,23 @@ export async function buildResults(db: Db): Promise<CohortResults> {
       sessions: sessions.filter((s) => Number(s.team_id) === id).length,
       lessons,
       openedEarly: unlocks.filter((u) => Number(u.team_id) === id).map((u) => ({ week: Number(u.week), reason: u.reason })),
+      seats: seats
+        .filter((s) => s.teamId === id)
+        .map((s) => {
+          const scores = s.progress.courses.flatMap((c) => c.modules.map((m) => m.score).filter((x): x is { right: number; total: number } => !!x));
+          return {
+            handle: s.handle,
+            removedAt: s.removedAt,
+            xp: s.progress.xp,
+            level: s.progress.level,
+            stageName: s.progress.stageName,
+            done: s.progress.overall.done,
+            total: s.progress.overall.total,
+            right: scores.reduce((n, x) => n + x.right, 0),
+            answered: scores.reduce((n, x) => n + x.total, 0),
+            signatures: s.progress.signatures.map((x) => x.name),
+          };
+        }),
       corrections: events
         .filter((e) => Number(e.team_id) === id && isCorrection(e) && !voidedEvents.has(e.id)) // a retake offsets its lesson's corrections
         .map((e) => {
@@ -205,6 +227,8 @@ export async function resetAll(req: ApiRequest): Promise<ApiResult> {
     }
     await query(c, `set local ssa.reset = 'on'`);
     for (const t of HISTORY_DELETE_ORDER) await query(c, `delete from ${t}`);
+    // The next group is other people: every learner seat goes (with its sign-in code and sign-ins).
+    await query(c, 'delete from seats');
     await query(c, `set local ssa.reset = 'off'`);
     if (parsed.data.teams === 'defaults') {
       await query(c, 'delete from teams');
@@ -258,6 +282,8 @@ export async function restartTeam(_req: ApiRequest, idRaw: string): Promise<ApiR
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [newId, t.team_name, t.character_name, t.character_id, t.pronoun_subject, t.pronoun_object, t.pronoun_possessive, t.palette_key, t.department_id],
     );
+    // The team's learner seats stay with the team: their solo progress is their own and is not started over.
+    await query(c, 'update seats set team_id = $2 where team_id = $1 and removed_at is null', [teamId, newId]);
   });
   const state = await getState();
   return { status: 200, body: { teamId: newId, state: state.body } };

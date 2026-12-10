@@ -91,7 +91,21 @@ function moduleSection(t: ResultsTeam, courses: NonNullable<CohortResults['modul
     .join('');
 }
 
+function seatSection(t: ResultsTeam): string {
+  if (!t.seats?.length) return '';
+  const rows = t.seats
+    .map(
+      (s) =>
+        `<tr><td>${esc(s.handle)}${s.removedAt ? ` <span class="muted">(removed ${day(s.removedAt)})</span>` : ''}</td><td class="n">${s.done} of ${s.total}</td><td class="n">${s.answered ? `${s.right} of ${s.answered}` : ''}</td><td class="n">${s.xp}</td><td class="n">${s.level}</td><td>${esc(s.stageName)}${s.signatures.length ? ` · ${esc(s.signatures.join(', '))}` : ''}</td></tr>`,
+    )
+    .join('');
+  return `<h3>Learner seats (self-paced)</h3>
+<table class="small"><thead><tr><th>Seat</th><th class="n">Modules</th><th class="n">Right</th><th class="n">XP</th><th class="n">Level</th><th>Stage</th></tr></thead><tbody>${rows}</tbody></table>
+<p class="small muted">Each seat's points are its own: they are never added to the team's. Seats are anonymous; no names are kept.</p>`;
+}
+
 export function resultsToCsv(r: CohortResults): string {
+  const withSeats = r.teams.some((t) => t.seats?.length);
   const head = [
     'Team',
     'Character',
@@ -113,6 +127,8 @@ export function resultsToCsv(r: CohortResults): string {
     // Schools (Academy Stage 3): XP earned there; then the signature items earned.
     ...(r.schools ?? []).map((s) => `${s.title}: XP`),
     ...(r.schools ? ['Signature items'] : []),
+    // Learner seats (Academy Stage 4): how many, and the modules they completed on their own (never team points).
+    ...(withSeats ? ['Learner seats', 'Self-paced modules completed'] : []),
   ];
   const rows = r.teams.map((t) => {
     const s = strongestShare(t);
@@ -138,6 +154,7 @@ export function resultsToCsv(r: CohortResults): string {
       }),
       ...schoolRows(t, r.schools ?? []).map((s) => s.xp),
       ...(r.schools ? [schoolRows(t, r.schools).filter((s) => s.signature).map((s) => s.signatureName).join('; ')] : []),
+      ...(withSeats ? [t.seats?.length ?? 0, (t.seats ?? []).reduce((n, x) => n + x.done, 0)] : []),
     ];
   });
   return [head, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
@@ -219,6 +236,7 @@ ${t.corrections.length ? `<h3>Corrections</h3>${t.corrections.map((c) => `<div c
 ${t.openedEarly.length ? `<p class="small muted">Opened early: ${t.openedEarly.map((u) => `week ${u.week}${u.reason ? ` (${esc(u.reason)})` : ''}`).join('; ')}</p>` : ''}
 ${schoolSection(t, schools)}
 ${moduleSection(t, courses)}
+${seatSection(t)}
 </section>`;
 }
 

@@ -1,5 +1,6 @@
 import { HttpError, type ApiRequest, type ApiResult, type Dispatch } from './http.js';
 import { authStatus, changePassphrase, login, logout, requireAuth, requireFacilitator, resetPassphrase, setPresenter, setup } from './auth.js';
+import { answerMine, closeMine, completeMine, createSeat, getMe, getMyLibrary, getMyModule, getMyRun, listSeats, newSeatCode, removeSeat, saveMyStep, seatLogin, setSeatCourses, startMyRun } from './seats.js';
 import { completeAttempt, getLesson, getTeamLesson, lockDecision, openRedo, saveProgress, startAttempt, undoDecision } from './lessons.js';
 import { abandonAttempt, addBonus, addCorrection, approveAttempt, getHistory, retakeAttempt, unlockWeek, voidDecision } from './progress.js';
 import { backupStatus, downloadExport, restoreExport } from './backup.js';
@@ -18,6 +19,8 @@ interface Route {
   public?: boolean;
   /** Facilitator sign-in only; the presenter sign-in gets 403 facilitator_only. */
   admin?: boolean;
+  /** A learner seat's own pages (Academy Stage 4): the handler checks the seat's sign-in; staff sign-ins are refused there. */
+  learner?: boolean;
 }
 
 const routes: Route[] = [
@@ -29,6 +32,22 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/auth\/reset$/, handler: resetPassphrase, public: true },
   { method: 'POST', pattern: /^\/api\/auth\/passphrase$/, handler: changePassphrase, admin: true },
   { method: 'PUT', pattern: /^\/api\/auth\/presenter$/, handler: setPresenter, admin: true },
+  // Learner seats: the facilitator manages them; a seat signs in with its code and reaches only /api/me…
+  { method: 'POST', pattern: /^\/api\/auth\/seat$/, handler: seatLogin, public: true },
+  { method: 'GET', pattern: /^\/api\/seats$/, handler: () => listSeats(), admin: true },
+  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/seats$/, handler: createSeat, admin: true },
+  { method: 'POST', pattern: /^\/api\/seats\/([0-9a-f-]{36})\/code$/, handler: newSeatCode, admin: true },
+  { method: 'PUT', pattern: /^\/api\/seats\/([0-9a-f-]{36})\/courses$/, handler: setSeatCourses, admin: true },
+  { method: 'POST', pattern: /^\/api\/seats\/([0-9a-f-]{36})\/remove$/, handler: removeSeat, admin: true },
+  { method: 'GET', pattern: /^\/api\/me$/, handler: getMe, learner: true },
+  { method: 'GET', pattern: /^\/api\/me\/courses\/([a-z0-9-]{1,40})\/modules\/(\d{1,2})$/, handler: getMyModule, learner: true },
+  { method: 'GET', pattern: /^\/api\/me\/courses\/([a-z0-9-]{1,40})\/library$/, handler: getMyLibrary, learner: true },
+  { method: 'POST', pattern: /^\/api\/me\/runs$/, handler: startMyRun, learner: true },
+  { method: 'GET', pattern: /^\/api\/me\/runs\/([0-9a-f-]{36})$/, handler: getMyRun, learner: true },
+  { method: 'PUT', pattern: /^\/api\/me\/runs\/([0-9a-f-]{36})\/step$/, handler: saveMyStep, learner: true },
+  { method: 'POST', pattern: /^\/api\/me\/runs\/([0-9a-f-]{36})\/answers$/, handler: answerMine, learner: true },
+  { method: 'POST', pattern: /^\/api\/me\/runs\/([0-9a-f-]{36})\/complete$/, handler: completeMine, learner: true },
+  { method: 'POST', pattern: /^\/api\/me\/runs\/([0-9a-f-]{36})\/close$/, handler: closeMine, learner: true },
   { method: 'GET', pattern: /^\/api\/state$/, handler: () => getState() },
   { method: 'GET', pattern: /^\/api\/teams\/(\d+)$/, handler: getTeam },
   { method: 'PUT', pattern: /^\/api\/organization$/, handler: updateOrganization, admin: true },
@@ -81,7 +100,7 @@ export const dispatch: Dispatch = async (req) => {
     const m = r.pattern.exec(req.path);
     if (!m) continue;
     if (r.admin) await requireFacilitator(req);
-    else if (!r.public) await requireAuth(req);
+    else if (!r.public && !r.learner) await requireAuth(req);
     return r.handler(req, ...m.slice(1));
   }
   throw new HttpError(404, 'not_found', 'No such endpoint.');
