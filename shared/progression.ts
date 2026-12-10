@@ -157,8 +157,13 @@ export function messFor(dev: Development): 0 | 1 | 2 | 3 {
  * stage it earned and never looks behind (the steps and recovery XP are counted all the same).
  */
 export function lookFor(p: Progression, outcomes: readonly Outcome[], lessonsApproved: number, behindLook = true) {
+  return lookForStage(p, outcomes, stageForCompleted(p, lessonsApproved).stage, behindLook);
+}
+
+/** `lookFor` from the stage earned (Academy Stage 3: overall progress, `earnedStageFor` in shared/academy.ts). */
+export function lookForStage(p: Progression, outcomes: readonly Outcome[], earnedStage: number, behindLook = true) {
   const dev = developmentFrom(p, outcomes);
-  const i = p.stages.indexOf(stageForCompleted(p, lessonsApproved));
+  const i = Math.max(0, p.stages.findIndex((s) => s.stage === earnedStage));
   const earned = p.stages[i];
   const shown = behindLook && dev.behind > 0 && i > 0 ? p.stages[i - 1] : earned;
   const mess = behindLook ? messFor(dev) : 0;

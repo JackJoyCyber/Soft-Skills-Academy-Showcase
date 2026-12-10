@@ -13,8 +13,10 @@ import { getPool, query, tx, type Db } from './db.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
 import { requireSessionTeam } from './lessons.js';
+import { raiseStageFloor } from './teams.js';
 import { MODULE_COURSES } from '../shared/generated/modules.js';
-import { CONTENT_VERSION } from '../shared/generated/content.js';
+import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
+import { moduleXpFor } from '../shared/academy.js';
 import { findQuestion, libraryTerms, moduleBlockedBy, moduleQuestions } from '../shared/modules.js';
 import type { ModuleContent } from '../shared/schema.js';
 import type { CourseModuleProgress, ModuleAnswerRecord, ModuleRunInfo, ModuleRunKind, ModuleRunStatus } from '../shared/types.js';
@@ -113,12 +115,13 @@ export async function loadModuleProgress(db: Db, teamIds: number[]): Promise<Map
   for (const r of rows) {
     const teamId = Number(r.team_id);
     const courses = out.get(teamId) ?? {};
-    const p = (courses[r.course_id] ??= { done: [], scores: {}, running: null });
+    const p = (courses[r.course_id] ??= { done: [], scores: {}, xp: 0, running: null });
     const position = Number(r.module);
     if (r.status === 'in_progress') p.running = { id: r.id, module: position, kind: r.kind };
     if (r.kind === 'original' && r.status === 'completed' && !p.done.includes(position)) {
       p.done.push(position);
       p.scores[position] = { right: Number(r.right), total: Number(r.answered) };
+      p.xp = (p.xp ?? 0) + moduleXpFor(CONTENT.progression, Number(r.right));
     }
     out.set(teamId, courses);
   }
@@ -255,6 +258,8 @@ export async function completeRun(_req: ApiRequest, id: string): Promise<ApiResu
       if (done.length) throw new HttpError(409, 'already_completed', 'This team has already completed this module.');
     }
     await query(c, `update module_runs set status = 'completed', completed_at = now(), step = 'summary', updated_at = now() where id = $1`, [id]);
+    // A stage reached is kept when a course is added later (Academy Stage 3).
+    if (row.kind === 'original') await raiseStageFloor(c, Number(row.team_id));
     return { status: 200, body: { run: await runOrThrow(c, id) } };
   });
 }

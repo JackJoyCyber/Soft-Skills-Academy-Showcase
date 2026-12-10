@@ -3,7 +3,7 @@ import { getPool, query, tx } from './db.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { requireFacilitator } from './auth.js';
 import { assertNoActiveSession, assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
-import { loadArchived, loadIdentities, loadProgress } from './teams.js';
+import { loadArchived, loadIdentities, loadProgress, raiseStageFloor } from './teams.js';
 import { recordPendingGrowth } from './lessons.js';
 import { assertDepartment, loadAcademy } from './academy.js';
 import { MAX_TEAM_ID } from '../shared/constants.js';
@@ -98,6 +98,9 @@ export async function updateIdentity(req: ApiRequest, idRaw: string): Promise<Ap
       if (taken.length) throw new HttpError(409, 'look_taken', 'Another team already has that look. Choose a different one.');
     }
     if (d.departmentId) await assertDepartment(c, d.departmentId);
+    // A new home department never lowers the stage reached (Academy Stage 3): keep it before, and
+    // whatever the new courses give after.
+    if (d.departmentId) await raiseStageFloor(c, teamId);
     const updated = await query(
       c,
       `update teams set team_name=$2, character_name=$3, pronoun_subject=$4, pronoun_object=$5,
@@ -106,6 +109,7 @@ export async function updateIdentity(req: ApiRequest, idRaw: string): Promise<Ap
       [teamId, d.teamName, d.characterName, d.pronouns.subject, d.pronouns.object, d.pronouns.possessive, d.paletteKey, d.characterId ?? null, d.departmentId ?? null],
     );
     if (!updated.length) throw new HttpError(404, 'no_team', 'Team not found.');
+    if (d.departmentId) await raiseStageFloor(c, teamId);
   });
   return getState();
 }

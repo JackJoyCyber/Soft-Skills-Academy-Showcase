@@ -32,6 +32,8 @@
 // Frame: 300 x 560, feet on y = 540, centre line x = 150 (shared with processed art).
 import { useId, type CSSProperties, type ReactNode } from 'react';
 import { AbilityGlyph } from './AbilityGlyph';
+import { SignatureGlyph } from './SignatureGlyph';
+import type { SignatureIcon } from '../../shared/constants';
 import { limb, type P } from './svgShapes';
 
 export type Expression = 'neutral' | 'thinking' | 'pleased' | 'concerned';
@@ -1011,6 +1013,8 @@ interface Props {
   pins?: readonly number[];
   /** The team's level (1–7): each level from 2 adds a touch of polish. */
   level?: number;
+  /** Academy Stage 3: one sleeve patch per completed school, with that school's emblem. */
+  signatures?: readonly SignatureIcon[];
 }
 
 /** Where the pins sit, in the upper body's coordinates, in the order they are earned. On a jacket or blazer
@@ -1020,7 +1024,7 @@ const PIN_R = 9.6;
 const PIN_SLOTS_CHEST: [number, number][] = [[169, 215], [169, 234], [169, 253], [169, 272], [187, 254], [187, 273], [187, 292], [187, 311]];
 const PIN_SLOTS_CARDIGAN: [number, number][] = [[166, 303], [185, 303], [166, 322], [185, 322], [147, 303], [147, 322], [128, 322], [128, 303]];
 
-export function SoftCharacter({ characterId, accent, stage = 1, expression = 'neutral', className, title, silhouette, cue, still, mess = 0, seated = false, action, pins = [], level: teamLevel = 1 }: Props) {
+export function SoftCharacter({ characterId, accent, stage = 1, expression = 'neutral', className, title, silhouette, cue, still, mess = 0, seated = false, action, pins = [], level: teamLevel = 1, signatures = [] }: Props) {
   const uid = `sc${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const coworker = COWORKER_LOOKS[characterId];
   const look = LOOKS[characterId] ?? coworker ?? LOOKS.avery;
@@ -1366,6 +1370,32 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
       </g>
     );
   }
+
+  // ---- growth: school signature items (Academy Stage 3) ----
+  // Embroidered shield patches down the upper arm on the viewer's right (it hangs from the same shoulder in
+  // every pose): gold stitching, a navy field and the school's emblem. Up to three; coworkers wear none.
+  const patches = dress || silhouette ? [] : signatures.slice(0, 3);
+  const patchLayer = patches.length ? (
+    <g key="signatures" data-part="signatures" data-count={patches.length}>
+      {patches.map((icon, i) => {
+        const t = [0.27, 0.7, 1.1][i];
+        const x = 194.5 + 11 * t;
+        const y = 199 + 48 * t + 6;
+        const w = 17.5;
+        const h = 20;
+        const shield = `M${x - w / 2} ${y - h / 2} L${x + w / 2} ${y - h / 2} L${x + w / 2} ${y + h * 0.05} C${x + w / 2} ${y + h * 0.3} ${x + 2} ${y + h * 0.45} ${x} ${y + h / 2} C${x - 2} ${y + h * 0.45} ${x - w / 2} ${y + h * 0.3} ${x - w / 2} ${y + h * 0.05}Z`;
+        const g = 12.5;
+        return (
+          <g key={`sig${i}`} data-part="signature" data-icon={icon} transform={`rotate(-13 ${x} ${y})`}>
+            <path d={shield} fill={SHADOW} opacity="0.3" transform="translate(0.8 1.2)" />
+            <path d={shield} fill="#1b2a4a" stroke="#d9b04a" strokeWidth="1.5" strokeLinejoin="round" />
+            <path d={shield} fill="none" stroke="#f3dc8f" strokeWidth="0.5" strokeDasharray="1.4 1.2" transform={`translate(${x} ${y}) scale(0.8) translate(${-x} ${-y})`} />
+            <SignatureGlyph icon={icon} color="#f1cf6b" size={g} x={x - g / 2} y={y - g / 2 - 0.8} weight={3.2} />
+          </g>
+        );
+      })}
+    </g>
+  ) : null;
 
   // ---- growth: lesson items (pins and objects) ----
   // The breast pocket: on the blazer the wearer's left chest; on the Developing jacket its chest pocket.
@@ -1788,6 +1818,7 @@ export function SoftCharacter({ characterId, accent, stage = 1, expression = 'ne
           {growth}
           {pinLayer}
           {arms}
+          {patchLayer}
         </g>
         {headGroup(head, 'head')}
         {overHead}

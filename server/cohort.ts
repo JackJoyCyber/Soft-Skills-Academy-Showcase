@@ -15,7 +15,7 @@ import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertNoActiveSession, getActiveSession, parseTeamId } from './scope.js';
 import { getState } from './handlers.js';
 import { HAS_HISTORY, loadProgress, toIdentity } from './teams.js';
-import { defaultDepartment } from './academy.js';
+import { defaultDepartment, loadAcademy } from './academy.js';
 import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
 import { LEGACY_DECISIONS } from '../shared/constants.js';
@@ -166,6 +166,9 @@ export async function buildResults(db: Db): Promise<CohortResults> {
     sessions: sessions.length,
     weeks: CONTENT.curriculum.weeks.map((w) => ({ week: w.week, skill: w.skill, title: lessonOf(w.week)?.title ?? null, ability: w.ability })),
     moduleCourses: await moduleCourseList(db),
+    schools: (await loadAcademy(db)).schools
+      .filter((s) => s.courses.some((c) => c.status === 'open'))
+      .map((s) => ({ id: s.id, title: s.title, signatureName: s.signatureName })),
     teams: out,
   };
 }
@@ -216,6 +219,8 @@ export async function resetAll(req: ApiRequest): Promise<ApiResult> {
       }
     } else {
       await query(c, 'delete from teams where archived_at is not null');
+      // The kept teams start over: no stage reached yet (Academy Stage 3).
+      await query(c, 'update teams set stage_floor = 1, stage_floor_units = 0');
     }
     const sha = dl?.sha256 ?? '0'.repeat(64);
     await query(c, `insert into data_transfers (kind, rows, sha256) values ('reset', $1, $2)`, [removed, sha]);

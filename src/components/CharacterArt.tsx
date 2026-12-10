@@ -10,6 +10,7 @@ import { ART } from '../../shared/generated/art';
 import { CONTENT } from '../../shared/generated/content';
 import { pinWeeks } from '../../shared/growth';
 import type { TeamProgressSummary } from '../../shared/types';
+import type { SignatureIcon } from '../../shared/constants';
 import { CharacterFigure } from './CharacterFigure';
 import { SoftCharacter, hasSoftLook, type Action, type Cue } from './SoftCharacter';
 
@@ -33,14 +34,21 @@ interface Props {
   pins?: readonly number[];
   /** Team level, for the level polish (drawn figure only). */
   level?: number;
+  /** Emblems of the schools completed: one sleeve patch each (Academy Stage 3; drawn figure only). */
+  signatures?: readonly SignatureIcon[];
 }
 
 /** The growth a team's character shows: pins from the abilities in its current record, polish from its level. */
-export function growthOf(progress: TeamProgressSummary | null | undefined): { pins: number[]; level: number } {
-  return { pins: pinWeeks(CONTENT.curriculum.weeks, progress?.abilities), level: progress?.level ?? 1 };
+export function growthOf(progress: TeamProgressSummary | null | undefined): { pins: number[]; level: number; signatures: SignatureIcon[] } {
+  return {
+    pins: pinWeeks(CONTENT.curriculum.weeks, progress?.abilities),
+    level: progress?.level ?? 1,
+    // Academy Stage 3: a patch per completed school.
+    signatures: (progress?.signatures ?? []).map((s) => s.icon),
+  };
 }
 
-export function CharacterArt({ characterId, accent, stage = 1, expression = 'neutral', className = '', title, silhouette, cue, mess = 0, seated, action, pins, level }: Props) {
+export function CharacterArt({ characterId, accent, stage = 1, expression = 'neutral', className = '', title, silhouette, cue, mess = 0, seated, action, pins, level, signatures }: Props) {
   const soft = hasSoftLook(characterId);
   const label = title ?? 'Character';
   if (silhouette) {
@@ -67,7 +75,7 @@ export function CharacterArt({ characterId, accent, stage = 1, expression = 'neu
       {r.kind === 'image' ? (
         <ArtImg image={r.image} label={label} accent={accent} />
       ) : soft ? (
-        <SoftCharacter characterId={characterId} accent={accent} stage={stage} expression={expression} cue={cue} mess={mess} seated={seated} action={action} pins={pins} level={level} className="h-full w-full" title={label} />
+        <SoftCharacter characterId={characterId} accent={accent} stage={stage} expression={expression} cue={cue} mess={mess} seated={seated} action={action} pins={pins} level={level} signatures={signatures} className="h-full w-full" title={label} />
       ) : (
         <CharacterFigure
           characterId={characterId}

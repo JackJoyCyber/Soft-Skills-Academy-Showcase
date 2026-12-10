@@ -10,6 +10,7 @@ import { courseMeter, departmentName, findCourse, findSchool, homeSchool, module
 import { moduleAction, playModule } from '../modules/controls';
 import { useModule } from '../modules/store';
 import type { AcademyCatalog, AcademyCourse, AcademyModule, AcademySchool, TeamCard, TeamProgressSummary } from '../../shared/types';
+import { SignatureBadge } from '../components/SignatureBadge';
 
 export function useFocusTeam(): TeamCard {
   const state = useStore((s) => s.state)!;
@@ -128,6 +129,13 @@ export function AcademyHome() {
         </div>
       </header>
       <TeamChip team={team} academy={academy} />
+      {team.progress?.overall && (
+        // Academy Stage 3: the outfit stage follows the team's progress on all of its courses.
+        <div className="absolute right-16 top-[128px] text-right text-[22px] text-ink-soft" data-testid="academy-overall" data-done={team.progress.overall.done} data-total={team.progress.overall.total}>
+          All of its courses: <b className="text-ink">{team.progress.overall.done} of {team.progress.overall.total}</b> lessons and modules · Level {team.progress.level} ·{' '}
+          {team.progress.xp} XP · {team.progress.stageName}
+        </div>
+      )}
 
       <div className={`absolute left-16 right-16 top-[230px] grid gap-8 ${wide ? 'grid-cols-4' : 'grid-cols-3'}`}>
         {academy.schools.map((school, i) => (
@@ -161,6 +169,7 @@ function SchoolCard({ n, school, academy, home, accent, progress, onOpen }: { n:
       )}
       <p className="mt-4 text-[22px] leading-snug text-ink-soft">{school.summary}</p>
       <Meter meter={schoolMeter(school, progress)} accent={accent} testId={`school-meter-${school.id}`} />
+      <SchoolResultLine school={school} progress={progress} />
       <ul className="mt-auto space-y-3 pt-6">
         {school.courses.length === 0 && <li className="text-[22px] text-ink-faint">No courses yet</li>}
         {school.courses.map((c) => (
@@ -171,6 +180,23 @@ function SchoolCard({ n, school, academy, home, accent, progress, onOpen }: { n:
         ))}
       </ul>
     </button>
+  );
+}
+
+/** Academy Stage 3: the team's XP in a school and its signature item (earned, or still to earn). */
+function SchoolResultLine({ school, progress }: { school: AcademySchool; progress: TeamProgressSummary | null }) {
+  const result = progress?.schools?.[school.id];
+  if (!result) return null;
+  const earned = !!progress?.signatures?.some((x) => x.schoolId === school.id);
+  return (
+    <div className="mt-4 flex items-center gap-4" data-testid={`school-result-${school.id}`} data-xp={result.xp} data-earned={earned}>
+      <SignatureBadge icon={school.signatureIcon} size={40} earned={earned} />
+      <div className="text-[20px] leading-snug text-ink-soft">
+        <b className="text-ink">{result.xp} XP</b> here
+        <br />
+        {earned ? `${school.signatureName}: earned` : `${school.signatureName}: complete every course`}
+      </div>
+    </div>
   );
 }
 
@@ -207,8 +233,33 @@ export function SchoolScreen() {
           <CourseCard key={course.id} n={i + 1} course={course} progress={team.progress} accent={paletteHex(team.paletteKey)} onOpen={() => openCourse(course.id)} />
         ))}
       </div>
+      <SchoolResults school={school} progress={team.progress} />
 
       <BackButton label="Academy" onClick={() => setScreen('academy')} testId="school-back" />
+    </div>
+  );
+}
+
+/** Academy Stage 3: what the team has earned in this school, and its signature item. */
+function SchoolResults({ school, progress }: { school: AcademySchool; progress: TeamProgressSummary | null }) {
+  const result = progress?.schools?.[school.id];
+  if (!result) return null;
+  const earned = !!progress?.signatures?.some((x) => x.schoolId === school.id);
+  return (
+    <div className="glass absolute bottom-12 right-16 flex items-center gap-6 rounded-[28px] px-8 py-5" data-testid="school-results" data-xp={result.xp} data-earned={earned}>
+      <SignatureBadge icon={school.signatureIcon} size={60} earned={earned} testId="school-signature" />
+      <div className="text-[22px] leading-snug text-ink-soft">
+        <div className="text-[18px] font-semibold uppercase tracking-[0.14em] text-ink-faint">Signature item</div>
+        <div className="text-[26px] font-bold text-ink">{school.signatureName}</div>
+        <div>{earned ? 'Earned: a patch on the sleeve' : 'Complete every course here to earn it'}</div>
+      </div>
+      <div className="ml-4 border-l border-white/10 pl-8 text-[22px] text-ink-soft">
+        <div className="text-[18px] font-semibold uppercase tracking-[0.14em] text-ink-faint">This school</div>
+        <div className="text-[30px] font-extrabold text-ink">{result.xp} XP</div>
+        <div>
+          {result.done} of {result.total} completed
+        </div>
+      </div>
     </div>
   );
 }

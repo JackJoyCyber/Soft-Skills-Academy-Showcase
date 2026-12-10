@@ -53,6 +53,26 @@ export function moduleTotals(t: ResultsTeam, courseId: string): { done: number; 
   return { done: p?.done.length ?? 0, right: scores.reduce((n, x) => n + x.right, 0), total: scores.reduce((n, x) => n + x.total, 0) };
 }
 
+/** Per school (Academy Stage 3): XP earned there, courses completed and the signature item. */
+export function schoolRows(t: ResultsTeam, schools: NonNullable<CohortResults['schools']>) {
+  const earned = new Set((t.progress.signatures ?? []).map((s) => s.schoolId));
+  return schools.map((s) => {
+    const r = t.progress.schools?.[s.id];
+    return { ...s, xp: r?.xp ?? 0, done: r?.done ?? 0, total: r?.total ?? 0, signature: earned.has(s.id) };
+  });
+}
+
+function schoolSection(t: ResultsTeam, schools: NonNullable<CohortResults['schools']>): string {
+  if (!schools.length) return '';
+  const rows = schoolRows(t, schools)
+    .map((s) => `<tr><td>${esc(s.title)}</td><td class="n">${s.xp}</td><td class="n">${s.done} of ${s.total}</td><td>${s.signature ? `${esc(s.signatureName)}: earned` : '<span class="muted">Not yet</span>'}</td></tr>`)
+    .join('');
+  const o = t.progress.overall;
+  return `<h3>Schools</h3>
+<table class="small"><thead><tr><th>School</th><th class="n">XP</th><th class="n">Completed</th><th>Signature item</th></tr></thead><tbody>${rows}</tbody></table>
+${o ? `<p class="small muted">The team's courses: ${o.done} of ${o.total} lessons and modules completed (its stage follows these).</p>` : ''}`;
+}
+
 function moduleSection(t: ResultsTeam, courses: NonNullable<CohortResults['moduleCourses']>): string {
   return courses
     .map((c) => {
@@ -65,7 +85,7 @@ function moduleSection(t: ResultsTeam, courses: NonNullable<CohortResults['modul
         })
         .join('');
       return `<h3>${esc(c.title)}</h3>
-<p class="small">${m.done} of ${c.modules.length} modules completed${m.total ? ` · ${m.right} of ${m.total} answers right` : ''}. Module results don't add XP yet.</p>
+<p class="small">${m.done} of ${c.modules.length} modules completed${m.total ? ` · ${m.right} of ${m.total} answers right` : ''} · ${p?.xp ?? 0} XP</p>
 <table class="small"><thead><tr><th>Module</th><th></th><th>Status</th><th class="n">Right</th></tr></thead><tbody>${rows}</tbody></table>`;
     })
     .join('');
@@ -90,6 +110,9 @@ export function resultsToCsv(r: CohortResults): string {
     'Corrections (XP)',
     // Module courses (Academy Stage 2): modules completed, and right answers of all in them.
     ...(r.moduleCourses ?? []).flatMap((c) => [`${c.title}: modules completed`, `${c.title}: right answers`]),
+    // Schools (Academy Stage 3): XP earned there; then the signature items earned.
+    ...(r.schools ?? []).map((s) => `${s.title}: XP`),
+    ...(r.schools ? ['Signature items'] : []),
   ];
   const rows = r.teams.map((t) => {
     const s = strongestShare(t);
@@ -113,6 +136,8 @@ export function resultsToCsv(r: CohortResults): string {
         const m = moduleTotals(t, c.id);
         return [m.done, m.total ? `${m.right} of ${m.total}` : ''];
       }),
+      ...schoolRows(t, r.schools ?? []).map((s) => s.xp),
+      ...(r.schools ? [schoolRows(t, r.schools).filter((s) => s.signature).map((s) => s.signatureName).join('; ')] : []),
     ];
   });
   return [head, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
@@ -169,7 +194,7 @@ function lessonRows(t: ResultsTeam): string {
     : '<p class="muted">No lessons played.</p>';
 }
 
-function teamSection(t: ResultsTeam, max: number, first: boolean, courses: NonNullable<CohortResults['moduleCourses']> = []): string {
+function teamSection(t: ResultsTeam, max: number, first: boolean, courses: NonNullable<CohortResults['moduleCourses']> = [], schools: NonNullable<CohortResults['schools']> = []): string {
   const p = t.progress;
   const s = strongestShare(t);
   const traits = TRAITS.map((k) => {
@@ -192,6 +217,7 @@ ${t.removedAt ? `<p class="note">Removed from the ring on ${day(t.removedAt)}; i
 ${lessonRows(t)}
 ${t.corrections.length ? `<h3>Corrections</h3>${t.corrections.map((c) => `<div class="small">${day(c.at)}${c.week ? ` · Week ${c.week}` : ''}: ${signed(c.xp)} XP${traitText(c.traits)}: ${esc(c.reason)}</div>`).join('')}` : ''}
 ${t.openedEarly.length ? `<p class="small muted">Opened early: ${t.openedEarly.map((u) => `week ${u.week}${u.reason ? ` (${esc(u.reason)})` : ''}`).join('; ')}</p>` : ''}
+${schoolSection(t, schools)}
 ${moduleSection(t, courses)}
 </section>`;
 }
@@ -246,7 +272,7 @@ export function resultsToHtml(r: CohortResults): string {
 <table><thead><tr><th>Team</th><th>Character</th><th class="n">Level</th><th class="n">XP</th><th>Stage</th><th class="n">Lessons</th><th class="n">Strongest</th><th>Abilities</th></tr></thead><tbody>${summary}</tbody></table>
 <p class="small muted">Lessons: completed out of 8. Strongest: decisions where the team chose the strongest move.</p>
 ${r.team ? '' : byLesson(r)}
-${r.teams.map((t) => teamSection(t, max, false, r.moduleCourses ?? [])).join('\n')}
+${r.teams.map((t) => teamSection(t, max, false, r.moduleCourses ?? [], r.schools ?? [])).join('\n')}
 <p class="small muted" style="margin-top:40px">Content version ${esc(r.contentVersion)}. The full data export (JSON) downloaded alongside this report can restore everything into the app.</p>
 </main></body></html>
 `;

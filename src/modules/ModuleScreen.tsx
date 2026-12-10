@@ -5,7 +5,9 @@
 import type { ReactNode } from 'react';
 import { HOLD_MS, HoldButton } from '../components/HoldButton';
 import { useStore } from '../store';
-import { findCourse } from '../../shared/academy';
+import { findCourse, moduleXpFor } from '../../shared/academy';
+import { CONTENT } from '../../shared/generated/content';
+import { SignatureBadge } from '../components/SignatureBadge';
 import { moduleScore, moduleSteps } from '../../shared/modules';
 import type { CallerDecision, ChoiceKey, RecallItem, TermCard } from '../../shared/schema';
 import { answerOf, questionOf, useModule } from './store';
@@ -247,6 +249,14 @@ function Summary() {
   const course = findCourse(academy, run.courseId);
   const done = team.progress?.modules?.[run.courseId]?.done ?? [];
   const total = course?.modules.length ?? 0;
+  // Academy Stage 3: the module's XP joins the team's pool; a level-up, a new stage and a completed school's
+  // signature item are celebrated (only right after completing: `before` is the progress just before).
+  const before = useModule((s) => s.before);
+  const progress = team.progress;
+  const xp = run.kind === 'original' ? moduleXpFor(CONTENT.progression, score.right) : 0;
+  const levelUp = !!before && !!progress && progress.level > before.level;
+  const stageUp = !!before && !!progress && progress.stage > before.stage;
+  const newSignatures = before && progress ? (progress.signatures ?? []).filter((x) => !(before.signatures ?? []).some((b) => b.schoolId === x.schoolId)) : [];
   return (
     <div className="glass flex h-full flex-col justify-center rounded-[36px] px-20" data-testid="module-summary" data-fit>
       <div className="text-[24px] font-semibold uppercase tracking-[0.14em] text-ink-faint">{run.kind === 'practice' ? 'Practice finished' : 'Module complete'}</div>
@@ -260,9 +270,35 @@ function Summary() {
         </span>
       </div>
       {run.kind === 'original' ? (
-        <div className="mt-8 text-[28px] text-ink-soft" data-testid="summary-course">
-          {course?.title}: {done.length} of {total} modules complete. Every term stays in the reference library.
-        </div>
+        <>
+          <div className="mt-8 text-[28px] text-ink-soft" data-testid="summary-course">
+            {course?.title}: {done.length} of {total} modules complete. Every term stays in the reference library.
+          </div>
+          {progress && (
+            <div className={`mt-6 flex flex-wrap items-center gap-5 text-[28px] text-ink ${before ? 'celebrate-level' : ''}`} data-testid="summary-xp">
+              <span>
+                <b>+{xp} XP</b> for the team
+              </span>
+              <span className="text-ink-soft">
+                Level {progress.level} · {progress.xp} XP · {progress.stageName}
+              </span>
+              {(levelUp || stageUp) && (
+                <span className="rounded-full bg-[#ffd27a] px-5 py-1.5 text-[24px] font-bold text-[#0b1120]" data-testid="module-level-up">
+                  {stageUp ? `New stage: ${progress.stageName}` : `Level up! Level ${progress.level}`}
+                </span>
+              )}
+            </div>
+          )}
+          {newSignatures.map((sig) => (
+            <div key={sig.schoolId} className="celebrate-level mt-6 flex items-center gap-5 text-[28px] text-ink" data-testid="summary-signature">
+              <SignatureBadge icon={sig.icon} size={56} />
+              <span>
+                <b>School complete · new signature item: {sig.name}</b>
+                <span className="text-ink-soft"> · a patch on the sleeve</span>
+              </span>
+            </div>
+          ))}
+        </>
       ) : (
         <div className="mt-8 text-[28px] text-ink-soft">Practice doesn't change the course record.</div>
       )}

@@ -12,7 +12,8 @@ import { useStore } from '../store';
 import { activeVariants, fillTokens, smartQuotes, findChoice, findDecision, parseStep, proposeLesson, strongestChoice, teachIndex, type Picks } from '../../shared/lessons';
 import type { Choice, ChoiceKey, Decision, Lesson, Rating, Reaction } from '../../shared/schema';
 import { itemsPhrase, upgradesBetween } from '../../shared/growth';
-import { lookFor, type Outcome } from '../../shared/progression';
+import { lookFor, lookForStage, type Outcome } from '../../shared/progression';
+import { SignatureBadge } from '../components/SignatureBadge';
 import type { TeamCard } from '../../shared/types';
 import { elapsedOf, UNDO_MS, useLesson } from './store';
 
@@ -190,7 +191,12 @@ export function useLiveLook(team: TeamCard): { stage: number; mess: number } {
   if (!attempt || !lesson || attempt.kind !== 'original' || attempt.approvedAt || attempt.status === 'abandoned') return { stage: p.stage, mess: p.mess };
   const order = new Map(lesson.decisions.map((d, i) => [d.key, i]));
   const locked = [...decisions].sort((a, b) => (order.get(a.decisionKey) ?? 0) - (order.get(b.decisionKey) ?? 0)).map((d): Outcome => (d.rating === 'strongest' ? 'hit' : 'miss'));
-  const look = lookFor(CONTENT.progression, [...p.outcomes, ...locked], p.lessonsApproved, behindLook);
+  // The stage earned comes from the server (overall progress on the team's courses, Academy Stage 3);
+  // older state without it falls back to the lessons alone.
+  const look =
+    p.earnedStage !== undefined
+      ? lookForStage(CONTENT.progression, [...p.outcomes, ...locked], p.earnedStage, behindLook)
+      : lookFor(CONTENT.progression, [...p.outcomes, ...locked], p.lessonsApproved, behindLook);
   return { stage: look.stage, mess: look.mess };
 }
 
@@ -718,6 +724,8 @@ function SummaryView({ lesson, team, accent }: { lesson: Lesson; team: TeamCard;
   const fresh = !!before;
   const newItem = pinned && (!before || !before.abilities.includes(p.ability));
   const upgrades = levelUp && before && progress ? upgradesBetween(before.level, progress.level) : [];
+  // Academy Stage 3: completing the last lesson of a school adds its signature item.
+  const newSignatures = approved && before && progress ? (progress.signatures ?? []).filter((s) => !(before.signatures ?? []).some((b) => b.schoolId === s.schoolId)) : [];
   const chip = (
     <Chip color={accent} testId="approval-chip">
       {replay ? 'Practice recorded' : 'Added to progress'}
@@ -852,6 +860,15 @@ function SummaryView({ lesson, team, accent }: { lesson: Lesson; team: TeamCard;
             )}
           </Panel>
         )}
+        {newSignatures.map((sig) => (
+          <Panel key={sig.schoolId} className={`mt-4 flex items-center gap-5 px-7 py-3 ${fresh ? 'celebrate-level' : ''}`} testId="summary-signature">
+            <SignatureBadge icon={sig.icon} size={52} />
+            <div className="text-[24px] text-ink">
+              <b>School complete · new signature item: {sig.name}</b>
+              <span className="text-ink-soft"> · a patch on the sleeve</span>
+            </div>
+          </Panel>
+        ))}
       </div>
     </div>
   );

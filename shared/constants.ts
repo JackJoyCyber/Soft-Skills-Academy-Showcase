@@ -12,3 +12,6 @@ export const REMOVED_KEEP_DAYS = 14;
 export const MAX_TEAM_ID = 99;
 /** Runs started before four decisions per lesson (attempts.decision_count null) play the first three. */
 export const LEGACY_DECISIONS = 3;
+/** The drawn emblems a school's signature item can carry (migration 014; `SignatureGlyph`). */
+export const SIGNATURE_ICONS = ['laurel', 'compass', 'book', 'shield', 'star', 'key'] as const;
+export type SignatureIcon = (typeof SIGNATURE_ICONS)[number];

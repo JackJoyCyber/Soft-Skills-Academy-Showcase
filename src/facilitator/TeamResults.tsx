@@ -9,7 +9,7 @@ import { api, ApiError } from '../api/client';
 import { Button } from '../components/Dialog';
 import { paletteHex } from '../lib/content';
 import { useStore } from '../store';
-import { moduleTotals, RATING_LABEL, resultsFileName, resultsToCsv, resultsToHtml, strongestShare, teamOnly } from '../../shared/results';
+import { moduleTotals, RATING_LABEL, schoolRows, resultsFileName, resultsToCsv, resultsToHtml, strongestShare, teamOnly } from '../../shared/results';
 import { TRAITS } from '../../shared/constants';
 import type { CohortResults, ResultsLesson, ResultsTeam } from '../../shared/types';
 import { saveFile } from './DataPanel';
@@ -93,7 +93,7 @@ export function TeamResults() {
               </button>
             ))}
           </div>
-          <TeamDetail team={team} accent={palette(team.id)} courses={results.moduleCourses ?? []} />
+          <TeamDetail team={team} accent={palette(team.id)} courses={results.moduleCourses ?? []} schools={results.schools ?? []} />
           <div className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-4">
             <Button onClick={() => download('html')} data-testid="team-results-html">
               {team.teamName} report
@@ -109,7 +109,7 @@ export function TeamResults() {
   );
 }
 
-function TeamDetail({ team: t, accent, courses = [] }: { team: ResultsTeam; accent: string; courses?: NonNullable<CohortResults['moduleCourses']> }) {
+function TeamDetail({ team: t, accent, courses = [], schools = [] }: { team: ResultsTeam; accent: string; courses?: NonNullable<CohortResults['moduleCourses']>; schools?: NonNullable<CohortResults['schools']> }) {
   const p = t.progress;
   const s = strongestShare(t);
   const lessons = t.lessons.slice().sort((a, b) => a.week - b.week || a.startedAt.localeCompare(b.startedAt));
@@ -233,6 +233,23 @@ function TeamDetail({ team: t, accent, courses = [] }: { team: ResultsTeam; acce
           ))}
         </div>
       )}
+      {schools.length > 0 && (
+        <div data-testid="team-results-schools">
+          <div className="text-xs font-semibold uppercase tracking-wide text-ink-faint">Schools</div>
+          <ul className="mt-1 space-y-0.5">
+            {schoolRows(t, schools).map((s) => (
+              <li key={s.id} className="text-ink-soft" data-testid="team-results-school" data-school={s.id}>
+                <b className="text-ink">{s.title}</b>: {s.xp} XP · {s.done} of {s.total} completed · {s.signature ? `${s.signatureName} earned` : `${s.signatureName} not yet`}
+              </li>
+            ))}
+          </ul>
+          {t.progress.overall && (
+            <p className="mt-1 text-xs text-ink-faint">
+              Its courses: {t.progress.overall.done} of {t.progress.overall.total} lessons and modules completed (the stage follows these).
+            </p>
+          )}
+        </div>
+      )}
       {courses.map((c) => {
         const m = moduleTotals(t, c.id);
         const scores = t.progress.modules?.[c.id]?.scores ?? {};
@@ -240,7 +257,7 @@ function TeamDetail({ team: t, accent, courses = [] }: { team: ResultsTeam; acce
           <div key={c.id} data-testid="team-results-modules" data-course={c.id}>
             <div className="text-xs font-semibold uppercase tracking-wide text-ink-faint">{c.title}</div>
             <p className="mt-1 text-ink-soft" data-testid="team-results-modules-summary">
-              {m.done} of {c.modules.length} modules completed{m.total ? ` · ${m.right} of ${m.total} answers right` : ''}. Module results don't add XP yet.
+              {m.done} of {c.modules.length} modules completed{m.total ? ` · ${m.right} of ${m.total} answers right` : ''} · {t.progress.modules?.[c.id]?.xp ?? 0} XP
             </p>
             {m.done > 0 && (
               <div className="mt-1 flex flex-wrap gap-1.5">

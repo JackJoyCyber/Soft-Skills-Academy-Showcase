@@ -12,6 +12,7 @@ import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertNoActiveSession, getActiveSession } from './scope.js';
 import { getState } from './handlers.js';
 import type { AcademyCatalog, AcademyCourse, AcademySchool, TrackKind } from '../shared/types.js';
+import { SIGNATURE_ICONS, type SignatureIcon } from '../shared/constants.js';
 import { LESSONS } from '../shared/generated/lessons.js';
 import { MODULE_COURSES } from '../shared/generated/modules.js';
 
@@ -24,9 +25,9 @@ function moduleReady(courseId: string, position: number, week: number | null): b
 export async function loadAcademy(db: Db): Promise<AcademyCatalog> {
   const [org] = await query<{ name: string; industry: string }>(db, 'select name, industry from organization where id = 1');
   const departments = await query<{ id: string; name: string }>(db, 'select id, name from departments order by position, created_at, id');
-  const schools = await query<{ id: string; title: string; summary: string; department_id: string | null; behind_look: boolean }>(
+  const schools = await query<{ id: string; title: string; summary: string; department_id: string | null; behind_look: boolean; signature_name: string; signature_icon: SignatureIcon }>(
     db,
-    `select s.id, s.title, s.summary, s.department_id, s.behind_look from schools s left join departments d on d.id = s.department_id
+    `select s.id, s.title, s.summary, s.department_id, s.behind_look, s.signature_name, s.signature_icon from schools s left join departments d on d.id = s.department_id
       order by s.department_id is not null, d.position, d.created_at, s.position, s.id`,
   );
   const courses = await query<{ id: string; school_id: string; title: string; summary: string; status: AcademyCourse['status']; player: AcademyCourse['player'] }>(
@@ -48,6 +49,8 @@ export async function loadAcademy(db: Db): Promise<AcademyCatalog> {
     summary: s.summary,
     departmentId: s.department_id,
     behindLook: s.behind_look,
+    signatureName: s.signature_name,
+    signatureIcon: s.signature_icon,
     courses: courses
       .filter((c) => c.school_id === s.id)
       .map((c) => ({
@@ -135,7 +138,13 @@ export async function addDepartment(req: ApiRequest): Promise<ApiResult> {
     const id = slugFor(name, taken);
     const [{ next }] = await query<{ next: number }>(c, 'select coalesce(max(position), 0) + 1 as next from departments');
     await query(c, 'insert into departments (id, name, position) values ($1, $2, $3)', [id, name, next]).catch(nameTaken);
-    await query(c, `insert into schools (id, title, summary, department_id, position) values ($1, $2, $3, $1, $4)`, [id, name, `Courses for the ${name} department.`, next]);
+    await query(c, `insert into schools (id, title, summary, department_id, position, signature_name) values ($1, $2, $3, $1, $4, $5)`, [
+      id,
+      name,
+      `Courses for the ${name} department.`,
+      next,
+      `${name} badge`.slice(0, 40),
+    ]);
   });
   return getState();
 }
@@ -173,14 +182,28 @@ export async function removeDepartment(_req: ApiRequest, id: string): Promise<Ap
 // ---------------------------------------------------------------------------
 // School settings (Stage 2): the falling-behind look, per school.
 // ---------------------------------------------------------------------------
-const schoolSchema = z.object({ behindLook: z.boolean() }).strict();
+// Stage 3: each school's signature item (a name and one of the drawn emblems), earned by completing the school.
+const schoolSchema = z
+  .object({
+    behindLook: z.boolean().optional(),
+    signatureName: z.string().trim().min(1).max(40).optional(),
+    signatureIcon: z.enum(SIGNATURE_ICONS).optional(),
+  })
+  .strict()
+  .refine((v) => v.behindLook !== undefined || v.signatureName !== undefined || v.signatureIcon !== undefined);
 
 export async function updateSchool(req: ApiRequest, id: string): Promise<ApiResult> {
   const parsed = schoolSchema.safeParse(req.body);
-  if (!parsed.success) throw new HttpError(400, 'invalid', 'Choose whether the falling-behind look is on.');
+  if (!parsed.success) throw new HttpError(400, 'invalid', 'Choose the falling-behind look, or give the signature item a name (up to 40 characters) and an emblem.');
+  const d = parsed.data;
   await tx(async (c) => {
     assertNoActiveSession(await getActiveSession(c), 'change a school');
-    const r = await query(c, 'update schools set behind_look = $2 where id = $1 returning id', [id, parsed.data.behindLook]);
+    const r = await query(
+      c,
+      `update schools set behind_look = coalesce($2, behind_look), signature_name = coalesce($3, signature_name),
+         signature_icon = coalesce($4, signature_icon) where id = $1 returning id`,
+      [id, d.behindLook ?? null, d.signatureName ?? null, d.signatureIcon ?? null],
+    );
     if (!r.length) throw new HttpError(404, 'no_school', 'That school no longer exists.');
   });
   return getState();

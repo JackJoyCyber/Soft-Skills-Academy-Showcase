@@ -142,6 +142,13 @@ if (await page.getByTestId('running-session').count()) await endSession();
 
 const week2 = ((await api('GET', '/api/lessons/2')).body as { lesson: Lesson }).lesson;
 check('Week 2 is served and published', week2.title === 'The Rainy Saturday' && week2.status === 'published');
+// Academy Stage 3: the outfit stage follows all of a team's courses. These checks are about Soft Skills alone, so
+// Team Harbor plays them in a department whose school has no courses (the stage follows the eight lessons, as
+// before the Academy); at the end it moves back to Event Services and keeps the stage it reached.
+const identityOf = (t: TeamCard) => ({ teamName: t.teamName, characterName: t.characterName, pronouns: t.pronouns, paletteKey: t.paletteKey });
+await api('POST', '/api/departments', { name: 'Events' });
+const moved = await api('PUT', '/api/teams/1/identity', { ...identityOf(await teamCard(1)), departmentId: 'events' });
+check('Team Harbor moves to a department with no courses yet (Soft Skills is its only course)', moved.status === 200 && (await teamCard(1)).progress!.overall?.total === 8, JSON.stringify((await teamCard(1)).progress!.overall));
 const before = await teamCard(1);
 check('Week 1 counted as soon as day3 completed it: nothing waits for approval', before.progress!.xp === 140 && before.progress!.awaitingApproval.length === 0 && before.progress!.abilities.join() === 'Timekeeper', JSON.stringify(before.progress));
 
@@ -354,6 +361,13 @@ check('Presentation Mode hides the open-early control', (await page.getByTestId(
 await press('h');
 await facilitator();
 await endSession();
+
+// Academy Stage 3: back home to Event Services (its modules still coming soon): the stage reached stays.
+const harborBack = await api('PUT', '/api/teams/1/identity', { ...identityOf(await teamCard(1)), departmentId: 'web-services' });
+const harbor = (await teamCard(1)).progress!;
+check('moving back to Event Services keeps the Developing stage reached (never lower)', harborBack.status === 200 && harbor.stage === 2 && harbor.overall?.total === 8, JSON.stringify({ stage: harbor.stage, overall: harbor.overall }));
+await api('POST', '/api/departments/events/remove', {});
+check('the Events department is removed again', !(await api('GET', '/api/state')).body.academy.departments.some((d: { id: string }) => d.id === 'events'));
 
 // Review screenshot: every emblem placed at once (the eight abilities shown as if earned, in this
 // browser only, so each pennant's spot can be checked; nothing is written).

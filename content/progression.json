@@ -19,5 +19,6 @@
     { "stage": 3, "name": "Capable", "lessonsCompleted": 5 },
     { "stage": 4, "name": "Leader", "lessonsCompleted": 8 }
   ],
+  "modules": { "xpPerRight": 10, "completionXp": 20 },
   "recovery": { "tierStreak": 2, "paceStreak": 4, "xpPerStep": 30 }
 }

@@ -12,6 +12,7 @@ import { chromium } from 'playwright-core';
 import { SoftCharacter, type Action } from '../src/components/SoftCharacter';
 import { CONTENT } from '../shared/generated/content';
 import { lookFor, type Outcome } from '../shared/progression';
+import { SIGNATURE_ICONS, type SignatureIcon } from '../shared/constants';
 
 const WHO = process.argv[2] ?? 'avery';
 const OUT = resolve(process.argv[3] ?? 'test-results/characters');
@@ -20,8 +21,8 @@ const EXPRESSIONS = ['neutral', 'thinking', 'pleased', 'concerned'] as const;
 const STAGE_NAME: Record<number, string> = { 1: 'Stage 1 · New Hire', 2: 'Stage 2 · Developing', 3: 'Stage 3 · Capable', 4: 'Stage 4 · Leader' };
 
 const growthId = process.argv[4] ?? 'avery';
-const chars = CONTENT.cast.characters.filter((c) => WHO === 'all' || WHO === 'rough' || c.id === (['growth', 'setback', 'items', 'lesson', 'level'].includes(WHO) ? growthId : WHO));
-const figure = (id: string, accent: string, stage: number, e: (typeof EXPRESSIONS)[number], label: string, mess = 0, pose: { seated?: boolean; action?: Action; pins?: number[]; level?: number } = {}) =>
+const chars = CONTENT.cast.characters.filter((c) => WHO === 'all' || WHO === 'rough' || c.id === (['growth', 'setback', 'items', 'lesson', 'level', 'signatures'].includes(WHO) ? growthId : WHO));
+const figure = (id: string, accent: string, stage: number, e: (typeof EXPRESSIONS)[number], label: string, mess = 0, pose: { seated?: boolean; action?: Action; pins?: number[]; level?: number; signatures?: SignatureIcon[] } = {}) =>
   `<figure><div class="f">${renderToStaticMarkup(<SoftCharacter characterId={id} accent={accent} stage={stage} expression={e} mess={mess} still {...pose} />)}</div><figcaption>${label}</figcaption></figure>`;
 const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
@@ -33,7 +34,13 @@ const POSES: [string, { seated?: boolean; action?: Action }][] = [
   ['pointing', { action: 'point' }],
 ];
 const rows =
-  WHO === 'items'
+  WHO === 'signatures'
+    ? [
+        `<h2>${chars[0].defaultName} · two schools completed (Academy laurel, Field guide badge), with every pin</h2><div class="row">${[1, 2, 3, 4].map((st) => figure(chars[0].id, chars[0].accent, st, 'neutral', STAGE_NAME[st], 0, { pins: upTo(st === 1 ? 4 : 8), level: 7, signatures: ['laurel', 'compass'] })).join('')}</div>`,
+        `<h2>Office poses with two patches</h2><div class="row">${POSES.slice(1).map(([l, p]) => figure(chars[0].id, chars[0].accent, 3, 'neutral', l, 0, { ...p, pins: upTo(8), level: 5, signatures: ['laurel', 'compass'] })).join('')}</div>`,
+        `<h2>Every emblem (one patch each), and three at once; behind (mess 3)</h2><div class="row">${SIGNATURE_ICONS.map((icon) => figure(chars[0].id, chars[0].accent, 2, 'neutral', icon, 0, { signatures: [icon] })).join('')}${figure(chars[0].id, chars[0].accent, 2, 'concerned', 'three, behind', 3, { signatures: ['laurel', 'compass', 'key'] })}</div>`,
+      ]
+    : WHO === 'items'
     ? [
         `<h2>${chars[0].defaultName} · no items, level 1</h2><div class="row">${[1, 2, 3, 4].map((st) => figure(chars[0].id, chars[0].accent, st, 'neutral', STAGE_NAME[st])).join('')}</div>`,
         `<h2>${chars[0].defaultName} · every pin and object, level 7</h2><div class="row">${[1, 2, 3, 4].map((st) => figure(chars[0].id, chars[0].accent, st, 'neutral', STAGE_NAME[st], 0, { pins: upTo(st === 1 ? 4 : 8), level: 7 })).join('')}</div>`,

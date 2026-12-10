@@ -54,8 +54,14 @@ export const progressionSchema = z.object({
   bonus: z.object({ maxXp: z.number().int(), maxTraitPoints: z.number().int() }),
   adjustmentLimits: z.object({ xp: z.number().int(), traitPerLesson: z.number().int() }),
   levels: z.array(z.number().int()).min(2),
-  /** Visual stages by approved lessons; the last stage also needs the team on pace (shared/progression.ts). */
+  /**
+   * Visual stages. `lessonsCompleted` is out of the eight Soft Skills lessons; since Academy Stage 3 it is
+   * scaled to all of the team's courses (`stageForShare` in shared/academy.ts). The last stage also needs
+   * the team on pace (shared/progression.ts).
+   */
   stages: z.array(z.object({ stage: z.number().int(), name: z.string(), lessonsCompleted: z.number().int() })),
+  /** Module courses (Academy Stage 3): XP per right answer of a completed module, and for completing it. */
+  modules: z.object({ xpPerRight: z.number().int().min(0), completionXp: z.number().int().min(0) }),
   /** After a miss: this many strongest moves in a row win back one step and the stage; paceStreak in a row win back the rest. */
   recovery: z.object({ tierStreak: z.number().int().min(1), paceStreak: z.number().int().min(2), xpPerStep: z.number().int().min(0) }),
 });

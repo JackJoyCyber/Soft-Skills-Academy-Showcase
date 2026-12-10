@@ -22,7 +22,7 @@ export const PING_MS = 1500;
 
 const STORE_KEYS = ['state', 'screen', 'selectedTeamId', 'officeWeek', 'officeHover', 'styleFrame', 'academySchoolId', 'academyCourseId'] as const;
 /** The module on stage and the reference library (Academy Stage 2). The module's script is blanked (stageModule). */
-const MODULE_KEYS = ['run', 'content', 'roles', 'termNames', 'step', 'selected', 'loading', 'error', 'hold', 'library', 'libraryIndex', 'libraryQuery'] as const;
+const MODULE_KEYS = ['run', 'content', 'roles', 'termNames', 'step', 'selected', 'loading', 'error', 'hold', 'before', 'library', 'libraryIndex', 'libraryQuery'] as const;
 const LESSON_KEYS = ['teamId', 'attempt', 'lesson', 'fingerprint', 'decisions', 'awards', 'recoveryXp', 'before', 'progress', 'loading', 'error', 'lastLock', 'lastReveal', 'timer', 'hold'] as const;
 
 export type StagePatch = { store: Record<string, unknown>; lesson: Record<string, unknown>; module?: Record<string, unknown> };

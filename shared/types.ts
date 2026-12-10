@@ -1,5 +1,6 @@
 import type { Trait } from './schema.js';
 import type { LessonEarnings } from './lessons.js';
+import type { SignatureIcon } from './constants.js';
 
 export interface TeamIdentity {
   id: number;
@@ -52,6 +53,29 @@ export interface TeamProgressSummary {
   /** Module courses (Academy Stage 2), by course id: completed modules, their scores, the run in progress. */
   modules?: Record<string, CourseModuleProgress>;
   traits: Record<Trait, number>;
+  /**
+   * Academy Stage 3. The stage the team has earned before the falling-behind look (the outfit follows
+   * overall progress on its courses, never lower than the stage it had reached; `stage` is what shows).
+   */
+  earnedStage?: number;
+  /** Lessons and modules completed of all the team's courses (Organization-wide and its home school). */
+  overall?: { done: number; total: number };
+  /** Per school: XP earned there and its courses' meter (schools with an open course). */
+  schools?: Record<string, SchoolResult>;
+  /** Schools completed, in catalog order: each adds its signature item to the character. */
+  signatures?: EarnedSignature[];
+}
+
+export interface SchoolResult {
+  xp: number;
+  done: number;
+  total: number;
+}
+
+export interface EarnedSignature {
+  schoolId: string;
+  name: string;
+  icon: SignatureIcon;
 }
 
 /** Other teams during a session carry identity only: progress is null. */
@@ -120,6 +144,9 @@ export interface AcademySchool {
   departmentId: string | null;
   /** Falling-behind look (a per-school setting): the character looks behind after a miss in this school's courses. */
   behindLook: boolean;
+  /** The signature item a team earns by completing every open course of this school (Stage 3). */
+  signatureName: string;
+  signatureIcon: SignatureIcon;
   courses: AcademyCourse[];
 }
 
@@ -360,6 +387,8 @@ export interface CohortResults {
   weeks: { week: number; skill: string; title: string | null; ability: string }[];
   /** Open module courses (Academy Stage 2) and their modules; absent in results from before. */
   moduleCourses?: { id: string; title: string; modules: { position: number; title: string }[] }[];
+  /** Schools with an open course and their signature items (Academy Stage 3); absent in results from before. */
+  schools?: { id: string; title: string; signatureName: string }[];
   teams: ResultsTeam[];
 }
 
@@ -396,6 +425,8 @@ export interface CourseModuleProgress {
   done: number[];
   /** Module → questions answered right of all (first completed run). */
   scores: Record<number, { right: number; total: number }>;
+  /** XP from the completed modules (Stage 3: per right answer plus completion; practice earns nothing). */
+  xp?: number;
   /** The team's module run in progress in this course, if any. */
   running: { id: string; module: number; kind: ModuleRunKind } | null;
 }

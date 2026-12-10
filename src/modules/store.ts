@@ -7,7 +7,7 @@ import { api, ApiError } from '../api/client';
 import { enqueue } from '../api/queue';
 import { findQuestion, moduleSteps, type ModuleStep } from '../../shared/modules';
 import type { ChoiceKey, Handoff, ModuleContent, TermCard } from '../../shared/schema';
-import type { HandoffRole, ModuleRunInfo } from '../../shared/types';
+import type { HandoffRole, ModuleRunInfo, TeamProgressSummary } from '../../shared/types';
 import { useStore } from '../store';
 
 export interface LibraryEntry {
@@ -29,6 +29,8 @@ interface ModuleStore {
   error: string | null;
   /** Hold-to-lock-in in progress (Enter held, or the button). */
   hold: { since: number } | null;
+  /** The team's progress just before the module was completed (Stage 3: what the summary celebrates). */
+  before: TeamProgressSummary | null;
 
   library: { courseId: string; terms: LibraryEntry[]; handoff: Handoff } | null;
   libraryIndex: number;
@@ -103,12 +105,13 @@ export const useModule = create<ModuleStore>((set, get) => {
     loading: false,
     error: null,
     hold: null,
+    before: null,
     library: null,
     libraryIndex: 0,
     libraryQuery: '',
 
     start: async (teamId, courseId, module, practice = false) => {
-      set({ loading: true, error: null });
+      set({ loading: true, error: null, before: null });
       try {
         const { run } = await enqueue<{ run: ModuleRunInfo }>('POST', `/api/teams/${teamId}/module-runs`, { id: crypto.randomUUID(), course: courseId, module, practice });
         await open(run);
@@ -118,7 +121,7 @@ export const useModule = create<ModuleStore>((set, get) => {
       }
     },
     resume: async (runId) => {
-      set({ loading: true });
+      set({ loading: true, before: get().run?.id === runId ? get().before : null });
       try {
         const { run } = await api<{ run: ModuleRunInfo }>('GET', `/api/module-runs/${runId}`);
         const same = get().run?.id === run.id && get().content;
@@ -183,10 +186,11 @@ export const useModule = create<ModuleStore>((set, get) => {
     complete: async () => {
       const { run } = get();
       if (!run || run.status !== 'in_progress') return;
+      const before = useStore.getState().state?.teams.find((t) => t.id === run.teamId)?.progress ?? null;
       set({ hold: null });
       try {
         const { run: done } = await enqueue<{ run: ModuleRunInfo }>('POST', `/api/module-runs/${run.id}/complete`, {});
-        set({ run: done, step: 'summary' });
+        set({ run: done, step: 'summary', before });
         void useStore.getState().refreshState();
       } catch (e) {
         fail(e);

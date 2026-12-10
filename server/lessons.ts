@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { getPool, query, tx, type Db } from './db.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
-import { approvedOutcomes, loadIdentities } from './teams.js';
+import { approvedOutcomes, loadIdentities, raiseStageFloor } from './teams.js';
 import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
 import { approvalEntries, developmentFrom, type Award, type Outcome } from '../shared/progression.js';
@@ -204,6 +204,8 @@ export async function recordGrowth(c: Db, attempt: AttemptInfo, lesson: Lesson, 
     );
   }
   await query(c, 'update attempts set approved_at = now(), updated_at = now() where id = $1', [attempt.id]);
+  // A stage reached is kept when a course is added later (Academy Stage 3).
+  if (attempt.kind === 'original') await raiseStageFloor(c, attempt.teamId);
 }
 
 /**

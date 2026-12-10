@@ -74,3 +74,13 @@ export function uuid() {
 export async function asLegacyRun(attemptId: string) {
   await sql('update attempts set decision_count = null where id = $1', [attemptId]);
 }
+
+/**
+ * Academy Stage 3: puts every team in a department whose school has no courses, so Soft Skills is the
+ * team's only course and the stage follows the eight lessons alone (as before the Academy).
+ */
+export async function softSkillsOnly() {
+  await sql(`insert into departments (id, name, position) values ('events', 'Events', 2) on conflict do nothing`);
+  await sql(`insert into schools (id, title, summary, department_id, position) values ('events', 'Events', '', 'events', 2) on conflict do nothing`);
+  await sql(`update teams set department_id = 'events'`);
+}

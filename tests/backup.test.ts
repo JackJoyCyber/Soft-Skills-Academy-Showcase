@@ -73,7 +73,7 @@ describe('export and restore', () => {
     expect(r.status).toBe(200);
     const file = r.body as ExportFile;
     expect(file).toMatchObject({ format: 'ssa-export', version: 1, contentVersion: expect.any(String) });
-    expect(file.migrations).toEqual(['001_init.sql', '002_approval.sql', '003_data_transfers.sql', '004_more_teams.sql', '005_reset.sql', '006_recovery.sql', '007_recovery_corrections.sql', '008_presenter.sql', '009_corrections.sql', '010_redo_retake.sql', '011_decision_count.sql', '012_academy.sql', '013_modules.sql']);
+    expect(file.migrations).toEqual(['001_init.sql', '002_approval.sql', '003_data_transfers.sql', '004_more_teams.sql', '005_reset.sql', '006_recovery.sql', '007_recovery_corrections.sql', '008_presenter.sql', '009_corrections.sql', '010_redo_retake.sql', '011_decision_count.sql', '012_academy.sql', '013_modules.sql', '014_growth.sql']);
     expect(Object.keys(file.tables)).toEqual(['organization', 'departments', 'schools', 'teams', 'training_sessions', 'lesson_unlocks', 'attempts', 'decisions', 'decision_voids', 'progression_events', 'notes', 'module_runs', 'module_answers']);
     expect(file.checksums.teams.rows).toBe(5);
     expect(file.checksums.attempts.rows).toBe(4);

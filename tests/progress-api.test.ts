@@ -2,7 +2,7 @@
 // order override, replay without XP, and history, including session-team separation.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { LESSONS } from '../shared/generated/lessons.js';
-import { call, resetDb, setupAndSignIn, sql, uuid, asLegacyRun } from './helpers.js';
+import { call, resetDb, setupAndSignIn, softSkillsOnly, sql, uuid, asLegacyRun } from './helpers.js';
 import { closePool } from '../server/db.js';
 import type { TeamCard, TeamHistory, TeamLessonState } from '../shared/types.js';
 
@@ -36,6 +36,7 @@ async function play(week: number, picks: string[], teamId = 1, replay = false) {
 describe('growth and progression', () => {
   beforeEach(async () => {
     await resetDb();
+    await softSkillsOnly(); // the stage follows the eight lessons alone (Academy Stage 3)
     cookie = await setupAndSignIn();
   });
 
@@ -150,6 +151,7 @@ describe('growth and progression', () => {
 describe('growth and setbacks', () => {
   beforeEach(async () => {
     await resetDb();
+    await softSkillsOnly(); // the stage follows the eight lessons alone (Academy Stage 3)
     cookie = await setupAndSignIn();
   });
 
@@ -267,6 +269,7 @@ describe('growth and setbacks', () => {
 describe('voids, abandon, order override and replay', () => {
   beforeEach(async () => {
     await resetDb();
+    await softSkillsOnly(); // the stage follows the eight lessons alone (Academy Stage 3)
     cookie = await setupAndSignIn();
   });
 

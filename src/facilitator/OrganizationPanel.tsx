@@ -7,7 +7,10 @@ import { Button } from '../components/Dialog';
 import { HoldButton } from '../components/HoldButton';
 import { useStore } from '../store';
 import { moduleCountLabel, modulesForTrack, schoolAudience, TRACK_LABEL } from '../../shared/academy';
-import type { AppState, Department } from '../../shared/types';
+import type { AcademySchool, AppState, Department } from '../../shared/types';
+import { SIGNATURE_ICONS, type SignatureIcon } from '../../shared/constants';
+import { SignatureBadge } from '../components/SignatureBadge';
+import { SIGNATURE_LABEL, SignatureGlyph } from '../components/SignatureGlyph';
 
 const input = 'focus-ring mt-1 w-full rounded-lg border border-white/15 bg-night px-3 py-2 text-ink disabled:opacity-50';
 
@@ -175,6 +178,9 @@ function Catalog({ disabled }: { disabled: boolean }) {
       <p className="mt-1 text-sm text-ink-soft">
         <b className="text-ink">Falling-behind look</b>, per school: on, the team's character looks behind after a missed answer in that school's courses until a streak wins it back. Off, it always shows the stage it earned.
       </p>
+      <p className="mt-1 text-sm text-ink-soft">
+        <b className="text-ink">Signature item</b>, per school: a team that completes every open course in a school wears its patch on the sleeve. Name it and choose its emblem.
+      </p>
       {message && <Message text={message.text} ok={message.ok} />}
       <div className="mt-3 space-y-4">
         {academy.schools.map((school) => (
@@ -193,6 +199,7 @@ function Catalog({ disabled }: { disabled: boolean }) {
               />
               Falling-behind look
             </label>
+            <SignatureEditor school={school} disabled={disabled} onMessage={setMessage} />
             {school.courses.length === 0 && <p className="mt-1 text-sm text-ink-faint">No courses yet.</p>}
             <ul className="mt-1 space-y-2">
               {school.courses.map((c) => (
@@ -211,5 +218,52 @@ function Catalog({ disabled }: { disabled: boolean }) {
         ))}
       </div>
     </section>
+  );
+}
+
+/** A school's signature item (Academy Stage 3): its name and emblem, saved together. */
+function SignatureEditor({ school, disabled, onMessage }: { school: AcademySchool; disabled: boolean; onMessage: (m: { text: string; ok: boolean }) => void }) {
+  const [name, setName] = useState(school.signatureName);
+  const [icon, setIcon] = useState<SignatureIcon>(school.signatureIcon);
+  useEffect(() => {
+    setName(school.signatureName);
+    setIcon(school.signatureIcon);
+  }, [school.signatureName, school.signatureIcon]);
+  const dirty = name.trim() !== school.signatureName || icon !== school.signatureIcon;
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    const r = await change('PUT', `/api/schools/${school.id}`, { signatureName: name.trim(), signatureIcon: icon });
+    onMessage(r.ok ? { text: `${school.title}: signature item saved.`, ok: true } : { text: r.message, ok: false });
+  };
+  return (
+    <form onSubmit={save} className="mt-2 rounded-xl border border-white/10 p-3" data-testid={`signature-${school.id}`}>
+      <fieldset disabled={disabled} className="flex flex-wrap items-end gap-3">
+        <SignatureBadge icon={icon} size={36} />
+        <label className="block min-w-[180px] flex-1 text-sm text-ink-soft">
+          Signature item
+          <input className={input} maxLength={40} value={name} onChange={(e) => setName(e.target.value)} data-testid={`signature-name-${school.id}`} />
+        </label>
+        <div role="radiogroup" aria-label={`Emblem for ${school.title}`} className="flex gap-1">
+          {SIGNATURE_ICONS.map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={icon === k}
+              aria-label={SIGNATURE_LABEL[k]}
+              title={SIGNATURE_LABEL[k]}
+              onClick={() => setIcon(k)}
+              className={`focus-ring rounded-lg border p-1 ${icon === k ? 'border-[#f1cf6b] bg-white/10' : 'border-white/10 hover:bg-white/5'}`}
+              data-testid={`signature-icon-${school.id}-${k}`}
+            >
+              <SignatureGlyph icon={k} color={icon === k ? '#f1cf6b' : '#c3cada'} size={24} />
+            </button>
+          ))}
+        </div>
+        <Button type="submit" variant="primary" disabled={!dirty || !name.trim()} data-testid={`signature-save-${school.id}`}>
+          Save
+        </Button>
+      </fieldset>
+    </form>
   );
 }

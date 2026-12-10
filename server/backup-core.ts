@@ -229,6 +229,11 @@ export function compareExports(a: Pick<ExportFile, 'checksums'>, b: Pick<ExportF
 // ---------------------------------------------------------------------------
 const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
+async function hasFunction(db: Queryable, name: string): Promise<boolean> {
+  const { rows } = await db.query(`select exists (select 1 from pg_proc where proname = $1) as ok`, [name]);
+  return (rows[0] as { ok?: boolean } | undefined)?.ok === true;
+}
+
 async function columnsOf(db: Queryable, table: string): Promise<string[]> {
   const r = await db.query(
     `select column_name from information_schema.columns where table_schema = current_schema() and table_name = $1 order by ordinal_position`,
@@ -323,6 +328,10 @@ export async function importAll(db: Queryable, data: unknown): Promise<RestoreRe
     await insertRows(db, 'module_runs', t.module_runs ?? []);
     await insertRows(db, 'module_answers', t.module_answers ?? []);
     if (running.length) await db.query('update training_sessions set ended_at = null where id = any($1::uuid[])', [running]);
+    // An export from before migration 014 has no stage floors or signature items: seed them as the
+    // migration did (the stage each team showed then; the seeded schools' items).
+    if (t.teams.length && !t.teams.some((r) => 'stage_floor' in r) && (await hasFunction(db, 'seed_stage_floors'))) await db.query('select seed_stage_floors()');
+    if (t.schools?.length && !t.schools.some((r) => 'signature_icon' in r) && (await hasFunction(db, 'seed_school_signatures'))) await db.query('select seed_school_signatures()');
 
     // Compare only the columns the file has: an export from before a later migration added a
     // column (for example teams.archived_at) still verifies.
