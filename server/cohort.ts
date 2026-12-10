@@ -15,6 +15,7 @@ import { HttpError, type ApiRequest, type ApiResult } from './http.js';
 import { assertNoActiveSession, getActiveSession, parseTeamId } from './scope.js';
 import { getState } from './handlers.js';
 import { HAS_HISTORY, loadProgress, toIdentity } from './teams.js';
+import { defaultDepartment } from './academy.js';
 import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
 import { LESSONS } from '../shared/generated/lessons.js';
 import { LEGACY_DECISIONS } from '../shared/constants.js';
@@ -23,7 +24,7 @@ import { isCorrection } from '../shared/progression.js';
 import type { AttemptStatus, CohortResults, ResultsLesson, ResultsTeam } from '../shared/types.js';
 
 /** Every table that holds learning history, children first (the order a reset deletes them in). */
-const HISTORY_DELETE_ORDER = ['notes', 'decision_voids', 'progression_events', 'decisions', 'attempts', 'lesson_unlocks', 'training_sessions'];
+const HISTORY_DELETE_ORDER = ['module_answers', 'module_runs', 'notes', 'decision_voids', 'progression_events', 'decisions', 'attempts', 'lesson_unlocks', 'training_sessions'];
 
 /** The five starting teams (the same as migration 001). */
 const DEFAULT_TEAMS = [
@@ -46,6 +47,8 @@ export async function lastHistoryChange(db: Db): Promise<Date | null> {
        (select max(created_at) from decision_voids),
        (select max(created_at) from progression_events),
        (select max(created_at) from notes),
+       (select max(updated_at) from module_runs),
+       (select max(created_at) from module_answers),
        -- a restore brings back rows with their old timestamps, so it counts as a change itself
        (select max(r.at) from data_transfers r where r.kind = 'restore'
           and r.at > coalesce((select max(x.at) from data_transfers x where x.kind = 'reset'), '-infinity'))) as at`,
@@ -162,8 +165,16 @@ export async function buildResults(db: Db): Promise<CohortResults> {
     lastSessionAt: sessions.length ? new Date(Math.max(...sessions.map((s) => (s.ended_at ?? s.started_at).getTime()))).toISOString() : null,
     sessions: sessions.length,
     weeks: CONTENT.curriculum.weeks.map((w) => ({ week: w.week, skill: w.skill, title: lessonOf(w.week)?.title ?? null, ability: w.ability })),
+    moduleCourses: await moduleCourseList(db),
     teams: out,
   };
+}
+
+/** Module courses (Academy Stage 2) with their module titles: each team's progress.modules is reported against them. */
+async function moduleCourseList(db: Db): Promise<NonNullable<CohortResults['moduleCourses']>> {
+  const courses = await query<{ id: string; title: string }>(db, `select id, title from courses where player = 'modules' and status = 'open' order by position, id`);
+  const modules = await query<{ course_id: string; position: number; title: string }>(db, 'select course_id, position, title from modules order by course_id, position');
+  return courses.map((c) => ({ id: c.id, title: c.title, modules: modules.filter((m) => m.course_id === c.id).map((m) => ({ position: Number(m.position), title: m.title })) }));
 }
 
 export async function getResults(_req: ApiRequest): Promise<ApiResult> {
@@ -194,12 +205,13 @@ export async function resetAll(req: ApiRequest): Promise<ApiResult> {
     await query(c, `set local ssa.reset = 'off'`);
     if (parsed.data.teams === 'defaults') {
       await query(c, 'delete from teams');
+      const department = await defaultDepartment(c);
       for (const row of DEFAULT_TEAMS) {
         await query(
           c,
-          `insert into teams (id, team_name, character_name, character_id, pronoun_subject, pronoun_object, pronoun_possessive, palette_key)
-           values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [...row],
+          `insert into teams (id, team_name, character_name, character_id, pronoun_subject, pronoun_object, pronoun_possessive, palette_key, department_id)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [...row, department],
         );
       }
     } else {
@@ -237,9 +249,9 @@ export async function restartTeam(_req: ApiRequest, idRaw: string): Promise<ApiR
     const t = rows[0];
     await query(
       c,
-      `insert into teams (id, team_name, character_name, character_id, pronoun_subject, pronoun_object, pronoun_possessive, palette_key)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [newId, t.team_name, t.character_name, t.character_id, t.pronoun_subject, t.pronoun_object, t.pronoun_possessive, t.palette_key],
+      `insert into teams (id, team_name, character_name, character_id, pronoun_subject, pronoun_object, pronoun_possessive, palette_key, department_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [newId, t.team_name, t.character_name, t.character_id, t.pronoun_subject, t.pronoun_object, t.pronoun_possessive, t.palette_key, t.department_id],
     );
   });
   const state = await getState();

@@ -7,6 +7,8 @@ import { endSession, getState, getTeam, health, startSession, updateIdentity } f
 import { createTeam, removeTeam, restoreTeam } from './team-admin.js';
 import { deleteRuns } from './cleanup.js';
 import { getResults, resetAll, restartTeam } from './cohort.js';
+import { addDepartment, removeDepartment, renameDepartment, updateOrganization, updateSchool } from './academy.js';
+import { answerQuestion, closeRun, completeRun, getLibrary, getModule, getRun, saveRunStep, startRun } from './modules.js';
 
 type Handler = (req: ApiRequest, ...params: string[]) => Promise<ApiResult>;
 interface Route {
@@ -29,6 +31,19 @@ const routes: Route[] = [
   { method: 'PUT', pattern: /^\/api\/auth\/presenter$/, handler: setPresenter, admin: true },
   { method: 'GET', pattern: /^\/api\/state$/, handler: () => getState() },
   { method: 'GET', pattern: /^\/api\/teams\/(\d+)$/, handler: getTeam },
+  { method: 'PUT', pattern: /^\/api\/organization$/, handler: updateOrganization, admin: true },
+  { method: 'POST', pattern: /^\/api\/departments$/, handler: addDepartment, admin: true },
+  { method: 'PUT', pattern: /^\/api\/departments\/([a-z0-9-]{1,40})$/, handler: renameDepartment, admin: true },
+  { method: 'POST', pattern: /^\/api\/departments\/([a-z0-9-]{1,40})\/remove$/, handler: removeDepartment, admin: true },
+  { method: 'PUT', pattern: /^\/api\/schools\/([a-z0-9-]{1,40})$/, handler: updateSchool, admin: true },
+  { method: 'GET', pattern: /^\/api\/courses\/([a-z0-9-]{1,40})\/modules\/(\d{1,2})$/, handler: getModule },
+  { method: 'GET', pattern: /^\/api\/courses\/([a-z0-9-]{1,40})\/library$/, handler: getLibrary },
+  { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/module-runs$/, handler: startRun },
+  { method: 'GET', pattern: /^\/api\/module-runs\/([0-9a-f-]{36})$/, handler: getRun },
+  { method: 'PUT', pattern: /^\/api\/module-runs\/([0-9a-f-]{36})\/step$/, handler: saveRunStep },
+  { method: 'POST', pattern: /^\/api\/module-runs\/([0-9a-f-]{36})\/answers$/, handler: answerQuestion },
+  { method: 'POST', pattern: /^\/api\/module-runs\/([0-9a-f-]{36})\/complete$/, handler: completeRun },
+  { method: 'POST', pattern: /^\/api\/module-runs\/([0-9a-f-]{36})\/close$/, handler: closeRun },
   { method: 'PUT', pattern: /^\/api\/teams\/(\d+)\/identity$/, handler: updateIdentity, admin: true },
   { method: 'POST', pattern: /^\/api\/teams$/, handler: createTeam, admin: true },
   { method: 'POST', pattern: /^\/api\/teams\/(\d+)\/remove$/, handler: removeTeam, admin: true },

@@ -12,7 +12,11 @@ import { stepWeek } from './office/model';
 import { Home, rotateCarousel } from './screens/Home';
 import { Office } from './screens/Office';
 import { StyleFrame } from './screens/StyleFrame';
+import { AcademyHome, CourseScreen, openNth, SchoolScreen } from './screens/Academy';
 import { LessonScreen } from './lesson/LessonScreen';
+import { ModuleScreen } from './modules/ModuleScreen';
+import { LibraryScreen } from './modules/LibraryScreen';
+import { cancelModuleHold, handleLibraryKey, handleModuleKey, handleModuleKeyUp, playModuleKey } from './modules/controls';
 import { cancelHold, handleLessonKey, handleLessonKeyUp } from './lesson/controls';
 import { useStore } from './store';
 import { startLessonClock } from './lesson/clock';
@@ -31,7 +35,25 @@ export function StageContent() {
   // Keyed so each screen change fades in.
   return (
     <div key={screen} className="screen-in absolute inset-0">
-      {screen === 'office' ? <Office /> : screen === 'styleframe' ? <StyleFrame /> : screen === 'lesson' ? <LessonScreen /> : <Home />}
+      {screen === 'office' ? (
+        <Office />
+      ) : screen === 'styleframe' ? (
+        <StyleFrame />
+      ) : screen === 'lesson' ? (
+        <LessonScreen />
+      ) : screen === 'academy' ? (
+        <AcademyHome />
+      ) : screen === 'school' ? (
+        <SchoolScreen />
+      ) : screen === 'course' ? (
+        <CourseScreen />
+      ) : screen === 'module' ? (
+        <ModuleScreen />
+      ) : screen === 'library' ? (
+        <LibraryScreen />
+      ) : (
+        <Home />
+      )}
     </div>
   );
 }
@@ -57,6 +79,21 @@ function handleOfficeKey(e: KeyboardEvent): boolean {
     if (s.officeWeek !== null) s.setOfficeWeek(null);
     else s.setScreen('home');
   } else return false;
+  e.preventDefault();
+  return true;
+}
+
+/** Academy: 1–9 open a school or course, Esc goes up one level (course → school → Academy → team ring). */
+function handleAcademyKey(e: KeyboardEvent): boolean {
+  // A module course's page: 1–9 play that module in the session, L opens the reference library.
+  if (useStore.getState().screen === 'course' && playModuleKey(e.key)) {
+    e.preventDefault();
+    return true;
+  }
+  if (/^[1-9]$/.test(e.key)) {
+    if (!openNth(Number(e.key))) return false;
+  } else if (e.key === 'Escape') useStore.getState().academyBack();
+  else return false;
   e.preventDefault();
   return true;
 }
@@ -92,6 +129,8 @@ export function Shell() {
     if (sessionRunning && screen === 'styleframe') setScreen('home');
     // Lessons are played inside a session; when it ends the stage returns to the office.
     if (!sessionRunning && screen === 'lesson') setScreen('office');
+    // Modules too: when the session ends the stage returns to the course page.
+    if (!sessionRunning && screen === 'module') setScreen('course');
   }, [sessionRunning, screen, setScreen]);
 
   useEffect(() => {
@@ -107,7 +146,10 @@ export function Shell() {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (s.screen === 'office' && handleOfficeKey(e)) return;
       if (s.screen === 'styleframe' && handleStyleFrameKey(e)) return;
+      if ((s.screen === 'academy' || s.screen === 'school' || s.screen === 'course') && handleAcademyKey(e)) return;
       if (s.screen === 'lesson' && handleLessonKey(e)) return;
+      if (s.screen === 'module' && handleModuleKey(e)) return;
+      if (s.screen === 'library' && handleLibraryKey(e)) return;
       if (e.key === 'ArrowRight' && s.screen === 'home') rotateCarousel(1);
       else if (e.key === 'ArrowLeft' && s.screen === 'home') rotateCarousel(-1);
       else if (e.key.toLowerCase() === 'f') toggleFullscreen();
@@ -115,8 +157,12 @@ export function Shell() {
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (useStore.getState().screen === 'lesson') handleLessonKeyUp(e);
+      if (useStore.getState().screen === 'module') handleModuleKeyUp(e);
     };
-    const onBlur = () => cancelHold();
+    const onBlur = () => {
+      cancelHold();
+      cancelModuleHold();
+    };
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);

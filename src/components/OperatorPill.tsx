@@ -1,6 +1,7 @@
 // Compact controls for Presentation Mode: icons with tooltips in the bottom-right corner. Fades
 // after 3 seconds without movement and can be hidden entirely with H. The controls follow the
 // screen on stage (ring, office or style frame). Leaving Presentation Mode always asks first.
+import { useModule } from '../modules/store';
 import type { ReactNode } from 'react';
 import { useIdle } from '../lib/useIdle';
 import { stepWeek } from '../office/model';
@@ -24,6 +25,8 @@ const ICONS = {
   right: 'M9 6l6 6-6 6',
   ring: 'M4 12a8 3.5 0 1 0 16 0a8 3.5 0 1 0-16 0M12 4v4',
   office: 'M3 10l9-6 9 6v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
+  academy: 'M2 9l10-5 10 5-10 5zM6 11v5c3 2.5 9 2.5 12 0v-5M22 9v6',
+  up: 'M6 15l6-6 6 6',
   zoomOut: 'M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12M20 20l-5.5-5.5M7.5 10h5',
   facilitator: 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z',
   lock: 'M5 12.5l4.5 4.5L19 7.5',
@@ -45,6 +48,7 @@ export function OperatorPill() {
   const setStyleFrame = useStore((s) => s.setStyleFrame);
   const session = useStore((s) => s.state?.session);
   const openConfirm = useStore((s) => s.setConfirmFacilitatorOpen);
+  const academyBack = useStore((s) => s.academyBack);
   const idle = useIdle(IDLE_MS);
 
   if (hidden) return null;
@@ -55,15 +59,40 @@ export function OperatorPill() {
       <>
         <Btn label="Previous character (←)" icon="left" onClick={() => rotateCarousel(-1)} disabled={!!session} />
         <Btn label="Next character (→)" icon="right" onClick={() => rotateCarousel(1)} disabled={!!session} />
+        <Btn label="Academy" icon="academy" onClick={() => setScreen('academy')} testId="pill-academy" />
       </>
     );
   } else if (screen === 'office') {
     controls = (
       <>
         <Btn label="Team ring" icon="ring" onClick={() => setScreen('home')} testId="pill-home" />
+        <Btn label="Academy" icon="academy" onClick={() => setScreen('academy')} testId="pill-academy" />
         <Btn label="Previous destination (←)" icon="left" onClick={() => setOfficeWeek(stepWeek(officeWeek, -1))} testId="pill-prev" />
         <Btn label="Next destination (→)" icon="right" onClick={() => setOfficeWeek(stepWeek(officeWeek, 1))} testId="pill-next" />
         <Btn label="Whole office (Esc)" icon="zoomOut" onClick={() => setOfficeWeek(null)} disabled={officeWeek === null} />
+      </>
+    );
+  } else if (screen === 'academy' || screen === 'school' || screen === 'course') {
+    controls = (
+      <>
+        <Btn label="Team ring" icon="ring" onClick={() => setScreen('home')} testId="pill-home" />
+        <Btn label={screen === 'academy' ? 'Team ring (Esc)' : 'Up one level (Esc)'} icon="up" onClick={academyBack} testId="pill-up" />
+      </>
+    );
+  } else if (screen === 'module') {
+    controls = (
+      <>
+        <Btn label="Course page (Esc)" icon="up" onClick={() => useModule.getState().leave()} testId="pill-up" />
+        <Btn label="Back (←)" icon="left" onClick={() => useModule.getState().back()} testId="pill-prev" />
+        <Btn label="Next (→)" icon="right" onClick={() => useModule.getState().next()} testId="pill-next" />
+      </>
+    );
+  } else if (screen === 'library') {
+    controls = (
+      <>
+        <Btn label="Course page (Esc)" icon="up" onClick={academyBack} testId="pill-up" />
+        <Btn label="Previous term (←)" icon="left" onClick={() => useModule.getState().setLibraryIndex(Math.max(0, useModule.getState().libraryIndex - 1))} testId="pill-prev" />
+        <Btn label="Next term (→)" icon="right" onClick={() => useModule.getState().setLibraryIndex(useModule.getState().libraryIndex + 1)} testId="pill-next" />
       </>
     );
   } else if (screen === 'lesson') {

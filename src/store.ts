@@ -2,9 +2,11 @@ import { create } from 'zustand';
 import { api } from './api/client';
 import type { AppState, AuthStatus } from '../shared/types';
 import { MAX_TEAM_ID } from '../shared/constants';
+import { findCourse } from '../shared/academy';
 
 export type Mode = 'facilitator' | 'presentation';
-export type Screen = 'home' | 'office' | 'styleframe' | 'lesson';
+/** academy → school → course: the Academy's catalog (Soft Skills opens the office); a course's module and its reference library. */
+export type Screen = 'home' | 'academy' | 'school' | 'course' | 'module' | 'library' | 'office' | 'styleframe' | 'lesson';
 
 const MODE_KEY = 'ssa-mode';
 const TEAM_KEY = 'ssa-last-team';
@@ -50,6 +52,9 @@ interface Store {
   officeHover: number | null;
   /** Style frame panel shown (0-2). */
   styleFrame: number;
+  /** The Academy school and course on stage (screens 'school' and 'course'). */
+  academySchoolId: string | null;
+  academyCourseId: string | null;
   refreshAuth: () => Promise<void>;
   refreshState: () => Promise<void>;
   setState: (s: AppState) => void;
@@ -57,6 +62,11 @@ interface Store {
   setScreen: (s: Screen) => void;
   setOfficeWeek: (week: number | null) => void;
   setStyleFrame: (i: number) => void;
+  openSchool: (id: string) => void;
+  /** A course that plays in the office (Soft Skills) opens the office; any other opens its course page. */
+  openCourse: (id: string) => void;
+  /** Esc on an Academy screen: module or library → course → school → Academy → team ring. */
+  academyBack: () => void;
   setOfficeHover: (week: number | null) => void;
   selectTeam: (id: number) => void;
   toggleControls: () => void;
@@ -78,6 +88,8 @@ export const useStore = create<Store>((set, get) => ({
   officeWeek: null,
   officeHover: null,
   styleFrame: 0,
+  academySchoolId: null,
+  academyCourseId: null,
 
   refreshAuth: async () => {
     try {
@@ -122,6 +134,20 @@ export const useStore = create<Store>((set, get) => ({
     set({ screen, officeWeek: screen === 'office' ? get().officeWeek : null, officeHover: null });
   },
   setOfficeWeek: (officeWeek) => set({ officeWeek }),
+  openSchool: (id) => {
+    set({ academySchoolId: id });
+    get().setScreen('school');
+  },
+  openCourse: (id) => {
+    const course = get().state ? findCourse(get().state!.academy, id) : null;
+    if (!course) return;
+    set({ academySchoolId: course.schoolId, academyCourseId: id });
+    get().setScreen(course.player === 'office' && course.status === 'open' ? 'office' : 'course');
+  },
+  academyBack: () => {
+    const { screen, setScreen } = get();
+    setScreen(screen === 'module' || screen === 'library' ? 'course' : screen === 'course' ? 'school' : screen === 'school' ? 'academy' : 'home');
+  },
   setStyleFrame: (i) => set({ styleFrame: ((i % 3) + 3) % 3 }),
   setOfficeHover: (officeHover) => set({ officeHover }),
   selectTeam: (id) => {

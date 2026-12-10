@@ -287,3 +287,6 @@ body {
   .guide-card-page { font-size: 11.5pt; }
   .guide-card-role, .guide-card-draft, .guide-private, .guide-private-row { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Module hold-to-lock-in bar (src/modules/ModuleScreen.tsx). */
+@keyframes hold-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }

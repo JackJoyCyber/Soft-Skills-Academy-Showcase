@@ -84,7 +84,7 @@ describe('teams and session-team separation', () => {
     expect(state.teams[0].progress).not.toBeNull();
     for (const t of state.teams.slice(1)) {
       expect(t.progress).toBeNull();
-      expect(Object.keys(t).sort()).toEqual(['characterId', 'characterName', 'id', 'inSession', 'paletteKey', 'progress', 'pronouns', 'teamName']);
+      expect(Object.keys(t).sort()).toEqual(['characterId', 'characterName', 'departmentId', 'id', 'inSession', 'paletteKey', 'progress', 'pronouns', 'teamName']);
     }
   });
 

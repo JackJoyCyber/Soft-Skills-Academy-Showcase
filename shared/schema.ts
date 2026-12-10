@@ -213,3 +213,83 @@ export type ContentBundle = z.infer<typeof contentBundleSchema>;
 export type Curriculum = z.infer<typeof curriculumSchema>;
 export type WeekInfo = Curriculum['weeks'][number];
 export type Progression = z.infer<typeof progressionSchema>;
+
+// ---------------------------------------------------------------------------
+// Module courses (content/courses/<course>/module-NN.json; Academy Stage 2). A module is a short
+// facilitator-run session: an intro, 4-6 term cards, 3-4 "what is the caller asking?" decisions and a
+// recall check. Fields marked "guide" are the facilitator's script, never on stage. Further rules (word
+// limits, one right answer, example.com only, related terms that exist) are in shared/modules.ts.
+// ---------------------------------------------------------------------------
+const slug = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(40);
+
+/** Who handles what: the course's handoff roles (a generic draft until the owner corrects it). */
+export const handoffSchema = z
+  .object({
+    draft: z.boolean(),
+    note: text,
+    roles: z.array(z.object({ id: slug, name: text, handles: text }).strict()).min(2).max(8),
+    rules: z.array(text).min(1).max(12),
+  })
+  .strict();
+
+export const termCardSchema = z
+  .object({
+    id: slug,
+    term: text,
+    definition: text,
+    analogy: text,
+    callersSay: z.array(text).min(1).max(2),
+    mixUp: text,
+    handledBy: slug,
+    handoff: text,
+    related: z.array(slug).max(4).default([]),
+    example: text,
+    ask: text, // guide: a question to the room
+  })
+  .strict();
+
+const answerChoice = z.object({ key: choiceKey, text }).strict();
+
+export const callerDecisionSchema = z
+  .object({
+    id: z.string().regex(/^c[1-4]$/),
+    caller: text,
+    question: text,
+    choices: z.array(answerChoice).length(4),
+    answer: choiceKey,
+    explain: text,
+    handledBy: slug,
+    listenFor: text, // guide
+  })
+  .strict();
+
+export const recallItemSchema = z
+  .object({
+    id: z.string().regex(/^r[1-5]$/),
+    prompt: text,
+    choices: z.array(answerChoice).length(4),
+    answer: choiceKey,
+    why: text,
+  })
+  .strict();
+
+export const moduleContentSchema = z
+  .object({
+    course: slug,
+    position: z.number().int().min(1).max(50),
+    title: text,
+    status: z.enum(['draft', 'published']),
+    minutes: z.object({ live: z.number().int().min(5).max(30), self: z.number().int().min(5).max(30) }).strict(),
+    intro: z.object({ headline: text, points: z.array(text).min(1).max(3), say: text /* guide */ }).strict(),
+    terms: z.array(termCardSchema).min(4).max(6),
+    decisions: z.array(callerDecisionSchema).min(3).max(4),
+    recall: z.array(recallItemSchema).min(3).max(5),
+    wrap: z.object({ takeaway: text, say: text /* guide */ }).strict(),
+  })
+  .strict();
+
+export type Handoff = z.infer<typeof handoffSchema>;
+export type TermCard = z.infer<typeof termCardSchema>;
+export type CallerDecision = z.infer<typeof callerDecisionSchema>;
+export type RecallItem = z.infer<typeof recallItemSchema>;
+export type ModuleContent = z.infer<typeof moduleContentSchema>;

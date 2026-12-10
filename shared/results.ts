@@ -46,6 +46,31 @@ export const csvCell = (v: string | number) => {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
+/** A team's module course results: modules completed, and right answers of all (first completed runs). */
+export function moduleTotals(t: ResultsTeam, courseId: string): { done: number; right: number; total: number } {
+  const p = t.progress.modules?.[courseId];
+  const scores = Object.values(p?.scores ?? {});
+  return { done: p?.done.length ?? 0, right: scores.reduce((n, x) => n + x.right, 0), total: scores.reduce((n, x) => n + x.total, 0) };
+}
+
+function moduleSection(t: ResultsTeam, courses: NonNullable<CohortResults['moduleCourses']>): string {
+  return courses
+    .map((c) => {
+      const p = t.progress.modules?.[c.id];
+      const m = moduleTotals(t, c.id);
+      const rows = c.modules
+        .map((x) => {
+          const sc = p?.scores[x.position];
+          return `<tr><td>${x.position}</td><td>${esc(x.title)}</td><td>${sc ? 'Completed' : '<span class="muted">Not yet</span>'}</td><td class="n">${sc ? `${sc.right} of ${sc.total}` : ''}</td></tr>`;
+        })
+        .join('');
+      return `<h3>${esc(c.title)}</h3>
+<p class="small">${m.done} of ${c.modules.length} modules completed${m.total ? ` · ${m.right} of ${m.total} answers right` : ''}. Module results don't add XP yet.</p>
+<table class="small"><thead><tr><th>Module</th><th></th><th>Status</th><th class="n">Right</th></tr></thead><tbody>${rows}</tbody></table>`;
+    })
+    .join('');
+}
+
 export function resultsToCsv(r: CohortResults): string {
   const head = [
     'Team',
@@ -63,6 +88,8 @@ export function resultsToCsv(r: CohortResults): string {
     ...TRAITS.map(cap),
     'Sessions',
     'Corrections (XP)',
+    // Module courses (Academy Stage 2): modules completed, and right answers of all in them.
+    ...(r.moduleCourses ?? []).flatMap((c) => [`${c.title}: modules completed`, `${c.title}: right answers`]),
   ];
   const rows = r.teams.map((t) => {
     const s = strongestShare(t);
@@ -82,6 +109,10 @@ export function resultsToCsv(r: CohortResults): string {
       ...TRAITS.map((k) => t.progress.traits[k]),
       t.sessions,
       t.corrections.reduce((n, c) => n + c.xp, 0),
+      ...(r.moduleCourses ?? []).flatMap((c) => {
+        const m = moduleTotals(t, c.id);
+        return [m.done, m.total ? `${m.right} of ${m.total}` : ''];
+      }),
     ];
   });
   return [head, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
@@ -138,7 +169,7 @@ function lessonRows(t: ResultsTeam): string {
     : '<p class="muted">No lessons played.</p>';
 }
 
-function teamSection(t: ResultsTeam, max: number, first: boolean): string {
+function teamSection(t: ResultsTeam, max: number, first: boolean, courses: NonNullable<CohortResults['moduleCourses']> = []): string {
   const p = t.progress;
   const s = strongestShare(t);
   const traits = TRAITS.map((k) => {
@@ -161,6 +192,7 @@ ${t.removedAt ? `<p class="note">Removed from the ring on ${day(t.removedAt)}; i
 ${lessonRows(t)}
 ${t.corrections.length ? `<h3>Corrections</h3>${t.corrections.map((c) => `<div class="small">${day(c.at)}${c.week ? ` · Week ${c.week}` : ''}: ${signed(c.xp)} XP${traitText(c.traits)}: ${esc(c.reason)}</div>`).join('')}` : ''}
 ${t.openedEarly.length ? `<p class="small muted">Opened early: ${t.openedEarly.map((u) => `week ${u.week}${u.reason ? ` (${esc(u.reason)})` : ''}`).join('; ')}</p>` : ''}
+${moduleSection(t, courses)}
 </section>`;
 }
 
@@ -214,7 +246,7 @@ export function resultsToHtml(r: CohortResults): string {
 <table><thead><tr><th>Team</th><th>Character</th><th class="n">Level</th><th class="n">XP</th><th>Stage</th><th class="n">Lessons</th><th class="n">Strongest</th><th>Abilities</th></tr></thead><tbody>${summary}</tbody></table>
 <p class="small muted">Lessons: completed out of 8. Strongest: decisions where the team chose the strongest move.</p>
 ${r.team ? '' : byLesson(r)}
-${r.teams.map((t) => teamSection(t, max, false)).join('\n')}
+${r.teams.map((t) => teamSection(t, max, false, r.moduleCourses ?? [])).join('\n')}
 <p class="small muted" style="margin-top:40px">Content version ${esc(r.contentVersion)}. The full data export (JSON) downloaded alongside this report can restore everything into the app.</p>
 </main></body></html>
 `;

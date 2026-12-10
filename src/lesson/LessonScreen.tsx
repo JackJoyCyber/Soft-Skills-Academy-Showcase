@@ -179,12 +179,18 @@ export function useLiveLook(team: TeamCard): { stage: number; mess: number } {
   const attempt = useLesson((s) => s.attempt);
   const decisions = useLesson((s) => s.decisions);
   const lesson = useLesson((s) => s.lesson);
+  // The Soft Skills school's falling-behind setting (Admin → Organization & Academy).
+  const behindLook = useStore((s) => {
+    const academy = s.state?.academy;
+    const school = academy?.schools.find((x) => x.courses.some((c) => c.id === 'soft-skills'));
+    return school?.behindLook ?? true;
+  });
   const p = team.progress;
   if (!p) return { stage: 1, mess: 0 };
   if (!attempt || !lesson || attempt.kind !== 'original' || attempt.approvedAt || attempt.status === 'abandoned') return { stage: p.stage, mess: p.mess };
   const order = new Map(lesson.decisions.map((d, i) => [d.key, i]));
   const locked = [...decisions].sort((a, b) => (order.get(a.decisionKey) ?? 0) - (order.get(b.decisionKey) ?? 0)).map((d): Outcome => (d.rating === 'strongest' ? 'hit' : 'miss'));
-  const look = lookFor(CONTENT.progression, [...p.outcomes, ...locked], p.lessonsApproved);
+  const look = lookFor(CONTENT.progression, [...p.outcomes, ...locked], p.lessonsApproved, behindLook);
   return { stage: look.stage, mess: look.mess };
 }
 

@@ -10,6 +10,7 @@ import { CONTENT_VERSION, PALETTE, paletteHex } from '../lib/content';
 import { useIsFacilitator, useStore } from '../store';
 import type { AppState, TeamCard } from '../../shared/types';
 import { LessonPanel } from './LessonPanel';
+import { LibraryPanel, ModulePanel } from './ModulePanel';
 import { HistoryPanel } from './HistoryPanel';
 import { useExportPrompt } from './DataPanel';
 import { LookPicker } from './TeamsPanel';
@@ -33,6 +34,8 @@ export function FacilitatorPanel() {
       </section>
 
       {screen === 'lesson' && session && <LessonPanel />}
+      {screen === 'module' && <ModulePanel />}
+      <LibraryPanel />
 
       <StageNav sessionRunning={!!session} />
 
@@ -97,9 +100,12 @@ function StageNav({ sessionRunning }: { sessionRunning: boolean }) {
   return (
     <section className="rounded-2xl border border-white/10 bg-night-2 p-5" data-testid="stage-nav">
       <h2 className="text-lg font-bold text-ink">On stage</h2>
-      <div className="mt-3 grid grid-cols-4 gap-1.5">
+      <div className="mt-3 grid grid-cols-3 gap-1.5">
         <button type="button" className={tab(screen === 'home')} onClick={() => setScreen('home')} data-testid="nav-home">
           Team ring
+        </button>
+        <button type="button" className={tab(screen === 'academy' || screen === 'school' || screen === 'course' || screen === 'module' || screen === 'library')} onClick={() => setScreen('academy')} title="Schools and courses" data-testid="nav-academy">
+          Academy
         </button>
         <button type="button" className={tab(screen === 'office')} onClick={() => setScreen('office')} data-testid="nav-office">
           Office
@@ -126,6 +132,11 @@ function StageNav({ sessionRunning }: { sessionRunning: boolean }) {
         </button>
       </div>
       {screen === 'office' && <p className="mt-3 text-sm text-ink-soft">Showing {team.teamName}'s office. Click a destination or press 1–8.</p>}
+      {(screen === 'academy' || screen === 'school' || screen === 'course') && (
+        <p className="mt-3 text-sm text-ink-soft" data-testid="academy-hint">
+          The Academy for {team.teamName}: click a school or course, or press its number; Esc goes back. Soft Skills opens the office. On a module course's page, 1–9 play a module in the session and L opens the reference library.
+        </p>
+      )}
       {screen === 'styleframe' && (
         <div className="mt-3 flex items-center justify-between text-sm text-ink-soft">
           <span>Frame {styleFrame + 1} of 3</span>
@@ -303,6 +314,7 @@ export function IdentityEditor({ disabled }: { disabled: boolean }) {
         pronouns: { subject: draft.subject.trim(), object: draft.object.trim(), possessive: draft.possessive.trim() },
         paletteKey: draft.paletteKey,
         characterId: draft.characterId,
+        departmentId: draft.departmentId ?? undefined,
       });
       setState(next);
       setMessage('Saved.');
@@ -338,6 +350,22 @@ export function IdentityEditor({ disabled }: { disabled: boolean }) {
             </label>
           ))}
         </div>
+        <label className="block text-sm text-ink-soft">
+          Home department
+          <select
+            className={input}
+            value={draft.departmentId ?? ''}
+            onChange={(e) => setDraft({ ...draft, departmentId: e.target.value || null })}
+            data-testid="edit-department"
+          >
+            {!draft.departmentId && <option value="">None</option>}
+            {state.academy.departments.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <div>
           <div className="text-sm text-ink-soft">Look</div>
           <LookPicker
@@ -391,6 +419,7 @@ function toDraft(t: TeamCard) {
     possessive: t.pronouns.possessive,
     paletteKey: t.paletteKey,
     characterId: t.characterId,
+    departmentId: t.departmentId,
   };
 }
 

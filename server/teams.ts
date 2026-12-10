@@ -5,6 +5,7 @@ import { LESSONS } from '../shared/generated/lessons.js';
 import { levelForXp, lookFor, totalsFromLedger, type LedgerEvent, type Outcome } from '../shared/progression.js';
 import type { TeamIdentity, TeamProgressSummary } from '../shared/types.js';
 import { LEGACY_DECISIONS, REMOVED_KEEP_DAYS } from '../shared/constants.js';
+import { loadModuleProgress } from './modules.js';
 
 interface TeamRow {
   id: number;
@@ -15,6 +16,7 @@ interface TeamRow {
   pronoun_object: string;
   pronoun_possessive: string;
   palette_key: string;
+  department_id: string | null;
 }
 
 export function toIdentity(r: TeamRow): TeamIdentity {
@@ -25,6 +27,7 @@ export function toIdentity(r: TeamRow): TeamIdentity {
     characterId: r.character_id,
     pronouns: { subject: r.pronoun_subject, object: r.pronoun_object, possessive: r.pronoun_possessive },
     paletteKey: r.palette_key,
+    departmentId: r.department_id ?? null,
   };
 }
 
@@ -159,6 +162,13 @@ export async function loadProgress(db: Db, teamIds: number[]): Promise<Map<numbe
   );
 
   const outcomes = await approvedOutcomes(db, teamIds);
+  // The Soft Skills school's falling-behind setting.
+  const behind = await query<{ behind_look: boolean }>(
+    db,
+    `select coalesce((select s.behind_look from courses c join schools s on s.id = c.school_id where c.id = 'soft-skills'), true) as behind_look`,
+  );
+  const behindLook = behind[0]?.behind_look !== false;
+  const modules = await loadModuleProgress(db, teamIds);
 
   const out = new Map<number, TeamProgressSummary>();
   for (const { team_id } of visible) {
@@ -174,7 +184,7 @@ export async function loadProgress(db: Db, teamIds: number[]): Promise<Map<numbe
     // Growth counts once approved: the character follows the approved decisions (strongest moves,
     // setbacks and streaks; shared/progression.ts).
     const mineOutcomes = outcomes.get(id) ?? [];
-    const look = lookFor(p, mineOutcomes, approved);
+    const look = lookFor(p, mineOutcomes, approved, behindLook);
     // Week → how many of its questions wait to be answered again.
     const redo: Record<number, number> = {};
     for (const r of answered) {
@@ -203,6 +213,7 @@ export async function loadProgress(db: Db, teamIds: number[]): Promise<Map<numbe
       redoQuestions: redo,
       retakenWeeks: retaken.filter((r) => Number(r.team_id) === id).map((r) => Number(r.week)).sort((a, b) => a - b),
       abilities: totals.abilities,
+      modules: modules.get(id) ?? {},
       traits: totals.traits,
     });
   }

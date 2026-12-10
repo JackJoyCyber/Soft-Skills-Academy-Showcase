@@ -5,6 +5,7 @@ import { requireFacilitator } from './auth.js';
 import { assertNoActiveSession, assertTeamAccessible, getActiveSession, parseTeamId } from './scope.js';
 import { loadArchived, loadIdentities, loadProgress } from './teams.js';
 import { recordPendingGrowth } from './lessons.js';
+import { assertDepartment, loadAcademy } from './academy.js';
 import { MAX_TEAM_ID } from '../shared/constants.js';
 import { CONTENT, CONTENT_VERSION } from '../shared/generated/content.js';
 import type { AppState, TeamCard } from '../shared/types.js';
@@ -22,7 +23,8 @@ export async function getState(): Promise<ApiResult> {
     inSession: session?.teamId === t.id,
   }));
   const archivedTeams = await loadArchived(db);
-  const body: AppState = { session, teams, archivedTeams, contentVersion: CONTENT_VERSION };
+  const academy = await loadAcademy(db);
+  const body: AppState = { session, teams, archivedTeams, contentVersion: CONTENT_VERSION, academy };
   return { status: 200, body };
 }
 
@@ -79,6 +81,8 @@ export const identitySchema = z.object({
   paletteKey: z.enum(paletteKeys),
   /** The drawn look. Optional so a save queued before looks could change still applies. */
   characterId: z.enum(lookIds).optional(),
+  /** The team's home department (Academy). Optional so a save queued before departments still applies. */
+  departmentId: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
 });
 
 export async function updateIdentity(req: ApiRequest, idRaw: string): Promise<ApiResult> {
@@ -93,12 +97,13 @@ export async function updateIdentity(req: ApiRequest, idRaw: string): Promise<Ap
       const taken = await query(c, 'select 1 from teams where character_id = $1 and archived_at is null and id <> $2', [d.characterId, teamId]);
       if (taken.length) throw new HttpError(409, 'look_taken', 'Another team already has that look. Choose a different one.');
     }
+    if (d.departmentId) await assertDepartment(c, d.departmentId);
     const updated = await query(
       c,
       `update teams set team_name=$2, character_name=$3, pronoun_subject=$4, pronoun_object=$5,
-         pronoun_possessive=$6, palette_key=$7, character_id=coalesce($8, character_id), updated_at=now()
+         pronoun_possessive=$6, palette_key=$7, character_id=coalesce($8, character_id), department_id=coalesce($9, department_id), updated_at=now()
        where id=$1 and archived_at is null returning id`,
-      [teamId, d.teamName, d.characterName, d.pronouns.subject, d.pronouns.object, d.pronouns.possessive, d.paletteKey, d.characterId ?? null],
+      [teamId, d.teamName, d.characterName, d.pronouns.subject, d.pronouns.object, d.pronouns.possessive, d.paletteKey, d.characterId ?? null, d.departmentId ?? null],
     );
     if (!updated.length) throw new HttpError(404, 'no_team', 'Team not found.');
   });

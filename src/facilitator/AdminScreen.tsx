@@ -17,12 +17,14 @@ import { IdentityEditor } from './FacilitatorPanel';
 import { SignInPanel } from './SignInPanel';
 import { TeamResults } from './TeamResults';
 import { TeamsPanel } from './TeamsPanel';
+import { OrganizationPanel } from './OrganizationPanel';
 
-export type AdminTab = 'teams' | 'history' | 'data' | 'signin';
+export type AdminTab = 'teams' | 'history' | 'data' | 'organization' | 'signin';
 const TABS: { id: AdminTab; label: string }[] = [
   { id: 'teams', label: 'Teams' },
   { id: 'history', label: 'History & corrections' },
   { id: 'data', label: 'Data & finishing a group' },
+  { id: 'organization', label: 'Organization & Academy' },
   { id: 'signin', label: 'Sign-in' },
 ];
 
@@ -87,6 +89,7 @@ export function AdminScreen() {
             <TeamResults />
           </div>
         )}
+        {tab === 'organization' && <OrganizationPanel disabled={!!session} />}
         {tab === 'signin' && (
           <div className="max-w-[720px]">
             <SignInPanel />

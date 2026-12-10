@@ -147,7 +147,7 @@ describe('session-team separation with Team A in session and Team B holding prog
     noTeamB(r);
     for (const t of s.teams.filter((x) => x.id !== A)) {
       expect(t.progress, `team ${t.id}`).toBeNull();
-      expect(Object.keys(t).sort()).toEqual(['characterId', 'characterName', 'id', 'inSession', 'paletteKey', 'progress', 'pronouns', 'teamName']);
+      expect(Object.keys(t).sort()).toEqual(['characterId', 'characterName', 'departmentId', 'id', 'inSession', 'paletteKey', 'progress', 'pronouns', 'teamName']);
     }
     expect(s.teams.find((t) => t.id === A)!.progress).not.toBeNull();
   });

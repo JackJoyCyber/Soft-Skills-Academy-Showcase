@@ -15,6 +15,10 @@ export const EXPORT_VERSION = 1;
 
 /** Tables in foreign-key order. Each is sorted by its primary key. */
 export const EXPORT_TABLES = [
+  // The organization's settings and departments (with their schools), since migration 012.
+  ['organization', 'id'],
+  ['departments', 'id'],
+  ['schools', 'id'],
   ['teams', 'id'],
   ['training_sessions', 'id'],
   ['lesson_unlocks', 'id'],
@@ -23,11 +27,29 @@ export const EXPORT_TABLES = [
   ['decision_voids', 'decision_id'],
   ['progression_events', 'id'],
   ['notes', 'id'],
+  // Module runs and their answers (Academy Stage 2), since migration 013.
+  ['module_runs', 'id'],
+  ['module_answers', 'id'],
 ] as const;
 export type ExportTable = (typeof EXPORT_TABLES)[number][0];
 const TABLE_NAMES = EXPORT_TABLES.map(([t]) => t) as ExportTable[];
-/** Tables that must be empty before a restore (the migrations seed the starting teams). */
-const HISTORY_TABLES = TABLE_NAMES.filter((t) => t !== 'teams');
+/** Settings an older export doesn't have (it came from before migration 012): the database keeps its own. */
+export const OPTIONAL_SETTINGS = ['organization', 'departments', 'schools'] as const;
+/** History an older export doesn't have (before migration 013): there was none. */
+export const OPTIONAL_HISTORY = ['module_runs', 'module_answers'] as const;
+export const OPTIONAL_TABLES = [...OPTIONAL_SETTINGS, ...OPTIONAL_HISTORY] as const;
+export type OptionalTable = (typeof OPTIONAL_TABLES)[number];
+type SettingsTable = (typeof OPTIONAL_SETTINGS)[number];
+type RequiredTable = Exclude<ExportTable, OptionalTable>;
+const isOptional = (t: string) => (OPTIONAL_TABLES as readonly string[]).includes(t);
+/** Settings and identities a restore replaces; every other table must be empty before a restore. */
+const SETTINGS_TABLES: ExportTable[] = [...OPTIONAL_SETTINGS, 'teams'];
+const HISTORY_TABLES = TABLE_NAMES.filter((t) => !SETTINGS_TABLES.includes(t));
+/** The tables a file (or a set of checksums) holds, in export order. */
+const present = (obj: object) => TABLE_NAMES.filter((t) => t in obj);
+
+export type ExportTables = Record<RequiredTable, Row[]> & Partial<Record<OptionalTable, Row[]>>;
+export type ExportChecksums = Record<RequiredTable, Checksum> & Partial<Record<OptionalTable, Checksum>>;
 
 type Row = Record<string, unknown>;
 export interface Checksum {
@@ -41,8 +63,8 @@ export interface ExportFile {
   contentVersion: string;
   migrations: string[];
   note: string;
-  tables: Record<ExportTable, Row[]>;
-  checksums: Record<ExportTable, Checksum>;
+  tables: ExportTables;
+  checksums: ExportChecksums;
   /** SHA-256 of the canonical checksums object: one fingerprint for the whole file. */
   sha256: string;
 }
@@ -89,19 +111,24 @@ export function canonical(value: unknown): string {
 
 export const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
-export function checksumTables(tables: Record<ExportTable, Row[]>): Record<ExportTable, Checksum> {
-  return Object.fromEntries(TABLE_NAMES.map((t) => [t, { rows: tables[t].length, sha256: sha256(canonical(tables[t])) }])) as Record<ExportTable, Checksum>;
+/** Checksums of the tables given (an older export has fewer tables; its checksums stay as they were). */
+export function checksumTables(tables: ExportTables): ExportChecksums {
+  const all = tables as Record<ExportTable, Row[]>;
+  return Object.fromEntries(present(tables).map((t) => [t, { rows: all[t].length, sha256: sha256(canonical(all[t])) }])) as ExportChecksums;
 }
 
-export const fileFingerprint = (checksums: Record<ExportTable, Checksum>) => sha256(canonical(checksums));
-export const totalRows = (checksums: Record<ExportTable, Checksum>) => Object.values(checksums).reduce((n, c) => n + c.rows, 0);
+export const fileFingerprint = (checksums: ExportChecksums) => sha256(canonical(checksums));
+export const totalRows = (checksums: ExportChecksums) => Object.values(checksums as Record<string, Checksum>).reduce((n, c) => n + c.rows, 0);
 
 // ---------------------------------------------------------------------------
 // Export
 // ---------------------------------------------------------------------------
-async function readTables(db: Queryable): Promise<Record<ExportTable, Row[]>> {
+async function readTables(db: Queryable): Promise<ExportTables> {
   const out = {} as Record<ExportTable, Row[]>;
+  // EXPORT_TABLES order: the settings first. A database from before migration 012 (or 013) lacks the newer
+  // tables (the nightly job can run before production is migrated): its export reads like an older export.
   for (const [table, key] of EXPORT_TABLES) {
+    if (isOptional(table) && !(await db.query('select to_regclass($1) as t', [table])).rows[0].t) continue;
     const r = await db.query(`select coalesce(jsonb_agg(to_jsonb(t) order by t.${key}), '[]'::jsonb) as rows from ${table} t`);
     out[table] = r.rows[0].rows as Row[];
   }
@@ -109,10 +136,11 @@ async function readTables(db: Queryable): Promise<Record<ExportTable, Row[]>> {
 }
 
 /** Keeps, per table, only the columns that appear in the file's rows. */
-function projectOnto(tables: Record<ExportTable, Row[]>, like: Record<ExportTable, Row[]>): Record<ExportTable, Row[]> {
+function projectOnto(read: ExportTables, like: ExportTables): ExportTables {
+  const tables = read as Record<ExportTable, Row[]>;
   const out = {} as Record<ExportTable, Row[]>;
-  for (const t of TABLE_NAMES) {
-    const keys = new Set(like[t].flatMap((r) => Object.keys(r)));
+  for (const t of present(like)) {
+    const keys = new Set((like as Record<ExportTable, Row[]>)[t].flatMap((r) => Object.keys(r)));
     out[t] = keys.size ? tables[t].map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => keys.has(k)))) : tables[t];
   }
   return out;
@@ -170,24 +198,29 @@ export function verifyExport(data: unknown): ExportFile {
   const extra = Object.keys(f.tables!).filter((t) => !TABLE_NAMES.includes(t as ExportTable));
   if (extra.length) bad(`Unknown tables in the file: ${extra.join(', ')}.`);
   for (const t of TABLE_NAMES) {
-    const rows = f.tables![t];
+    const rows = (f.tables as Record<string, unknown>)[t];
+    if (rows === undefined && isOptional(t)) continue; // an export from before migration 012 or 013
     if (!Array.isArray(rows) || !rows.every((r) => r && typeof r === 'object' && !Array.isArray(r))) bad(`Table ${t} is missing or damaged.`);
   }
-  const actual = checksumTables(f.tables as Record<ExportTable, Row[]>);
-  const wrong = TABLE_NAMES.filter((t) => f.checksums![t]?.rows !== actual[t].rows || f.checksums![t]?.sha256 !== actual[t].sha256);
+  const actual = checksumTables(f.tables as ExportTables) as Record<ExportTable, Checksum>;
+  const claimed = f.checksums as Partial<Record<ExportTable, Checksum>>;
+  const wrong = TABLE_NAMES.filter((t) => (t in actual || t in claimed) && (claimed[t]?.rows !== actual[t]?.rows || claimed[t]?.sha256 !== actual[t]?.sha256));
   if (wrong.length) {
     throw new BackupError('checksum_mismatch', `The file was changed or damaged after it was exported (${wrong.join(', ')} ${wrong.length === 1 ? 'does' : 'do'} not match its checksum).`);
   }
-  if (f.sha256 !== fileFingerprint(actual)) throw new BackupError('checksum_mismatch', 'The file fingerprint does not match its tables.');
+  if (f.sha256 !== fileFingerprint(actual as ExportChecksums)) throw new BackupError('checksum_mismatch', 'The file fingerprint does not match its tables.');
   return f as ExportFile;
 }
 
 /** Compares two exports table by table (row count and checksum). */
+/** Compares two exports table by table (row count and checksum), over the tables the first one holds. */
 export function compareExports(a: Pick<ExportFile, 'checksums'>, b: Pick<ExportFile, 'checksums'>): TableReport[] {
-  return TABLE_NAMES.map((t) => ({
+  const x = a.checksums as Record<ExportTable, Checksum>;
+  const y = b.checksums as Partial<Record<ExportTable, Checksum>>;
+  return present(x).map((t) => ({
     table: t,
-    rows: a.checksums[t].rows,
-    match: a.checksums[t].rows === b.checksums[t]?.rows && a.checksums[t].sha256 === b.checksums[t]?.sha256,
+    rows: x[t].rows,
+    match: x[t].rows === y[t]?.rows && x[t].sha256 === y[t]?.sha256,
   }));
 }
 
@@ -212,6 +245,28 @@ async function insertRows(db: Queryable, table: ExportTable, rows: Row[]) {
   if (unknown.length) throw new BackupError('newer_schema', `Table ${table} has columns this database does not know (${unknown.join(', ')}). Update the app first.`);
   const list = cols.filter((c) => keys.has(c)).map(ident).join(', ');
   await db.query(`insert into ${table} (${list}) select ${list} from jsonb_populate_recordset(null::${table}, $1::jsonb)`, [JSON.stringify(rows)]);
+}
+
+/**
+ * Replaces a settings table with the file's rows: inserts or updates each row by its key, then deletes the
+ * rows the file doesn't have (a department's school goes with it; one the catalog's courses use stays, and
+ * the restore then fails its check and changes nothing).
+ */
+async function replaceSettings(db: Queryable, table: SettingsTable, key: string, rows: Row[]) {
+  const cols = await columnsOf(db, table);
+  const keys = new Set(rows.flatMap((r) => Object.keys(r)));
+  const unknown = [...keys].filter((k) => !cols.includes(k));
+  if (unknown.length) throw new BackupError('newer_schema', `Table ${table} has columns this database does not know (${unknown.join(', ')}). Update the app first.`);
+  await db.query(`delete from ${table} where not (${ident(key)}::text = any($1::text[]))`, [rows.map((r) => String(r[key]))]);
+  if (!rows.length) return;
+  const use = cols.filter((c) => keys.has(c));
+  const list = use.map(ident).join(', ');
+  const set = use.filter((c) => c !== key).map((c) => `${ident(c)} = excluded.${ident(c)}`).join(', ');
+  await db.query(
+    `insert into ${table} (${list}) select ${list} from jsonb_populate_recordset(null::${table}, $1::jsonb)
+     on conflict (${ident(key)}) do ${set ? `update set ${set}` : 'nothing'}`,
+    [JSON.stringify(rows)],
+  );
 }
 
 /** Counts history rows: a restore only goes into a database with none. */
@@ -243,7 +298,17 @@ export async function importAll(db: Queryable, data: unknown): Promise<RestoreRe
     // With no history, the target's teams are only the seeded or edited identities: the file's
     // teams replace them all (teams added or removed since the migrations seeded five).
     await db.query('delete from teams');
+    // The organization's settings and departments (with their schools) are the file's. An export from
+    // before migration 012 has none: this database keeps its own.
+    for (const table of OPTIONAL_SETTINGS) {
+      const rows = t[table];
+      if (rows) await replaceSettings(db, table, 'id', rows);
+    }
     await insertRows(db, 'teams', t.teams);
+    // Teams from before departments (migration 012) get the first department, as the migration gave them.
+    if (!t.teams.some((r) => 'department_id' in r)) {
+      await db.query('update teams set department_id = (select id from departments order by position, created_at, id limit 1) where department_id is null');
+    }
     // A session still running at export time is restored as running, but only after every other
     // row is in: while a session is active the database refuses other teams' rows.
     const running = t.training_sessions.filter((s) => s.ended_at === null).map((s) => s.id);
@@ -255,6 +320,8 @@ export async function importAll(db: Queryable, data: unknown): Promise<RestoreRe
     await insertRows(db, 'progression_events', t.progression_events.filter((e) => e.kind !== 'void'));
     await insertRows(db, 'progression_events', t.progression_events.filter((e) => e.kind === 'void'));
     await insertRows(db, 'notes', t.notes);
+    await insertRows(db, 'module_runs', t.module_runs ?? []);
+    await insertRows(db, 'module_answers', t.module_answers ?? []);
     if (running.length) await db.query('update training_sessions set ended_at = null where id = any($1::uuid[])', [running]);
 
     // Compare only the columns the file has: an export from before a later migration added a

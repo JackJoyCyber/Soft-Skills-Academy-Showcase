@@ -10,6 +10,7 @@ import { getState, identitySchema, lookIds } from './handlers.js';
 import { CONTENT } from '../shared/generated/content.js';
 import { MAX_ACTIVE_TEAMS, MAX_TEAM_ID, REMOVED_KEEP_DAYS } from '../shared/constants.js';
 import { HAS_HISTORY, RESTORABLE } from './teams.js';
+import { assertDepartment, defaultDepartment } from './academy.js';
 
 const createSchema = identitySchema.extend({ characterId: z.enum(lookIds) });
 
@@ -48,11 +49,13 @@ export async function createTeam(req: ApiRequest): Promise<ApiResult> {
     const used = new Set((await query<{ id: number }>(c, 'select id from teams')).map((r) => Number(r.id)));
     for (let n = 1; n <= MAX_TEAM_ID; n++) if (!used.has(n)) { id = n; break; }
     if (!id) full();
+    if (d.departmentId) await assertDepartment(c, d.departmentId);
+    const department = d.departmentId ?? (await defaultDepartment(c));
     await query(
       c,
-      `insert into teams (id, team_name, character_name, character_id, pronoun_subject, pronoun_object, pronoun_possessive, palette_key)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [id, d.teamName, d.characterName, d.characterId, d.pronouns.subject, d.pronouns.object, d.pronouns.possessive, d.paletteKey],
+      `insert into teams (id, team_name, character_name, character_id, pronoun_subject, pronoun_object, pronoun_possessive, palette_key, department_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [id, d.teamName, d.characterName, d.characterId, d.pronouns.subject, d.pronouns.object, d.pronouns.possessive, d.paletteKey, department],
     );
   });
   const state = await getState();

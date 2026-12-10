@@ -73,8 +73,8 @@ describe('export and restore', () => {
     expect(r.status).toBe(200);
     const file = r.body as ExportFile;
     expect(file).toMatchObject({ format: 'ssa-export', version: 1, contentVersion: expect.any(String) });
-    expect(file.migrations).toEqual(['001_init.sql', '002_approval.sql', '003_data_transfers.sql', '004_more_teams.sql', '005_reset.sql', '006_recovery.sql', '007_recovery_corrections.sql', '008_presenter.sql', '009_corrections.sql', '010_redo_retake.sql', '011_decision_count.sql']);
-    expect(Object.keys(file.tables)).toEqual(['teams', 'training_sessions', 'lesson_unlocks', 'attempts', 'decisions', 'decision_voids', 'progression_events', 'notes']);
+    expect(file.migrations).toEqual(['001_init.sql', '002_approval.sql', '003_data_transfers.sql', '004_more_teams.sql', '005_reset.sql', '006_recovery.sql', '007_recovery_corrections.sql', '008_presenter.sql', '009_corrections.sql', '010_redo_retake.sql', '011_decision_count.sql', '012_academy.sql', '013_modules.sql']);
+    expect(Object.keys(file.tables)).toEqual(['organization', 'departments', 'schools', 'teams', 'training_sessions', 'lesson_unlocks', 'attempts', 'decisions', 'decision_voids', 'progression_events', 'notes', 'module_runs', 'module_answers']);
     expect(file.checksums.teams.rows).toBe(5);
     expect(file.checksums.attempts.rows).toBe(4);
     expect(file.checksums.decision_voids.rows).toBe(4); // Week 2's D3, and the retaken lesson's three answers
@@ -86,7 +86,7 @@ describe('export and restore', () => {
     expect(text).not.toMatch(/passphrase|scrypt|auth_sessions|login_failures/);
     expect(exportFileName(file)).toMatch(/^ssa-export-\d{4}-\d{2}-\d{2}T\d{4}Z\.json$/);
     expect((await call('GET', '/api/backups', undefined, cookie)).body).toMatchObject({
-      lastDownload: { kind: 'download', rows: 5 + 2 + 1 + 4 + 10 + 4 + 29 + 1, sha256: file.sha256 },
+      lastDownload: { kind: 'download', rows: 1 + 1 + 2 + 5 + 2 + 1 + 4 + 10 + 4 + 29 + 1, sha256: file.sha256 },
       lastNightly: null,
       lastRestore: null,
     } satisfies Partial<Record<keyof BackupStatus, unknown>>);
@@ -110,7 +110,7 @@ describe('export and restore', () => {
     expect(await team(1)).toEqual(team1);
     expect(await history(1)).toEqual(hist1);
     expect((await team(2)).teamName).toBe('Team Peak');
-    expect((await call('GET', '/api/backups', undefined, cookie)).body).toMatchObject({ lastRestore: { rows: 56, sha256: before.sha256 } });
+    expect((await call('GET', '/api/backups', undefined, cookie)).body).toMatchObject({ lastRestore: { rows: 60, sha256: before.sha256 } });
     // The restored history is still add-only.
     await expect(sql('delete from progression_events')).rejects.toThrow(/add-only/);
   });
@@ -207,7 +207,7 @@ describe('nightly backup job', () => {
     await sql('create database ssa_test_old');
     expect(await recordBackup({ source: TEST_DB.replace(/\/[^/]+$/, '/ssa_test_old'), out })).toBe(false);
     await sql('drop database ssa_test_old');
-    expect((await call('GET', '/api/backups', undefined, cookie)).body).toMatchObject({ lastNightly: { rows: 56, sha256: file.sha256 } });
+    expect((await call('GET', '/api/backups', undefined, cookie)).body).toMatchObject({ lastNightly: { rows: 60, sha256: file.sha256 } });
     // A second run into a used check database fails loudly instead of passing.
     await expect(runBackup({ source: TEST_DB, check: checkDb, out, migrations: readMigrations(), contentVersion: 'test', log: () => undefined })).rejects.toThrow(/already holds learning history/);
     await sql('drop database ssa_test_check');

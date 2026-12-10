@@ -9,7 +9,7 @@ import { api, ApiError } from '../api/client';
 import { Button } from '../components/Dialog';
 import { paletteHex } from '../lib/content';
 import { useStore } from '../store';
-import { RATING_LABEL, resultsFileName, resultsToCsv, resultsToHtml, strongestShare, teamOnly } from '../../shared/results';
+import { moduleTotals, RATING_LABEL, resultsFileName, resultsToCsv, resultsToHtml, strongestShare, teamOnly } from '../../shared/results';
 import { TRAITS } from '../../shared/constants';
 import type { CohortResults, ResultsLesson, ResultsTeam } from '../../shared/types';
 import { saveFile } from './DataPanel';
@@ -93,7 +93,7 @@ export function TeamResults() {
               </button>
             ))}
           </div>
-          <TeamDetail team={team} accent={palette(team.id)} />
+          <TeamDetail team={team} accent={palette(team.id)} courses={results.moduleCourses ?? []} />
           <div className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-4">
             <Button onClick={() => download('html')} data-testid="team-results-html">
               {team.teamName} report
@@ -109,7 +109,7 @@ export function TeamResults() {
   );
 }
 
-function TeamDetail({ team: t, accent }: { team: ResultsTeam; accent: string }) {
+function TeamDetail({ team: t, accent, courses = [] }: { team: ResultsTeam; accent: string; courses?: NonNullable<CohortResults['moduleCourses']> }) {
   const p = t.progress;
   const s = strongestShare(t);
   const lessons = t.lessons.slice().sort((a, b) => a.week - b.week || a.startedAt.localeCompare(b.startedAt));
@@ -233,6 +233,29 @@ function TeamDetail({ team: t, accent }: { team: ResultsTeam; accent: string }) 
           ))}
         </div>
       )}
+      {courses.map((c) => {
+        const m = moduleTotals(t, c.id);
+        const scores = t.progress.modules?.[c.id]?.scores ?? {};
+        return (
+          <div key={c.id} data-testid="team-results-modules" data-course={c.id}>
+            <div className="text-xs font-semibold uppercase tracking-wide text-ink-faint">{c.title}</div>
+            <p className="mt-1 text-ink-soft" data-testid="team-results-modules-summary">
+              {m.done} of {c.modules.length} modules completed{m.total ? ` · ${m.right} of ${m.total} answers right` : ''}. Module results don't add XP yet.
+            </p>
+            {m.done > 0 && (
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {c.modules
+                  .filter((x) => scores[x.position])
+                  .map((x) => (
+                    <span key={x.position} className="rounded-full border border-white/10 px-2 py-0.5 text-xs text-ink-soft" data-testid="team-results-module">
+                      {x.position}. {x.title}: {scores[x.position].right} of {scores[x.position].total}
+                    </span>
+                  ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
       {t.openedEarly.length > 0 && (
         <p className="text-xs text-ink-faint">Opened early: {t.openedEarly.map((u) => `week ${u.week}${u.reason ? ` (${u.reason})` : ''}`).join('; ')}</p>
       )}

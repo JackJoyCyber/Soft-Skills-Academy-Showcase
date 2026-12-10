@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react';
 import { Stage } from '../components/Stage';
 import { useIdle } from '../lib/useIdle';
 import { useLesson } from '../lesson/store';
+import { useModule } from '../modules/store';
 import { StageContent } from '../Shell';
 import { useStore } from '../store';
 import { CHANNEL, PRESENCE_MS, type LinkMessage } from './link';
 
 /** The audience window only displays: every action in its stores does nothing. */
 function makeInert() {
-  for (const store of [useStore, useLesson] as const) {
+  for (const store of [useStore, useLesson, useModule] as const) {
     const s = store.getState() as unknown as Record<string, unknown>;
     const patch: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(s)) if (typeof v === 'function') patch[k] = async () => undefined;
@@ -20,7 +21,7 @@ function makeInert() {
   useStore.setState({ mode: 'presentation', auth: { setupRequired: false, signedIn: true, role: 'presenter', lockedUntil: null } });
 }
 
-const FORWARDED = /^(Arrow(Left|Right|Up|Down)|Enter|Escape|[1-8]|[nbuertNBUERT])$/;
+const FORWARDED = /^(Arrow(Left|Right|Up|Down)|Enter|Escape|[1-9]|[nbuertlNBUERTL])$/;
 
 export function AudienceView() {
   const [linked, setLinked] = useState(false);
@@ -38,6 +39,7 @@ export function AudienceView() {
       if (m.type === 'snapshot') {
         useStore.setState(m.patch.store as never);
         useLesson.setState(m.patch.lesson as never);
+        if (m.patch.module) useModule.setState(m.patch.module as never);
         setLinked(true);
         setLastSeen(Date.now());
       } else if (m.type === 'ping') {

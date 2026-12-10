@@ -152,12 +152,16 @@ export function messFor(dev: Development): 0 | 1 | 2 | 3 {
  * it is behind (a missed step not yet won back) it shows one stage lower, never below the first,
  * so the fully developed character needs every missed step won back. `mess` adds the rough look.
  */
-export function lookFor(p: Progression, outcomes: readonly Outcome[], lessonsApproved: number) {
+/**
+ * `behindLook` is the school's falling-behind setting (Academy Stage 2): off, the character always shows the
+ * stage it earned and never looks behind (the steps and recovery XP are counted all the same).
+ */
+export function lookFor(p: Progression, outcomes: readonly Outcome[], lessonsApproved: number, behindLook = true) {
   const dev = developmentFrom(p, outcomes);
   const i = p.stages.indexOf(stageForCompleted(p, lessonsApproved));
   const earned = p.stages[i];
-  const shown = dev.behind > 0 && i > 0 ? p.stages[i - 1] : earned;
-  const mess = messFor(dev);
+  const shown = behindLook && dev.behind > 0 && i > 0 ? p.stages[i - 1] : earned;
+  const mess = behindLook ? messFor(dev) : 0;
   return { dev, stage: shown.stage, stageName: shown.name, earnedStage: earned.stage, mess, rough: mess > 0 };
 }
 

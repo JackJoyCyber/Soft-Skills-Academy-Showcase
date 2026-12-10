@@ -8,6 +8,8 @@ export interface TeamIdentity {
   characterId: string;
   pronouns: { subject: string; object: string; possessive: string };
   paletteKey: string;
+  /** The team's home department (Academy), or null for none. */
+  departmentId: string | null;
   /** Only on removed teams: when the team was removed (or started over). */
   archivedAt?: string;
   /** Only on removed teams: until when Bring back is offered (REMOVED_KEEP_DAYS), null once that has passed. */
@@ -47,6 +49,8 @@ export interface TeamProgressSummary {
   /** Weeks set aside to be retaken and not completed again yet (they count as done for the order). */
   retakenWeeks: number[];
   abilities: string[];
+  /** Module courses (Academy Stage 2), by course id: completed modules, their scores, the run in progress. */
+  modules?: Record<string, CourseModuleProgress>;
   traits: Record<Trait, number>;
 }
 
@@ -71,6 +75,70 @@ export interface AppState {
   /** Removed teams whose history is kept; they can be brought back. Identity only. */
   archivedTeams: TeamIdentity[];
   contentVersion: string;
+  /** The Academy: the organization's settings, departments and the catalog of schools and courses. */
+  academy: AcademyCatalog;
+}
+
+// ---------------------------------------------------------------------------
+// Academy (Stage 1: the shell). Academy → School → Course → Track → Module, stored as data.
+// ---------------------------------------------------------------------------
+export type TrackKind = 'familiarity' | 'job';
+
+export interface AcademyModule {
+  position: number;
+  title: string;
+  tag: TrackKind;
+  /** The Soft Skills lesson week this module plays (its lesson title and status come from the content). */
+  week: number | null;
+  /** Its content is published (a lesson, or a module of a module course), so it can be played. */
+  ready: boolean;
+}
+
+export interface AcademyTrack {
+  kind: TrackKind;
+  title: string;
+  summary: string;
+}
+
+export interface AcademyCourse {
+  id: string;
+  schoolId: string;
+  title: string;
+  summary: string;
+  status: 'open' | 'coming_soon';
+  /** 'office': the Soft Skills office; 'modules': a course built from modules. */
+  player: 'office' | 'modules';
+  tracks: AcademyTrack[];
+  modules: AcademyModule[];
+}
+
+export interface AcademySchool {
+  id: string;
+  title: string;
+  summary: string;
+  /** null: the Organization-wide school every team gets. */
+  departmentId: string | null;
+  /** Falling-behind look (a per-school setting): the character looks behind after a miss in this school's courses. */
+  behindLook: boolean;
+  courses: AcademyCourse[];
+}
+
+export interface Department {
+  id: string;
+  name: string;
+}
+
+export interface OrganizationSettings {
+  name: string;
+  industry: string;
+}
+
+export interface AcademyCatalog {
+  organization: OrganizationSettings;
+  /** In their order. */
+  departments: Department[];
+  /** Organization-wide first, then each department's school in the departments' order. */
+  schools: AcademySchool[];
 }
 
 /** facilitator: everything. presenter: runs sessions and lessons (no teams, data, corrections or settings). */
@@ -290,5 +358,51 @@ export interface CohortResults {
   lastSessionAt: string | null;
   sessions: number;
   weeks: { week: number; skill: string; title: string | null; ability: string }[];
+  /** Open module courses (Academy Stage 2) and their modules; absent in results from before. */
+  moduleCourses?: { id: string; title: string; modules: { position: number; title: string }[] }[];
   teams: ResultsTeam[];
+}
+
+// ---------------------------------------------------------------------------
+// Module courses (Academy Stage 2; migration 013_modules.sql, server/modules.ts)
+// ---------------------------------------------------------------------------
+export type ModuleRunKind = 'original' | 'practice';
+export type ModuleRunStatus = 'in_progress' | 'completed' | 'closed';
+
+export interface ModuleAnswerRecord {
+  id: string;
+  item: string;
+  choice: 'A' | 'B' | 'C' | 'D';
+  /** The right answer when it was given. */
+  answer: 'A' | 'B' | 'C' | 'D';
+  correct: boolean;
+}
+
+export interface ModuleRunInfo {
+  id: string;
+  teamId: number;
+  courseId: string;
+  module: number;
+  kind: ModuleRunKind;
+  status: ModuleRunStatus;
+  step: string;
+  startedAt: string;
+  completedAt: string | null;
+  answers: ModuleAnswerRecord[];
+}
+
+export interface CourseModuleProgress {
+  /** Modules completed (original runs), in order. */
+  done: number[];
+  /** Module → questions answered right of all (first completed run). */
+  scores: Record<number, { right: number; total: number }>;
+  /** The team's module run in progress in this course, if any. */
+  running: { id: string; module: number; kind: ModuleRunKind } | null;
+}
+
+/** Who handles what (the course's handoff roles, a draft until the owner corrects it). */
+export interface HandoffRole {
+  id: string;
+  name: string;
+  handles: string;
 }

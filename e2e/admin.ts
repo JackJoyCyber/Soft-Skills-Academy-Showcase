@@ -2,7 +2,7 @@
 // again before working with the stage or the side panel, which it covers.
 import type { Page } from 'playwright-core';
 
-export type AdminTab = 'teams' | 'history' | 'data' | 'signin';
+export type AdminTab = 'teams' | 'history' | 'data' | 'organization' | 'signin';
 
 export async function openAdmin(page: Page, tab: AdminTab) {
   if (!(await page.getByTestId('admin-screen').isVisible())) await page.getByTestId('go-admin').click();

@@ -8,6 +8,9 @@ import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { useStore } from '../store';
 import { useLesson } from '../lesson/store';
+import { useModule } from '../modules/store';
+import { stageModule } from '../../shared/modules';
+import type { ModuleContent } from '../../shared/schema';
 import type { Lesson } from '../../shared/schema';
 import type { AwardRecord } from '../../shared/types';
 
@@ -17,10 +20,12 @@ export const AUDIENCE_HASH = '#/audience';
 export const PRESENCE_MS = 5000;
 export const PING_MS = 1500;
 
-const STORE_KEYS = ['state', 'screen', 'selectedTeamId', 'officeWeek', 'officeHover', 'styleFrame'] as const;
+const STORE_KEYS = ['state', 'screen', 'selectedTeamId', 'officeWeek', 'officeHover', 'styleFrame', 'academySchoolId', 'academyCourseId'] as const;
+/** The module on stage and the reference library (Academy Stage 2). The module's script is blanked (stageModule). */
+const MODULE_KEYS = ['run', 'content', 'roles', 'termNames', 'step', 'selected', 'loading', 'error', 'hold', 'library', 'libraryIndex', 'libraryQuery'] as const;
 const LESSON_KEYS = ['teamId', 'attempt', 'lesson', 'fingerprint', 'decisions', 'awards', 'recoveryXp', 'before', 'progress', 'loading', 'error', 'lastLock', 'lastReveal', 'timer', 'hold'] as const;
 
-export type StagePatch = { store: Record<string, unknown>; lesson: Record<string, unknown> };
+export type StagePatch = { store: Record<string, unknown>; lesson: Record<string, unknown>; module?: Record<string, unknown> };
 export type KeyMessage = { type: 'key'; phase: 'down' | 'up'; key: string; code: string; shiftKey: boolean; repeat: boolean };
 export type LinkMessage =
   | { type: 'snapshot'; patch: StagePatch }
@@ -69,8 +74,14 @@ export function snapshot(): StagePatch {
   lesson.lesson = lastLesson.to;
   // Bonus and adjustment reasons are private: the stage shows amounts only.
   lesson.awards = ((lesson.awards ?? []) as AwardRecord[]).map((a) => ({ ...a, reason: '' }));
-  return { store: pick(useStore.getState(), STORE_KEYS), lesson };
+  const module = pick(useModule.getState(), MODULE_KEYS);
+  const content = module.content as ModuleContent | null;
+  if (content !== lastModule.from) lastModule = { from: content, to: content ? stageModule(content) : null };
+  module.content = lastModule.to;
+  return { store: pick(useStore.getState(), STORE_KEYS), lesson, module };
 }
+
+let lastModule: { from: ModuleContent | null; to: ModuleContent | null } = { from: null, to: null };
 
 /**
  * Facilitator side: is an audience window open (it answered recently)? `owner` is false while another
@@ -171,7 +182,7 @@ export function startStageBroadcast(onKey: (m: KeyMessage) => void): () => void 
       if (m.type === 'hello' || !wasPresent) send();
     } else if (m.type === 'key') onKey(m);
   };
-  const unsubs = [useStore.subscribe(schedule), useLesson.subscribe(schedule)];
+  const unsubs = [useStore.subscribe(schedule), useLesson.subscribe(schedule), useModule.subscribe(schedule)];
   const ping = setInterval(() => ch.postMessage({ type: 'ping' } satisfies LinkMessage), PING_MS);
   ch.postMessage({ type: 'ping' } satisfies LinkMessage);
   const bye = () => ch.postMessage({ type: 'bye' } satisfies LinkMessage);
