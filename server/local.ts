@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { loadEnv, migrationUrl } from '../scripts/env.js';
 import { migrate } from '../scripts/migrate.js';
 import { handleNode } from './http.js';
+import { securityHeaderList } from './headers.js';
 import { dispatch } from './router.js';
 
 loadEnv();
@@ -28,13 +29,9 @@ const types: Record<string, string> = {
   '.json': 'application/json',
 };
 
-function securityHeaders(res: import('node:http').ServerResponse) {
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader(
-    'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'",
-  );
+function securityHeaders(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) {
+  const secure = req.headers['x-forwarded-proto'] === 'https' || (req.socket as { encrypted?: boolean }).encrypted === true;
+  for (const [k, v] of securityHeaderList(secure)) res.setHeader(k, v);
 }
 
 async function main() {
@@ -42,12 +39,20 @@ async function main() {
   if (direct) await migrate(direct, () => undefined);
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
-    securityHeaders(res);
+    securityHeaders(req, res);
     if (url.pathname.startsWith('/api/')) {
       void handleNode(req, res, dispatch);
       return;
     }
-    let file = normalize(join(root, decodeURIComponent(url.pathname)));
+    let pathname: string;
+    try {
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      res.statusCode = 400; // a path that doesn't decode (e.g. "/%E0%A4%A") must not stop the runner
+      res.end('Bad request');
+      return;
+    }
+    let file = normalize(join(root, pathname));
     if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) file = join(root, 'index.html');
     if (!existsSync(file)) {
       res.statusCode = 503;

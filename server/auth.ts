@@ -11,6 +11,8 @@ const COOKIE = 'ssa_session';
 const SESSION_HOURS = 12;
 const LOCK_WINDOW_MIN = 15;
 const MAX_FAILURES = 8;
+/** A backstop across all clients, so a guess attack spread over many addresses still stops. */
+const MAX_FAILURES_ALL = 50;
 const SCRYPT = { N: 16384, r: 8, p: 1 };
 
 export async function hashPassphrase(passphrase: string): Promise<string> {
@@ -53,25 +55,55 @@ function safeEqualText(a: string, b: string): boolean {
   return ab.length === bb.length && timingSafeEqual(ab, bb);
 }
 
-/**
- * Failed sign-ins are counted per scope (migration 015): 'staff' for the facilitator's and presenter's
- * passphrases and the setup code; 'seat:<tag>' for one seat's code; 'seat' for codes that match no seat.
- * A learner's wrong codes never lock the facilitator out.
- */
-export async function lockedUntil(scope = 'staff', max = MAX_FAILURES): Promise<Date | null> {
-  const rows = await query<{ n: string; oldest: Date | null }>(
-    getPool(),
-    `select count(*)::text as n, min(at) as oldest from login_failures where scope = $1 and at > now() - interval '${LOCK_WINDOW_MIN} minutes'`,
-    [scope],
-  );
-  const n = Number(rows[0].n);
-  if (n >= max && rows[0].oldest) return new Date(rows[0].oldest.getTime() + LOCK_WINDOW_MIN * 60_000);
-  return null;
+/** The lockout key for a request: an HMAC of its address, so no address is ever stored. */
+export function clientKey(req: Pick<ApiRequest, 'clientAddress'>): string {
+  return createHmac('sha256', secret()).update(`login-client:${req.clientAddress || 'unknown'}`).digest('base64url');
 }
 
-export async function recordFailure(scope = 'staff') {
+/**
+ * Failed sign-ins are counted per scope (migration 016): 'staff' for the facilitator's and presenter's
+ * passphrases and the setup code; 'seat:<tag>' for one seat's code; 'seat' for codes that match no seat.
+ * A learner's wrong codes never lock the facilitator out. Staff failures are also counted per client
+ * (migration 015).
+ */
+/** When the newest `max` failures of a scope (of this client, or of everyone) stop counting; null while under the limit. */
+async function lockFrom(max: number, client: string | null, scope = 'staff'): Promise<Date | null> {
+  const rows = await query<{ at: Date }>(
+    getPool(),
+    `select at from login_failures
+      where at > now() - interval '${LOCK_WINDOW_MIN} minutes' and scope = $2 and ($1::text is null or client = $1)
+      order by at desc offset ${max - 1} limit 1`,
+    [client, scope],
+  );
+  return rows.length ? new Date(rows[0].at.getTime() + LOCK_WINDOW_MIN * 60_000) : null;
+}
+
+/** The caller's lock on the staff sign-in: its own 8 failures in 15 minutes, or 50 from everyone together. */
+async function lockedUntil(req: Pick<ApiRequest, 'clientAddress'>): Promise<Date | null> {
+  const [mine, all] = await Promise.all([lockFrom(MAX_FAILURES, clientKey(req)), lockFrom(MAX_FAILURES_ALL, null)]);
+  if (mine && all) return mine > all ? mine : all;
+  return mine ?? all;
+}
+
+async function refuseIfLocked(req: Pick<ApiRequest, 'clientAddress'>) {
+  const until = await lockedUntil(req);
+  if (until) throw new HttpError(429, 'locked', `Too many attempts. Try again after ${until.toLocaleTimeString('en-US')}.`);
+}
+
+/** A seat scope's lock ('seat:<tag>' or 'seat'): counted for the code, whoever typed it. */
+export function scopeLockedUntil(scope: string, max: number): Promise<Date | null> {
+  return lockFrom(max, null, scope);
+}
+
+export async function recordScopeFailure(scope: string) {
   const db = getPool();
   await query(db, 'insert into login_failures (scope) values ($1)', [scope]);
+  await query(db, `delete from login_failures where at < now() - interval '1 day'`);
+}
+
+async function recordFailure(req: Pick<ApiRequest, 'clientAddress'>) {
+  const db = getPool();
+  await query(db, 'insert into login_failures (client) values ($1)', [clientKey(req)]);
   await query(db, `delete from login_failures where at < now() - interval '1 day'`);
 }
 
@@ -135,27 +167,25 @@ const passphraseText = z.string().min(1).max(200);
 const newPassphrase = z.string().min(12).max(200);
 
 /** Checks a passphrase against the facilitator's, then the presenter's, counting failures toward the lockout. */
-async function roleForPassphrase(passphrase: unknown): Promise<Role> {
+async function roleForPassphrase(req: ApiRequest, passphrase: unknown): Promise<Role> {
   const p = passphraseText.safeParse(passphrase);
-  const until = await lockedUntil();
-  if (until) throw new HttpError(429, 'locked', `Too many attempts. Try again after ${until.toLocaleTimeString('en-US')}.`);
+  await refuseIfLocked(req);
   const rows = await query<{ passphrase_hash: string; presenter_hash: string | null }>(getPool(), 'select passphrase_hash, presenter_hash from facilitator where id = 1');
   if (!rows.length) throw new HttpError(409, 'setup_required', 'Set up the facilitator passphrase first.');
   if (p.success) {
     if (await verifyPassphrase(p.data, rows[0].passphrase_hash)) return 'facilitator';
     if (rows[0].presenter_hash && (await verifyPassphrase(p.data, rows[0].presenter_hash))) return 'presenter';
   }
-  await recordFailure();
+  await recordFailure(req);
   throw new HttpError(401, 'wrong_passphrase', 'That passphrase is not correct.');
 }
 
-async function checkSetupCode(code: unknown) {
+async function checkSetupCode(req: ApiRequest, code: unknown) {
   const expected = process.env.SETUP_CODE;
   if (!expected || expected.length < 8) throw new HttpError(503, 'setup_disabled', 'SETUP_CODE is not configured on the server.');
-  const until = await lockedUntil();
-  if (until) throw new HttpError(429, 'locked', `Too many attempts. Try again after ${until.toLocaleTimeString('en-US')}.`);
+  await refuseIfLocked(req);
   if (typeof code !== 'string' || !safeEqualText(code, expected)) {
-    await recordFailure();
+    await recordFailure(req);
     throw new HttpError(401, 'wrong_setup_code', 'That setup code is not correct.');
   }
 }
@@ -170,7 +200,7 @@ export async function authStatus(req: ApiRequest): Promise<ApiResult> {
   } catch {
     role = null;
   }
-  const until = await lockedUntil();
+  const until = await lockedUntil(req);
   const body: AuthStatus = {
     setupRequired: fac.length === 0,
     signedIn: role !== null,
@@ -187,7 +217,7 @@ const setupSchema = z.object({ setupCode: z.string().min(1).max(200), passphrase
 export async function setup(req: ApiRequest): Promise<ApiResult> {
   const parsed = setupSchema.safeParse(req.body);
   if (!parsed.success) throw new HttpError(400, 'invalid', 'The passphrase must be at least 12 characters.');
-  await checkSetupCode(parsed.data.setupCode);
+  await checkSetupCode(req, parsed.data.setupCode);
   const hash = await hashPassphrase(parsed.data.passphrase);
   const inserted = await query(getPool(), 'insert into facilitator (id, passphrase_hash) values (1, $1) on conflict (id) do nothing returning id', [hash]);
   if (!inserted.length) throw new HttpError(409, 'already_set_up', 'A facilitator passphrase already exists.');
@@ -196,7 +226,7 @@ export async function setup(req: ApiRequest): Promise<ApiResult> {
 
 export async function login(req: ApiRequest): Promise<ApiResult> {
   const body = (req.body ?? {}) as { passphrase?: unknown };
-  const role = await roleForPassphrase(body.passphrase);
+  const role = await roleForPassphrase(req, body.passphrase);
   return { status: 200, body: { ok: true, role }, setCookies: [await startAuthSession(req, role)] };
 }
 
@@ -211,7 +241,7 @@ export async function logout(req: ApiRequest): Promise<ApiResult> {
 export async function resetPassphrase(req: ApiRequest): Promise<ApiResult> {
   const parsed = setupSchema.safeParse(req.body);
   if (!parsed.success) throw new HttpError(400, 'invalid', 'The passphrase must be at least 12 characters.');
-  await checkSetupCode(parsed.data.setupCode);
+  await checkSetupCode(req, parsed.data.setupCode);
   const fac = await query<{ presenter_hash: string | null }>(getPool(), 'select presenter_hash from facilitator where id = 1');
   if (!fac.length) throw new HttpError(409, 'setup_required', 'Set up the facilitator passphrase first.');
   if (fac[0].presenter_hash && (await verifyPassphrase(parsed.data.passphrase, fac[0].presenter_hash))) {
@@ -228,8 +258,8 @@ export async function changePassphrase(req: ApiRequest): Promise<ApiResult> {
   const me = await requireFacilitator(req);
   const parsed = z.object({ current: passphraseText, passphrase: newPassphrase }).safeParse(req.body);
   if (!parsed.success) throw new HttpError(400, 'invalid', 'The new passphrase must be at least 12 characters.');
-  if ((await roleForPassphrase(parsed.data.current)) !== 'facilitator') {
-    await recordFailure();
+  if ((await roleForPassphrase(req, parsed.data.current)) !== 'facilitator') {
+    await recordFailure(req);
     throw new HttpError(401, 'wrong_passphrase', 'The current passphrase is not correct.');
   }
   const fac = await query<{ presenter_hash: string | null }>(getPool(), 'select presenter_hash from facilitator where id = 1');

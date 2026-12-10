@@ -9,11 +9,15 @@
 -- * A seat sees only itself, enforced here: a learner request declares its seat for the transaction
 --   (ssa.seat), reads only through the my_seat_* views, and the triggers refuse any solo run or answer
 --   written for another seat (P0004).
+--
+-- Numbered 016 because the platform hardening on main took 015 (015_lockout_per_client.sql). Safe to run where
+-- this was applied as 015_seats.sql (the branch's preview database): every step is skipped or redone in place
+-- if already there, and the old name is taken out of schema_migrations.
 
 -- ---------------------------------------------------------------------------
 -- Seats and their sign-in
 -- ---------------------------------------------------------------------------
-create table seats (
+create table if not exists seats (
   id uuid primary key,
   team_id smallint not null references teams(id),
   handle text not null check (char_length(handle) between 3 and 40),
@@ -29,11 +33,11 @@ create table seats (
   -- Removed by the facilitator: it can no longer sign in; its results stay.
   removed_at timestamptz
 );
-create unique index seats_handle on seats (lower(handle));
-create index seats_team on seats (team_id);
+create unique index if not exists seats_handle on seats (lower(handle));
+create index if not exists seats_team on seats (team_id);
 
 -- The sign-in code: a public tag (its first group, which finds the seat) and a hash of the whole code.
-create table seat_codes (
+create table if not exists seat_codes (
   seat_id uuid primary key references seats(id) on delete cascade,
   tag text not null unique check (tag ~ '^[A-Z2-9]{4}$'),
   code_hash text not null,
@@ -41,20 +45,21 @@ create table seat_codes (
 );
 
 -- A sign-in session is the facilitator's, the presenter's or one seat's.
-alter table auth_sessions add column seat_id uuid references seats(id) on delete cascade;
-alter table auth_sessions drop constraint auth_sessions_role;
+alter table auth_sessions add column if not exists seat_id uuid references seats(id) on delete cascade;
+alter table auth_sessions drop constraint if exists auth_sessions_role;
 alter table auth_sessions add constraint auth_sessions_role check (role in ('facilitator', 'presenter', 'learner'));
+alter table auth_sessions drop constraint if exists auth_sessions_seat;
 alter table auth_sessions add constraint auth_sessions_seat check ((role = 'learner') = (seat_id is not null));
 
 -- Wrong codes count toward a lockout of their own: 'seat:<tag>' for a known seat, 'seat' for a code that
 -- matches no seat. The facilitator's sign-in keeps its own count ('staff').
-alter table login_failures add column scope text not null default 'staff';
-create index login_failures_scope on login_failures (scope, at);
+alter table login_failures add column if not exists scope text not null default 'staff';
+create index if not exists login_failures_scope on login_failures (scope, at);
 
 -- ---------------------------------------------------------------------------
 -- Solo runs and answers
 -- ---------------------------------------------------------------------------
-create table seat_runs (
+create table if not exists seat_runs (
   id uuid primary key,
   seat_id uuid not null references seats(id),
   course_id text not null,
@@ -69,11 +74,11 @@ create table seat_runs (
   updated_at timestamptz not null default now(),
   foreign key (course_id, module) references modules (course_id, position)
 );
-create unique index seat_runs_one_open on seat_runs (seat_id) where status = 'in_progress';
-create unique index seat_runs_one_original on seat_runs (seat_id, course_id, module) where kind = 'original' and status = 'completed';
-create index seat_runs_seat on seat_runs (seat_id, course_id);
+create unique index if not exists seat_runs_one_open on seat_runs (seat_id) where status = 'in_progress';
+create unique index if not exists seat_runs_one_original on seat_runs (seat_id, course_id, module) where kind = 'original' and status = 'completed';
+create index if not exists seat_runs_seat on seat_runs (seat_id, course_id);
 
-create table seat_answers (
+create table if not exists seat_answers (
   id uuid primary key,
   run_id uuid not null references seat_runs(id),
   seat_id uuid not null references seats(id),
@@ -85,16 +90,17 @@ create table seat_answers (
   unique (run_id, item)
 );
 
+drop trigger if exists seat_answers_add_only on seat_answers;
 create trigger seat_answers_add_only before update or delete on seat_answers
   for each row execute function forbid_history_change();
 
 -- The seat this transaction acts for (set by the server for every learner request), or null.
-create function current_seat() returns uuid language sql stable as $$
+create or replace function current_seat() returns uuid language sql stable as $$
   select nullif(current_setting('ssa.seat', true), '')::uuid
 $$;
 
 -- A solo run or answer is written only by its own seat. A restore (ssa.restore) puts back what a file holds.
-create function enforce_seat() returns trigger language plpgsql as $$
+create or replace function enforce_seat() returns trigger language plpgsql as $$
 begin
   if current_setting('ssa.restore', true) = 'on' then
     return new;
@@ -104,13 +110,15 @@ begin
   end if;
   return new;
 end $$;
+drop trigger if exists seat_runs_own_seat on seat_runs;
 create trigger seat_runs_own_seat before insert or update on seat_runs
   for each row execute function enforce_seat();
+drop trigger if exists seat_answers_own_seat on seat_answers;
 create trigger seat_answers_own_seat before insert on seat_answers
   for each row execute function enforce_seat();
 
 -- A run's identity never changes, a finished run stays finished, and runs are deleted only by a reset.
-create function guard_seat_run() returns trigger language plpgsql as $$
+create or replace function guard_seat_run() returns trigger language plpgsql as $$
 begin
   if tg_op = 'DELETE' then
     if current_setting('ssa.reset', true) = 'on' then
@@ -126,14 +134,17 @@ begin
   end if;
   return new;
 end $$;
+drop trigger if exists seat_runs_guard on seat_runs;
 create trigger seat_runs_guard before update or delete on seat_runs
   for each row execute function guard_seat_run();
 
 -- What a learner request reads: its own seat, runs and answers, and nothing else.
-create view my_seat as
+create or replace view my_seat as
   select s.id, s.team_id, s.handle, s.character_id, s.palette_key, s.courses, s.stage_floor, s.stage_floor_units, s.created_at, s.removed_at
     from seats s where s.id = current_seat();
-create view my_seat_runs as
+create or replace view my_seat_runs as
   select * from seat_runs where seat_id = current_seat();
-create view my_seat_answers as
+create or replace view my_seat_answers as
   select * from seat_answers where seat_id = current_seat();
+
+delete from schema_migrations where name = '015_seats.sql';

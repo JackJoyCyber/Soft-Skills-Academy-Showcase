@@ -2,7 +2,7 @@
 // restore in Facilitator Mode), scripts/restore.ts and the nightly backup job, so this file needs
 // nothing but a Postgres client and node:crypto.
 //
-// The file holds every team's identity and history, and since migration 015 the learner seats (handle,
+// The file holds every team's identity and history, and since migration 016 the learner seats (handle,
 // look, courses) with their solo runs. It never holds the facilitator passphrase hash, a seat's sign-in
 // code (seat_codes), sign-in sessions or failed-sign-in counts, and the app stores no personal data anyway.
 // A restored seat therefore needs a new code from the facilitator before it can sign in.
@@ -22,7 +22,7 @@ export const EXPORT_TABLES = [
   ['departments', 'id'],
   ['schools', 'id'],
   ['teams', 'id'],
-  // Learner seats (Academy Stage 4), since migration 015: identity only, never the sign-in code.
+  // Learner seats (Academy Stage 4), since migration 016: identity only, never the sign-in code.
   ['seats', 'id'],
   ['training_sessions', 'id'],
   ['lesson_unlocks', 'id'],
@@ -34,7 +34,7 @@ export const EXPORT_TABLES = [
   // Module runs and their answers (Academy Stage 2), since migration 013.
   ['module_runs', 'id'],
   ['module_answers', 'id'],
-  // Solo runs and their answers (Academy Stage 4), since migration 015.
+  // Solo runs and their answers (Academy Stage 4), since migration 016.
   ['seat_runs', 'id'],
   ['seat_answers', 'id'],
 ] as const;
@@ -44,7 +44,7 @@ const TABLE_NAMES = EXPORT_TABLES.map(([t]) => t) as ExportTable[];
 export const OPTIONAL_SETTINGS = ['organization', 'departments', 'schools'] as const;
 /** History an older export doesn't have (before migration 013): there was none. */
 export const OPTIONAL_HISTORY = ['module_runs', 'module_answers', 'seat_runs', 'seat_answers'] as const;
-/** Seats an older export doesn't have (before migration 015): there were none. */
+/** Seats an older export doesn't have (before migration 016): there were none. */
 export const OPTIONAL_SEATS = ['seats'] as const;
 export const OPTIONAL_TABLES = [...OPTIONAL_SETTINGS, ...OPTIONAL_SEATS, ...OPTIONAL_HISTORY] as const;
 export type OptionalTable = (typeof OPTIONAL_TABLES)[number];
@@ -339,7 +339,7 @@ export async function importAll(db: Queryable, data: unknown): Promise<RestoreRe
     await insertRows(db, 'notes', t.notes);
     await insertRows(db, 'module_runs', t.module_runs ?? []);
     await insertRows(db, 'module_answers', t.module_answers ?? []);
-    // Solo runs are written only by their own seat (migration 015); a restore puts back what the file holds.
+    // Solo runs are written only by their own seat (migration 016); a restore puts back what the file holds.
     await db.query(`set local ssa.restore = 'on'`);
     await insertRows(db, 'seat_runs', t.seat_runs ?? []);
     await insertRows(db, 'seat_answers', t.seat_answers ?? []);

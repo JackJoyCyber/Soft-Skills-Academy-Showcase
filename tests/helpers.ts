@@ -34,7 +34,8 @@ export async function sql<T extends pg.QueryResultRow = pg.QueryResultRow>(text:
   }
 }
 
-export async function call(method: string, path: string, body?: unknown, cookie?: string): Promise<ApiResult> {
+/** Calls the API as the local runner would. `client` is the caller's network address (default: one shared "unknown"). */
+export async function call(method: string, path: string, body?: unknown, cookie?: string, client?: string): Promise<ApiResult> {
   const url = new URL(path, 'http://localhost');
   const cookies: Record<string, string> = {};
   if (cookie) {
@@ -49,6 +50,7 @@ export async function call(method: string, path: string, body?: unknown, cookie?
     body,
     cookies,
     secure: false,
+    clientAddress: client,
   };
   try {
     return await dispatch(req);

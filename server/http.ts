@@ -8,6 +8,12 @@ export interface ApiRequest {
   body: unknown;
   cookies: Record<string, string>;
   secure: boolean;
+  /**
+   * The client's network address, used only to key the sign-in lockout (hashed before it is stored). On Vercel it
+   * is the `x-vercel-forwarded-for` header, which Vercel sets and a client can't override; on the local runner the
+   * socket address. Undefined or null: one shared "unknown" client.
+   */
+  clientAddress?: string | null;
 }
 
 export interface ApiResult {
@@ -32,7 +38,7 @@ const MAX_BODY = 512 * 1024;
 /** A restore carries the whole export file (Vercel accepts request bodies up to 4.5 MB). */
 const MAX_IMPORT_BODY = 4 * 1024 * 1024;
 
-function parseCookies(header: string | undefined): Record<string, string> {
+export function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   if (!header) return out;
   for (const part of header.split(';')) {
@@ -40,7 +46,12 @@ function parseCookies(header: string | undefined): Record<string, string> {
     if (i < 0) continue;
     const k = part.slice(0, i).trim();
     const v = part.slice(i + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
+    if (!k) continue;
+    try {
+      out[k] = decodeURIComponent(v);
+    } catch {
+      // A value that doesn't decode (e.g. "%E0%A4%A") is treated as absent: the caller is simply signed out.
+    }
   }
   return out;
 }
@@ -62,6 +73,15 @@ async function readBody(req: IncomingMessage & { body?: unknown }, limit: number
   if (!chunks.length) return undefined;
   const text = Buffer.concat(chunks).toString('utf8');
   return text ? JSON.parse(text) : undefined;
+}
+
+/** The client's address: Vercel's own header on Vercel, the socket address everywhere else. */
+export function clientAddressOf(req: IncomingMessage, headers: Record<string, string | undefined>): string | null {
+  if (process.env.VERCEL) {
+    const first = headers['x-vercel-forwarded-for']?.split(',')[0]?.trim();
+    return first || null;
+  }
+  return req.socket?.remoteAddress ?? null;
 }
 
 /** Adapts a Node/Vercel request to the app's dispatcher. Used by both api/index.ts and the local runner. */
@@ -100,6 +120,7 @@ export async function handleNode(req: IncomingMessage & { body?: unknown }, res:
       body,
       cookies: parseCookies(headers['cookie']),
       secure,
+      clientAddress: clientAddressOf(req, headers),
     });
   } catch (err) {
     result = errorResult(err);

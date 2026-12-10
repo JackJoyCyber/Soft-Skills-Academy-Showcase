@@ -1,4 +1,4 @@
-// Learner seats and solo, self-paced play (Academy Stage 4; migration 015_seats.sql, shared/seats.ts).
+// Learner seats and solo, self-paced play (Academy Stage 4; migration 016_seats.sql, shared/seats.ts).
 //
 // The facilitator (between sessions) creates seats under a team, gives each a new code when one is lost,
 // assigns its courses and removes it:
@@ -17,7 +17,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getPool, query, tx, type Db } from './db.js';
 import { HttpError, type ApiRequest, type ApiResult } from './http.js';
-import { hashPassphrase, lockedUntil, recordFailure, requireSeat, startAuthSession, verifyAgainstNothing, verifyPassphrase } from './auth.js';
+import { hashPassphrase, recordScopeFailure, scopeLockedUntil, requireSeat, startAuthSession, verifyAgainstNothing, verifyPassphrase } from './auth.js';
 import { assertNoActiveSession, getActiveSession, parseTeamId } from './scope.js';
 import { loadAcademy } from './academy.js';
 import { moduleFor, publishedModules } from './modules.js';
@@ -292,10 +292,10 @@ const pausedUntil = (until: Date) => new HttpError(429, 'locked', `Too many wron
 
 export async function seatLogin(req: ApiRequest): Promise<ApiResult> {
   const code = normalizeSeatCode((req.body as { code?: unknown } | undefined)?.code);
-  const unknownLock = await lockedUntil('seat', UNKNOWN_MAX_FAILURES);
+  const unknownLock = await scopeLockedUntil('seat', UNKNOWN_MAX_FAILURES);
   if (unknownLock) throw pausedUntil(unknownLock);
   if (!code) {
-    await recordFailure('seat');
+    await recordScopeFailure('seat');
     throw new HttpError(401, 'wrong_code', WRONG_CODE);
   }
   const tag = code.slice(0, 4);
@@ -307,14 +307,14 @@ export async function seatLogin(req: ApiRequest): Promise<ApiResult> {
   );
   if (!rows.length) {
     await verifyAgainstNothing(code);
-    await recordFailure('seat');
+    await recordScopeFailure('seat');
     throw new HttpError(401, 'wrong_code', WRONG_CODE);
   }
   const scope = `seat:${tag}`;
-  const seatLock = await lockedUntil(scope, SEAT_MAX_FAILURES);
+  const seatLock = await scopeLockedUntil(scope, SEAT_MAX_FAILURES);
   if (seatLock) throw pausedUntil(seatLock);
   if (!(await verifyPassphrase(code, rows[0].code_hash))) {
-    await recordFailure(scope);
+    await recordScopeFailure(scope);
     throw new HttpError(401, 'wrong_code', WRONG_CODE);
   }
   return { status: 200, body: { ok: true, role: 'learner' }, setCookies: [await startAuthSession(req, 'learner', rows[0].seat_id)] };

@@ -1,4 +1,4 @@
-// Learner seats and solo, self-paced play (Academy Stage 4; migration 015_seats.sql, server/seats.ts).
+// Learner seats and solo, self-paced play (Academy Stage 4; migration 016_seats.sql, server/seats.ts).
 // Pure: the server, the learner pages and the tests use it. The browser must not import zod, so only
 // types come from schema.ts.
 //
